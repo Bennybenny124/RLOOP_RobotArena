@@ -178,7 +178,7 @@ Vec2 clampPushVelocity(Vec2 sum,double cap) noexcept {
     return length>cap ? mul(sum,cap/length) : sum;
 }
 MovementResult resolveMovement(const ArenaConfig& config,
-                               const std::array<RobotStateV2,2>& robots,
+                               const std::array<RobotStateV3,2>& robots,
                                std::vector<ObstacleStateV1>& obstacles,
                                const DecodedActions& actions) {
     std::vector<Body> bodies;

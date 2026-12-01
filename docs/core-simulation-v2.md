@@ -4,7 +4,7 @@
 
 `CoreArena` owns the authoritative tick, config, two `CoreRobot` instances, mutable obstacles and match outcome. CoreRobot owns individual position, type, HP, cooldown and recovery state. `CoreKinematics` resolves shared movement; `CoreCombat` evaluates attacks and exact results. These files are standard C++17, with no UE, Python, rendering or input dependencies. CMake and Unreal compile the same Core sources.
 
-`Controller` in CoreController.h returns an ActionV2 from a const WorldStateV2 snapshot and player index. `stepControllers` obtains both actions from the same snapshot and calls CoreArena once. `ARobot` is the UE keyboard adapter; it does not advance its own simulation or duplicate gameplay rules. `AArena` owns the local match and presents Core geometry/events. UE actor transforms and physics are not the simulation authority.
+`Controller` in CoreController.h returns an ActionV2 from a const WorldStateV3 snapshot and player index. `stepControllers` obtains both actions from the same snapshot and calls CoreArena once. `ARobot` is the UE keyboard adapter; it does not advance its own simulation or duplicate gameplay rules. `AArena` owns the local match and presents Core geometry/events. UE actor transforms and physics are not the simulation authority.
 
 Issue #8 replay format, Observation, pybind11 and DQN remain outside this slice.
 
@@ -26,9 +26,9 @@ All lengths are cm, velocities cm/s, world XY centered at (0,0); UE floor Z=0. A
 
 - `ActionV2{value}`: integer 0–17, move_id*2+attack, with move IDs 0=stop, 1=N(+Y), 2=NE, 3=E(+X), 4=SE, 5=S, 6=SW, 7=W, 8=NW. Diagonals use 1/sqrt(2). `encodeAction(x,y,attack)` maps sign axes to IDs; `decodeAction` rejects invalid values without writing the output.
 - `ActionsV2`: two actions; `CoreArena::step(ActionsV2)` is the only public simulation step and validates both before updating. The legacy vector action schema and overload are removed. `DecodedAction`/`DecodedActions` are internal, unversioned movement intents used by the decoder and kinematics solver; tests may call the solver directly.
-- `WorldStateV2`: value snapshot of seed/tick/rate/limit/bounds, two RobotStateV2 (position/type/hp/maxHp/halfExtent/cooldownTicks/quietTicks/regenRemainder), live obstacle list and match result.
+- `WorldStateV3` (schemaVersion 3): value snapshot of seed/tick/rate/limit/bounds, two RobotStateV3 (position/velocity/type/hp/maxHp/halfExtent/cooldownTicks/quietTicks/regenRemainder), live obstacle list and match result. `velocity` (cm/s) is the realized displacement of the last advanced tick, `(committed position - position before the tick) * tickRateHz`, computed after collision, wall/cover sliding, push slowdown and any MovementLimited freeze; it is not the commanded intent. It is zero after reset, is unchanged by rejected steps (invalid action, terminal, not initialized) and reflects only the most recent tick (no smoothing). Because it is a difference of doubles, it equals the nominal speed only up to floating-point rounding. Obstacle velocities are not part of the state.
 - `EventV2`: Moved, ObstacleMoved (stable obstacleId), MovementLimited, Attack (player/resultCode/actualDamage/from/to), Healed (healed), MatchEnded. noPlayer=2. Attack codes are None/OnCooldown/OutOfRange/Blocked/Reduced/Hit; no ray on cooldown. Events ordered robot movement, obstacle movement in config order, movement limit, attacks by player, heals by player, terminal result. Display order is not gameplay priority.
-- `StepResultV2`: step status, complete post-step state, events. The v1 world/event/step layouts are superseded; the obstacle layout is unchanged. Schema IDs are compile-time; serialized replay compatibility checking belongs to #8.
+- `StepResultV3` (schemaVersion 3): step status, complete post-step state, events. The v2 world-state and step-result layouts are superseded by V3 (adds `RobotStateV3::velocity`); `EventV2`, `ActionV2` and `ObstacleStateV1` are unchanged. Schema IDs are compile-time; serialized replay compatibility checking belongs to #8.
 - Before reset, step returns NotInitialized. Invalid actions and terminal steps return unchanged snapshot and no events. Seed is stored; fixed spawn layouts use no RNG yet.
 
 ```cpp
@@ -106,4 +106,4 @@ The UE adapter is intentionally separate from the pure C++ Core:
 - [ ] Finish a 60-second match; compare HP ratios, verify draw at equal full HP and no stepping after terminal; R restarts. Double KO is tested headlessly (manual symmetric same-role low-HP fixture can be configured in C++).
 - [ ] Toggle Draw Debug Arena and restart with an empty MapConfig.Obstacles array; verify open-arena match. Verify no duplicate simulation from ARobot.
 
-Run the four CTest suites using the root README. Headless tests cover the action codec, validation, lifecycle, movement/chain/cap/symmetry, combat/regen/outcomes and controller loop. UE compilation and PIE checks are independent of headless CI.
+Run the five CTest suites using the root README. Headless tests cover the action codec, validation, lifecycle, movement/chain/cap/symmetry, combat/regen/outcomes, controller loop and robot velocity. UE compilation and PIE checks are independent of headless CI.

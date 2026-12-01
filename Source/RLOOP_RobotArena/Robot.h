@@ -39,7 +39,7 @@ class FLocalRobotController final : public rloop::Controller
 {
 public:
     explicit FLocalRobotController(const APlayerController& InController) : Input(InController) {}
-    rloop::ActionV2 action(const rloop::WorldStateV2&, std::size_t Player) override
+    rloop::ActionV2 action(const rloop::WorldStateV3&, std::size_t Player) override
     {
         return ARobot::ReadLocalAction(Input, Player);
     }

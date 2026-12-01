@@ -63,8 +63,13 @@ using ActionsV2 = std::array<ActionV2, 2>;
 bool decodeAction(ActionV2 action, DecodedAction& decoded) noexcept;
 ActionV2 encodeAction(int x, int y, bool attack) noexcept;
 
-struct RobotStateV2 {
+struct RobotStateV3 {
     Vec2 position;
+    // Realized displacement of the last advanced tick, in cm/s:
+    // (committed position - position before the tick) * tickRateHz. It is the
+    // outcome after collision, sliding, push slowdown and MovementLimited
+    // freezing, not the commanded intent. Zero after reset.
+    Vec2 velocity;
     RobotType type = RobotType::Tank;
     Hp hp = 0;
     Hp maxHp = 0;
@@ -78,15 +83,15 @@ enum class MatchResult { NotStarted, Running, Player0Win, Player1Win, Draw };
 enum class StepStatus { Advanced, NotInitialized, InvalidAction, Terminal };
 enum class ResetStatus { Ready, InvalidConfig };
 
-struct WorldStateV2 {
-    static constexpr std::uint32_t schemaVersion = 2;
+struct WorldStateV3 {
+    static constexpr std::uint32_t schemaVersion = 3;
     std::uint64_t seed = 0;
     std::uint64_t tick = 0;
     std::uint32_t tickRateHz = 0;
     std::uint64_t maxTicks = 0;
     double width = 0.0;
     double height = 0.0;
-    std::array<RobotStateV2, 2> robots{};
+    std::array<RobotStateV3, 2> robots{};
     std::vector<ObstacleStateV1> obstacles;
     MatchResult result = MatchResult::NotStarted;
 };
@@ -107,10 +112,10 @@ struct EventV2 {
     std::uint32_t obstacleId = 0;
 };
 
-struct StepResultV2 {
-    static constexpr std::uint32_t schemaVersion = 2;
+struct StepResultV3 {
+    static constexpr std::uint32_t schemaVersion = 3;
     StepStatus status = StepStatus::NotInitialized;
-    WorldStateV2 state;
+    WorldStateV3 state;
     std::vector<EventV2> events;
 };
 

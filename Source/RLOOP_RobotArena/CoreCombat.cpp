@@ -21,8 +21,8 @@ bool segmentBox(Vec2 p,Vec2 q,const ObstacleStateV1& box,double& entry) {
 }
 Vec2 lerp(Vec2 a,Vec2 b,double t) { return {a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t}; }
 }
-AttackDecision evaluateAttack(const RobotStateV2& shooter,const RobotTypeConfig& config,
-                              const RobotStateV2& target,const std::vector<ObstacleStateV1>& obstacles,
+AttackDecision evaluateAttack(const RobotStateV3& shooter,const RobotTypeConfig& config,
+                              const RobotStateV3& target,const std::vector<ObstacleStateV1>& obstacles,
                               bool requested) noexcept {
     AttackDecision result;
     result.from=shooter.position; result.to=shooter.position;
@@ -53,7 +53,7 @@ AttackDecision evaluateAttack(const RobotStateV2& shooter,const RobotTypeConfig&
     result.damage=std::min(damage,target.hp);
     return result;
 }
-MatchResult resolveMatch(const std::array<RobotStateV2,2>& robots,bool timeout) noexcept {
+MatchResult resolveMatch(const std::array<RobotStateV3,2>& robots,bool timeout) noexcept {
     const auto& a=robots[0]; const auto& b=robots[1];
     if(a.hp==0 && b.hp==0) return MatchResult::Draw;
     if(a.hp==0) return MatchResult::Player1Win;

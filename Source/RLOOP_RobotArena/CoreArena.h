@@ -8,8 +8,8 @@ namespace rloop {
 class CoreArena {
 public:
     ResetStatus reset(std::uint64_t seed, const ArenaConfig& config);
-    StepResultV2 step(const ActionsV2& actions);
-    WorldStateV2 state() const;
+    StepResultV3 step(const ActionsV2& actions);
+    WorldStateV3 state() const;
     const std::string& lastError() const noexcept { return lastError_; }
     bool isTerminal() const noexcept;
 
