@@ -8,7 +8,7 @@ struct Scripted : Controller {
     std::uint64_t observedTick=0;
     std::size_t index=2;
     ActionV2 next{};
-    ActionV2 action(const WorldStateV2& s,std::size_t player) override {
+    ActionV2 action(const WorldStateV3& s,std::size_t player) override {
         ++calls; observedTick=s.tick; index=player; return next;
     }
 };
