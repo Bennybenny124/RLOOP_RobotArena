@@ -119,7 +119,7 @@ StepResultV3 CoreArena::step(const ActionsV2& discrete) {
     const auto beforeObstacles = obstacles_;
     const auto movement = resolveMovement(config_, previous, obstacles_, actions);
     const auto& next = movement.positions;
-    for (std::size_t i = 0; i < robots_.size(); ++i) robots_[i].commitPosition(next[i]);
+    for (std::size_t i = 0; i < robots_.size(); ++i) robots_[i].commitPosition(next[i], config_.tickRateHz);
 
     std::vector<EventV2> events;
     for (std::size_t i=0;i<robots_.size();++i) {

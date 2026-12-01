@@ -65,6 +65,11 @@ ActionV2 encodeAction(int x, int y, bool attack) noexcept;
 
 struct RobotStateV3 {
     Vec2 position;
+    // Realized displacement of the last advanced tick, in cm/s:
+    // (committed position - position before the tick) * tickRateHz. It is the
+    // outcome after collision, sliding, push slowdown and MovementLimited
+    // freezing, not the commanded intent. Zero after reset.
+    Vec2 velocity;
     RobotType type = RobotType::Tank;
     Hp hp = 0;
     Hp maxHp = 0;
@@ -79,7 +84,7 @@ enum class StepStatus { Advanced, NotInitialized, InvalidAction, Terminal };
 enum class ResetStatus { Ready, InvalidConfig };
 
 struct WorldStateV3 {
-    static constexpr std::uint32_t schemaVersion = 2;
+    static constexpr std::uint32_t schemaVersion = 3;
     std::uint64_t seed = 0;
     std::uint64_t tick = 0;
     std::uint32_t tickRateHz = 0;
@@ -108,7 +113,7 @@ struct EventV2 {
 };
 
 struct StepResultV3 {
-    static constexpr std::uint32_t schemaVersion = 2;
+    static constexpr std::uint32_t schemaVersion = 3;
     StepStatus status = StepStatus::NotInitialized;
     WorldStateV3 state;
     std::vector<EventV2> events;

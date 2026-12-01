@@ -8,7 +8,7 @@ namespace rloop {
 class CoreRobot {
 public:
     void reset(const RobotConfig& config, const RobotTypeConfig& type) noexcept;
-    void commitPosition(Vec2 position) noexcept;
+    void commitPosition(Vec2 position, std::uint32_t tickRateHz) noexcept;
     RobotStateV3 state() const noexcept;
     const RobotTypeConfig& config() const noexcept { return config_; }
     void advanceCooldown() noexcept;

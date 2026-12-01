@@ -6,10 +6,13 @@ namespace rloop {
 
 void CoreRobot::reset(const RobotConfig& config, const RobotTypeConfig& type) noexcept {
     config_ = type;
-    state_ = {config.spawn, config.type, type.maxHp, type.maxHp, type.halfExtent, 0, 0, 0};
+    state_ = {config.spawn, Vec2{}, config.type, type.maxHp, type.maxHp, type.halfExtent, 0, 0, 0};
 }
 
-void CoreRobot::commitPosition(Vec2 position) noexcept {
+void CoreRobot::commitPosition(Vec2 position, std::uint32_t tickRateHz) noexcept {
+    const double hz = static_cast<double>(tickRateHz);
+    state_.velocity = {(position.x - state_.position.x) * hz,
+                       (position.y - state_.position.y) * hz};
     state_.position = position;
 }
 
