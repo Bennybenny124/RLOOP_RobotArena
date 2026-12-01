@@ -106,4 +106,4 @@ The UE adapter is intentionally separate from the pure C++ Core:
 - [ ] Finish a 60-second match; compare HP ratios, verify draw at equal full HP and no stepping after terminal; R restarts. Double KO is tested headlessly (manual symmetric same-role low-HP fixture can be configured in C++).
 - [ ] Toggle Draw Debug Arena and restart with an empty MapConfig.Obstacles array; verify open-arena match. Verify no duplicate simulation from ARobot.
 
-Run the four CTest suites using the root README. Headless tests cover the action codec, validation, lifecycle, movement/chain/cap/symmetry, combat/regen/outcomes and controller loop. UE compilation and PIE checks are independent of headless CI.
+Run the five CTest suites using the root README. Headless tests cover the action codec, validation, lifecycle, movement/chain/cap/symmetry, combat/regen/outcomes, controller loop and robot velocity. UE compilation and PIE checks are independent of headless CI.
