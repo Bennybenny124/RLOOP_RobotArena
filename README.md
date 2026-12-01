@@ -4,7 +4,7 @@ Two-robot arena with PvP, PvC, CvC; headless C++ gameplay core, Python DQN train
 
 ## Documentation
 
-- [Gameplay and technical specification (v1.1)](docs/spec.md)
+- [Gameplay and technical specification (v1.2)](docs/spec.md)
 - [Core simulation v2: API, provisional geometry, combat and local PvP](docs/core-simulation-v2.md)
 - [Contributing / Git conventions](CONTRIBUTING.md)
 - [Historical specification v1.0](docs/archive/RLOOP_spec_v1.0.md)
@@ -23,7 +23,7 @@ cmake --build build-headless --config Release
 ctest --test-dir build-headless -C Release --output-on-failure
 ```
 
-CTest: world_simulation, kinematics, combat, controllers. CMake and UE5 compile the same Core sources in `Source/RLOOP_RobotArena/`.
+CTest: world_simulation, kinematics, combat, controllers, velocity. CMake and UE5 compile the same Core sources in `Source/RLOOP_RobotArena/`.
 
 ## Editor configuration (UE5.6)
 
