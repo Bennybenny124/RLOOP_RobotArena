@@ -21,6 +21,22 @@ bool segmentBox(Vec2 p,Vec2 q,const ObstacleStateV1& box,double& entry) {
 }
 Vec2 lerp(Vec2 a,Vec2 b,double t) { return {a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t}; }
 }
+LineOfSight computeLineOfSight(Vec2 from,Vec2 to,const std::vector<ObstacleStateV1>& obstacles) noexcept {
+    LineOfSight los;
+    for(const auto& obstacle:obstacles) {
+        double entry=0;
+        if(!segmentBox(from,to,obstacle,entry)) continue;
+        if(obstacle.type==ObstacleType::Fixed) { los.fixedEntry=std::min(los.fixedEntry,entry); los.blockedByFixed=true; }
+        else ++los.movableCrossed;
+    }
+    return los;
+}
+double damageMultiplier(const LineOfSight& los) noexcept {
+    if(los.blockedByFixed) return 0.0;
+    double multiplier=1.0;
+    for(unsigned i=0;i<los.movableCrossed;++i) multiplier*=0.25;
+    return multiplier;
+}
 AttackDecision evaluateAttack(const RobotStateV3& shooter,const RobotTypeConfig& config,
                               const RobotStateV3& target,const std::vector<ObstacleStateV1>& obstacles,
                               bool requested) noexcept {
@@ -35,18 +51,13 @@ AttackDecision evaluateAttack(const RobotStateV3& shooter,const RobotTypeConfig&
         result.to=lerp(result.from,result.to,config.attackRange/distance);
         return result;
     }
-    double nearest=1; bool blocked=false; unsigned movable=0;
-    for(const auto& obstacle:obstacles) {
-        double entry=0;
-        if(!segmentBox(result.from,result.to,obstacle,entry)) continue;
-        if(obstacle.type==ObstacleType::Fixed) { nearest=std::min(nearest,entry); blocked=true; }
-        else ++movable;
-    }
-    if(blocked) {
+    const LineOfSight los=computeLineOfSight(result.from,result.to,obstacles);
+    if(los.blockedByFixed) {
         result.code=AttackResult::Blocked;
-        result.to=lerp(result.from,result.to,nearest);
+        result.to=lerp(result.from,result.to,los.fixedEntry);
         return result;
     }
+    const unsigned movable=los.movableCrossed;
     result.code=movable ? AttackResult::Reduced : AttackResult::Hit;
     Hp damage=config.attackDamage;
     for(unsigned i=0;i<movable && damage>0;++i) damage/=4;
