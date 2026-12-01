@@ -11,7 +11,7 @@ ArenaConfig fixture() {
     for(auto& t:c.robotTypes) t={100*hpScale,16*hpScale,500,250,100,10*hpScale,5};
     return c;
 }
-const EventV2* attack(const StepResultV2& s,unsigned player) {
+const EventV2* attack(const StepResultV3& s,unsigned player) {
     for(const auto& e:s.events) if(e.kind==EventKind::Attack && e.player==player) return &e;
     return nullptr;
 }
@@ -51,7 +51,7 @@ int main() {
     c=fixture(); c.maxTicks=1; c.robotTypes[0].attackDamage=1;
     REQUIRE(a.reset(1,c)==ResetStatus::Ready);
     s=a.step({{{1},{0}}}); REQUIRE(s.state.result==MatchResult::Player0Win);
-    std::array<RobotStateV2,2> ratios{};
+    std::array<RobotStateV3,2> ratios{};
     ratios[0].hp=50*hpScale; ratios[0].maxHp=100*hpScale;
     ratios[1].hp=60*hpScale; ratios[1].maxHp=120*hpScale;
     REQUIRE(resolveMatch(ratios,true)==MatchResult::Draw);
