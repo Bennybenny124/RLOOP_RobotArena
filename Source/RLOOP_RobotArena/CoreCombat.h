@@ -8,8 +8,8 @@ struct AttackDecision {
     Vec2 from;
     Vec2 to;
 };
-AttackDecision evaluateAttack(const RobotStateV2& shooter,const RobotTypeConfig& config,
-                              const RobotStateV2& target,const std::vector<ObstacleStateV1>& obstacles,
+AttackDecision evaluateAttack(const RobotStateV3& shooter,const RobotTypeConfig& config,
+                              const RobotStateV3& target,const std::vector<ObstacleStateV1>& obstacles,
                               bool requested) noexcept;
-MatchResult resolveMatch(const std::array<RobotStateV2,2>& robots,bool timeout) noexcept;
+MatchResult resolveMatch(const std::array<RobotStateV3,2>& robots,bool timeout) noexcept;
 }

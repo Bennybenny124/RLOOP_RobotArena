@@ -14,7 +14,7 @@ struct MovementResult {
     bool exhausted = false; // conservative event-budget fallback
 };
 MovementResult resolveMovement(const ArenaConfig& config,
-                               const std::array<RobotStateV2,2>& robots,
+                               const std::array<RobotStateV3,2>& robots,
                                std::vector<ObstacleStateV1>& obstacles,
                                const DecodedActions& actions);
 }

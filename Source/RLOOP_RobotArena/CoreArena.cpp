@@ -87,8 +87,8 @@ ResetStatus CoreArena::reset(std::uint64_t seed, const ArenaConfig& config) {
     return ResetStatus::Ready;
 }
 
-WorldStateV2 CoreArena::state() const {
-    WorldStateV2 snapshot;
+WorldStateV3 CoreArena::state() const {
+    WorldStateV3 snapshot;
     if (result_ == MatchResult::NotStarted) return snapshot;
     snapshot.seed = seed_;
     snapshot.tick = tick_;
@@ -107,14 +107,14 @@ bool CoreArena::isTerminal() const noexcept {
            result_ == MatchResult::Player1Win;
 }
 
-StepResultV2 CoreArena::step(const ActionsV2& discrete) {
+StepResultV3 CoreArena::step(const ActionsV2& discrete) {
     if (result_ == MatchResult::NotStarted) return {StepStatus::NotInitialized, state(), {}};
     if (isTerminal()) return {StepStatus::Terminal, state(), {}};
     DecodedActions actions{};
     if (!decodeAction(discrete[0], actions[0]) || !decodeAction(discrete[1], actions[1]))
         return {StepStatus::InvalidAction, state(), {}};
 
-    const std::array<RobotStateV2,2> previous{robots_[0].state(),robots_[1].state()};
+    const std::array<RobotStateV3,2> previous{robots_[0].state(),robots_[1].state()};
     const std::array<Vec2,2> before{previous[0].position,previous[1].position};
     const auto beforeObstacles = obstacles_;
     const auto movement = resolveMovement(config_, previous, obstacles_, actions);
@@ -137,7 +137,7 @@ StepResultV2 CoreArena::step(const ActionsV2& discrete) {
 
     // Cooldowns elapse at the tick boundary; take one post-movement snapshot.
     for(auto& robot:robots_) robot.advanceCooldown();
-    const std::array<RobotStateV2,2> post{robots_[0].state(),robots_[1].state()};
+    const std::array<RobotStateV3,2> post{robots_[0].state(),robots_[1].state()};
     std::array<AttackDecision,2> attacks{};
     for(std::size_t i=0;i<2;++i)
         attacks[i]=evaluateAttack(post[i],robots_[i].config(),post[1-i],obstacles_,actions[i].attack);
