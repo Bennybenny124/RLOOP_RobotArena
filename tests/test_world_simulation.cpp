@@ -12,7 +12,7 @@ using namespace rloop;
 
 bool equal(Vec2 a, Vec2 b) { return a.x == b.x && a.y == b.y; }
 
-bool equal(const WorldStateV2& a, const WorldStateV2& b) {
+bool equal(const WorldStateV3& a, const WorldStateV3& b) {
     if (a.seed != b.seed || a.tick != b.tick || a.tickRateHz != b.tickRateHz ||
         a.maxTicks != b.maxTicks || a.width != b.width || a.height != b.height ||
         a.result != b.result || a.obstacles.size() != b.obstacles.size()) return false;
