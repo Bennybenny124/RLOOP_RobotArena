@@ -5,7 +5,8 @@ add_library(rloop_core STATIC
     Source/RLOOP_RobotArena/CoreArena.cpp
     Source/RLOOP_RobotArena/CoreRobot.cpp
     Source/RLOOP_RobotArena/CoreKinematics.cpp
-    Source/RLOOP_RobotArena/CoreCombat.cpp)
+    Source/RLOOP_RobotArena/CoreCombat.cpp
+    Source/RLOOP_RobotArena/CoreTankTeacher.cpp)
 target_include_directories(rloop_core PUBLIC Source/RLOOP_RobotArena)
 target_compile_features(rloop_core PUBLIC cxx_std_17)
 set_target_properties(rloop_core PROPERTIES CXX_EXTENSIONS OFF)
@@ -29,4 +30,7 @@ if(BUILD_TESTING)
     add_executable(test_controllers tests/test_controllers.cpp)
     target_link_libraries(test_controllers PRIVATE rloop_core)
     add_test(NAME controllers COMMAND test_controllers)
+    add_executable(test_tank_teacher tests/test_tank_teacher.cpp)
+    target_link_libraries(test_tank_teacher PRIVATE rloop_core)
+    add_test(NAME tank_teacher COMMAND test_tank_teacher)
 endif()

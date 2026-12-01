@@ -24,12 +24,23 @@ struct FArenaMapObstacle
     FVector2D HalfExtent = FVector2D(50.0, 50.0);
 };
 
+UENUM(BlueprintType)
+enum class ERloopControllerType : uint8
+{
+    Keyboard,
+    TankTeacher UMETA(DisplayName = "Tank Teacher")
+};
+
 USTRUCT(BlueprintType)
 struct FArenaRobotSpawn
 {
     GENERATED_BODY()
 
     UPROPERTY(EditAnywhere, Category = "Spawn")
+    ERloopControllerType ControllerType = ERloopControllerType::Keyboard;
+
+    // Tank Teacher always uses the Tank ability configuration.
+    UPROPERTY(EditAnywhere, Category = "Spawn", meta = (EditCondition = "ControllerType == ERloopControllerType::Keyboard", EditConditionHides))
     ERloopRobotType RobotType = ERloopRobotType::Tank;
 
     UPROPERTY(EditAnywhere, Category = "Spawn")
