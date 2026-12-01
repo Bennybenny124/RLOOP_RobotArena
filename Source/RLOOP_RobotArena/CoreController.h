@@ -7,10 +7,10 @@ namespace rloop {
 class Controller {
 public:
     virtual ~Controller() = default;
-    virtual ActionV2 action(const WorldStateV2& state,std::size_t player) = 0;
+    virtual ActionV2 action(const WorldStateV3& state,std::size_t player) = 0;
 };
 
-inline StepResultV2 stepControllers(CoreArena& arena,Controller& p0,Controller& p1) {
+inline StepResultV3 stepControllers(CoreArena& arena,Controller& p0,Controller& p1) {
     const auto snapshot=arena.state();
     if(snapshot.result!=MatchResult::Running) return arena.step({});
     const ActionV2 a=p0.action(snapshot,0);

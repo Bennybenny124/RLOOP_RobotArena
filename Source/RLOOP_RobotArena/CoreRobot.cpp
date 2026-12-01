@@ -13,7 +13,7 @@ void CoreRobot::commitPosition(Vec2 position) noexcept {
     state_.position = position;
 }
 
-RobotStateV2 CoreRobot::state() const noexcept {
+RobotStateV3 CoreRobot::state() const noexcept {
     return state_;
 }
 
