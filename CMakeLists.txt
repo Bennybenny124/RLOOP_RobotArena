@@ -5,7 +5,8 @@ add_library(rloop_core STATIC
     Source/RLOOP_RobotArena/CoreArena.cpp
     Source/RLOOP_RobotArena/CoreRobot.cpp
     Source/RLOOP_RobotArena/CoreKinematics.cpp
-    Source/RLOOP_RobotArena/CoreCombat.cpp)
+    Source/RLOOP_RobotArena/CoreCombat.cpp
+    Source/RLOOP_RobotArena/CoreObservation.cpp)
 target_include_directories(rloop_core PUBLIC Source/RLOOP_RobotArena)
 target_compile_features(rloop_core PUBLIC cxx_std_17)
 set_target_properties(rloop_core PROPERTIES CXX_EXTENSIONS OFF)
