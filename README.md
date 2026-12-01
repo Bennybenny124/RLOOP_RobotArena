@@ -6,12 +6,13 @@ Two-robot arena with PvP, PvC, CvC; headless C++ gameplay core, Python DQN train
 
 - [Gameplay and technical specification (v1.2)](docs/spec.md)
 - [Core simulation v2: API, provisional geometry, combat and local PvP](docs/core-simulation-v2.md)
+- [Observation v1: what an agent sees](docs/observation-v1.md)
 - [Contributing / Git conventions](CONTRIBUTING.md)
 - [Historical specification v1.0](docs/archive/RLOOP_spec_v1.0.md)
 
 ## Development stage
 
-The C++ Core provides fixed-step two-player simulation, three configurable robot archetypes, 18 discrete actions, kinematic box pushing/collision, simultaneous combat, cooldown/regen and exact HP-ratio timeout results. UE5 supplies a temporary local two-player debug viewer and keyboard adapter. Fixture values and collision details are provisional, not final gameplay balance. Replay serialization/regression integration (#8), observation, Python bindings and training are separate work.
+The C++ Core provides fixed-step two-player simulation, three configurable robot archetypes, 18 discrete actions, kinematic box pushing/collision, simultaneous combat, cooldown/regen and exact HP-ratio timeout results. UE5 supplies a temporary local two-player debug viewer and keyboard adapter. Fixture values and collision details are provisional, not final gameplay balance. Observation v1 is implemented in the Core. Replay serialization/regression integration (#8), Python bindings and training are separate work.
 
 ## Headless build and test
 
@@ -23,7 +24,7 @@ cmake --build build-headless --config Release
 ctest --test-dir build-headless -C Release --output-on-failure
 ```
 
-CTest: world_simulation, kinematics, combat, controllers, velocity, line_of_sight. CMake and UE5 compile the same Core sources in `Source/RLOOP_RobotArena/`.
+CTest: world_simulation, kinematics, combat, controllers, velocity, line_of_sight, observation. CMake and UE5 compile the same Core sources in `Source/RLOOP_RobotArena/`.
 
 ## Editor configuration (UE5.6)
 
