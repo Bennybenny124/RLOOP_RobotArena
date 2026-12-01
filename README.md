@@ -23,7 +23,7 @@ cmake --build build-headless --config Release
 ctest --test-dir build-headless -C Release --output-on-failure
 ```
 
-CTest: world_simulation, kinematics, combat, controllers, velocity. CMake and UE5 compile the same Core sources in `Source/RLOOP_RobotArena/`.
+CTest: world_simulation, kinematics, combat, controllers, velocity, line_of_sight. CMake and UE5 compile the same Core sources in `Source/RLOOP_RobotArena/`.
 
 ## Editor configuration (UE5.6)
 
