@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CoreObservation.h"
 #include "CoreRobot.h"
 
 namespace rloop {
@@ -12,6 +13,8 @@ public:
     WorldStateV3 state() const;
     const std::string& lastError() const noexcept { return lastError_; }
     bool isTerminal() const noexcept;
+    // Convenience for buildObservation(state(), config, player, out); false before reset or for an invalid player.
+    bool observe(std::size_t player, ObservationV1& out) const { return buildObservation(state(), config_, player, out); }
 
 private:
     ArenaConfig config_{};

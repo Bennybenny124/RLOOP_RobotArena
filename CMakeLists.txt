@@ -5,7 +5,8 @@ add_library(rloop_core STATIC
     Source/RLOOP_RobotArena/CoreArena.cpp
     Source/RLOOP_RobotArena/CoreRobot.cpp
     Source/RLOOP_RobotArena/CoreKinematics.cpp
-    Source/RLOOP_RobotArena/CoreCombat.cpp)
+    Source/RLOOP_RobotArena/CoreCombat.cpp
+    Source/RLOOP_RobotArena/CoreObservation.cpp)
 target_include_directories(rloop_core PUBLIC Source/RLOOP_RobotArena)
 target_compile_features(rloop_core PUBLIC cxx_std_17)
 set_target_properties(rloop_core PROPERTIES CXX_EXTENSIONS OFF)
@@ -35,4 +36,7 @@ if(BUILD_TESTING)
     add_executable(test_line_of_sight tests/test_line_of_sight.cpp)
     target_link_libraries(test_line_of_sight PRIVATE rloop_core)
     add_test(NAME line_of_sight COMMAND test_line_of_sight)
+    add_executable(test_observation tests/test_observation.cpp)
+    target_link_libraries(test_observation PRIVATE rloop_core)
+    add_test(NAME observation COMMAND test_observation)
 endif()
