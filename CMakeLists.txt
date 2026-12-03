@@ -47,4 +47,8 @@ if(BUILD_TESTING)
     add_executable(test_policy tests/test_policy.cpp)
     target_link_libraries(test_policy PRIVATE rloop_core)
     add_test(NAME policy COMMAND test_policy)
+    add_executable(test_observation_golden tests/test_observation_golden.cpp)
+    target_link_libraries(test_observation_golden PRIVATE rloop_core)
+    add_test(NAME observation_golden COMMAND test_observation_golden
+             ${CMAKE_SOURCE_DIR}/RL/tests/golden/episode_v1.txt ${CMAKE_SOURCE_DIR}/RL/tests/golden/observation_v1.golden)
 endif()
