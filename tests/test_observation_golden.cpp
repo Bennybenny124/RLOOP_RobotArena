@@ -57,13 +57,16 @@ struct Totals {
     std::int64_t dealt[2]{}, taken[2]{}, healed[2]{}, counts[2][6]{};
 };
 
-std::string hexProbe(const ObservationV1& o) {
-    static const char* digits = "0123456789abcdef";
+// Set probe cells as inclusive index ranges ("a-b" or "a"), e.g. "625-649 650".
+std::string rangeProbe(const ObservationV1& o) {
     std::string out;
-    for (std::size_t byte = 0; byte < (o.probe.size() + 7) / 8; ++byte) {
-        unsigned v = 0;
-        for (std::size_t bit = 0; bit < 8 && byte * 8 + bit < o.probe.size(); ++bit) if (o.probe[byte * 8 + bit]) v |= 1u << bit;
-        out += digits[v >> 4]; out += digits[v & 15];
+    for (std::size_t i = 0; i < o.probe.size();) {
+        if (!o.probe[i]) { ++i; continue; }
+        std::size_t j = i;
+        while (j + 1 < o.probe.size() && o.probe[j + 1]) ++j;
+        if (!out.empty()) out += ' ';
+        out += std::to_string(i); if (j > i) out += "-" + std::to_string(j);
+        i = j + 1;
     }
     return out;
 }
@@ -84,7 +87,7 @@ std::string checkpointText(std::size_t step, const CoreArena& arena, const Total
     }
     for (std::size_t p = 0; p < 2; ++p) {
         ObservationV1 o; REQUIRE(arena.observe(p, o));
-        out << "p" << p << " probe " << hexProbe(o) << '\n' << "p" << p << " vec " << hexVec(o) << '\n';
+        out << "p" << p << " probe " << rangeProbe(o) << '\n' << "p" << p << " vec " << hexVec(o) << '\n';
     }
     return out.str();
 }

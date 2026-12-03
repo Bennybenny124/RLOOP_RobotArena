@@ -62,14 +62,17 @@ def load_golden(path):
         words = line.split(" ")
         if words[0] in ("dealt",) or words[0].startswith("counts"):
             blocks[-1]["lines"][words[0]] = " ".join(words[1:])
-        else:  # "p0 probe <hex>" / "p0 vec <words>"
+        else:  # "p0 probe <index ranges>" / "p0 vec <hex words>"
             blocks[-1]["lines"][words[0] + " " + words[1]] = " ".join(words[2:])
     return blocks
 
 
-def unpack_probe(hex_text):
-    bits = np.unpackbits(np.frombuffer(bytes.fromhex(hex_text), dtype=np.uint8), bitorder="little")[:1250]
-    return bits.astype(bool).reshape(2, 25, 25)
+def unpack_probe(ranges):
+    probe = np.zeros(1250, dtype=bool)
+    for item in ranges.split():
+        first, _, last = item.partition("-")
+        probe[int(first):int(last or first) + 1] = True
+    return probe.reshape(2, 25, 25)
 
 
 def unpack_vec(words):
