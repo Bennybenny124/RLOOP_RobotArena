@@ -9,11 +9,16 @@ add_library(rloop_core STATIC
     Source/RLOOP_RobotArena/CoreObservation.cpp)
 target_include_directories(rloop_core PUBLIC Source/RLOOP_RobotArena)
 target_compile_features(rloop_core PUBLIC cxx_std_17)
-set_target_properties(rloop_core PROPERTIES CXX_EXTENSIONS OFF)
+set_target_properties(rloop_core PROPERTIES CXX_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON)
 if(MSVC)
     target_compile_options(rloop_core PRIVATE /W4 /fp:strict)
 else()
     target_compile_options(rloop_core PRIVATE -Wall -Wextra -Wpedantic -fno-fast-math -ffp-contract=off)
+endif()
+
+option(RLOOP_BUILD_PYTHON "Build the pybind11 module rloop_native (needs Python and pybind11)" OFF)
+if(RLOOP_BUILD_PYTHON)
+    add_subdirectory(RL/bindings)
 endif()
 
 include(CTest)
