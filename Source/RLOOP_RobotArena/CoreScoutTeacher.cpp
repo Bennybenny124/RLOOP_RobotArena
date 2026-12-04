@@ -52,7 +52,7 @@ ActionV2 ScoutTeacherController::action(const WorldStateV3& state,std::size_t pl
         const bool ahead=self.hp*enemy.maxHp>enemy.hp*self.maxHp;
         const bool bothFull=self.hp==self.maxHp && enemy.hp==enemy.maxHp;
         if(self.cooldownTicks>0 || (!ahead && !bothFull))
-            return teacherRetreat(state,player,config_);
+            return teacherRetreat(state,player,config_,true);
         phase.recovering=false;
     }
     auto approach=teacherApproach(state,player,config_,true);
