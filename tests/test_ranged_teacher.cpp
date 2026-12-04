@@ -1,5 +1,6 @@
 #include "CoreRangedTeacher.h"
 #include "CoreCombat.h"
+#include "CoreTeacherNavigation.h"
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -32,8 +33,8 @@ void openArena(std::size_t player) {
     s.robots[player].position.x=s.robots[1-player].position.x-type.attackRange;
     a=decide(teacher,s,player);
     REQUIRE(a.movement.x>0 && a.attack);
-    // Below range, move away and request fire even during cooldown.
-    s.robots[player].position.x=s.robots[1-player].position.x-300;
+    // Inside our range but outside enemy range: ordinary kiting.
+    s.robots[player].position.x=s.robots[1-player].position.x-550;
     s.robots[player].cooldownTicks=20;
     a=decide(teacher,s,player);
     REQUIRE(a.movement.x<0 && a.attack);
@@ -65,6 +66,7 @@ void coverDetour(ObstacleType obstacleType) {
     c.map.robots[1]={{150,0},RobotType::Tank};
     c.map.obstacles={{1,obstacleType,{0,0},{40,110}}};
     c.robotTypes[2].attackRange=450;
+    c.robotTypes[0].attackRange=200; // exercise normal kiting, not emergency escape
     c.robotTypes[2].attackDamage=hpScale;
     CoreArena arena; REQUIRE(arena.reset(1,c)==ResetStatus::Ready);
     RangedTeacherController teacher(c); Idle idle;
@@ -90,7 +92,77 @@ void coverDetour(ObstacleType obstacleType) {
     }
     REQUIRE(clear && hit);
 }
+void danger(std::size_t player) {
+    ArenaConfig c;
+    c.map.robots[player]={{-150,0},RobotType::Ranged};
+    c.map.robots[1-player]={{150,0},RobotType::Tank};
+    auto& own=c.robotTypes[2];
+    auto& enemy=c.robotTypes[0];
+    own.attackDamage=hpScale;
+    enemy.attackRange=450;
+    CoreArena arena;
+    REQUIRE(arena.reset(1,c)==ResetStatus::Ready);
+    RangedTeacherController teacher(c);
+    auto s=arena.state();
+    auto escape=[&](const WorldStateV3& snapshot) {
+        const auto a=teacher.action(snapshot,player);
+        // Exactly the Scout escape movement, with an independent fire bit.
+        REQUIRE(a.value/2==teacherRetreat(snapshot,player,c).value/2);
+        return a;
+    };
+    auto a=escape(s);
+    REQUIRE(a.value%2==1);
+    REQUIRE(decide(teacher,s,player).movement.x<0);
+    // Danger wins even when our own range is shorter than the distance.
+    own.attackRange=250;
+    teacher=RangedTeacherController(c);
+    a=escape(s);
+    REQUIRE(a.value%2==0 && decide(teacher,s,player).movement.x<0);
+    // At the exact enemy range the strict danger test no longer applies.
+    // Our short range now requires pursuit instead.
+    s.robots[player].position.x=s.robots[1-player].position.x-enemy.attackRange;
+    a=teacher.action(s,player);
+    REQUIRE(decide(teacher,s,player).movement.x>0 && a.value%2==0);
+
+    // A fixed obstacle must not cancel emergency retreat: keep increasing
+    // separation using Scout's sheltered escape rather than seeking a shot.
+    own.attackRange=750;
+    c.map.obstacles={{1,ObstacleType::Fixed,{0,0},{30,120}}};
+    REQUIRE(arena.reset(1,c)==ResetStatus::Ready);
+    teacher=RangedTeacherController(c);
+    s=arena.state();
+    a=escape(s);
+    REQUIRE(a.value%2==0 && decide(teacher,s,player).movement.x<0);
+    // Movable cover still permits a reduced shot while escaping.
+    c.map.obstacles[0].type=ObstacleType::Movable;
+    REQUIRE(arena.reset(1,c)==ResetStatus::Ready);
+    teacher=RangedTeacherController(c);
+    a=escape(arena.state());
+    REQUIRE(a.value%2==1);
+
+    // Real ticks: after leaving enemy range, normal kiting takes over,
+    // preserving the larger own range and continuous fire.
+    c.map.obstacles.clear();
+    REQUIRE(arena.reset(1,c)==ResetStatus::Ready);
+    teacher=RangedTeacherController(c);
+    Idle idle;
+    bool escaped=false;
+    for(int i=0;i<180;++i) {
+        const auto before=arena.state();
+        const auto step=player==0 ? stepControllers(arena,teacher,idle) :
+                                   stepControllers(arena,idle,teacher);
+        REQUIRE(step.status==StepStatus::Advanced);
+        if(separation(before)<enemy.attackRange)
+            REQUIRE(separation(step.state)>separation(before));
+        if(separation(step.state)>=enemy.attackRange) escaped=true;
+        if(escaped) REQUIRE(separation(step.state)>=enemy.attackRange &&
+                            separation(step.state)<own.attackRange);
+    }
+    REQUIRE(escaped);
+}
 int main() {
+    danger(0);
+    danger(1);
     openArena(0);
     openArena(1);
     coverDetour(ObstacleType::Fixed);
@@ -103,6 +175,7 @@ int main() {
     c.map.robots[1]={{120,0},RobotType::Tank};
     c.map.obstacles={{1,ObstacleType::Movable,{0,0},{30,200}}};
     c.robotTypes[2].attackRange=450;
+    c.robotTypes[0].attackRange=200;
     CoreArena arena; REQUIRE(arena.reset(1,c)==ResetStatus::Ready);
     RangedTeacherController teacher(c);
     auto a=decide(teacher,arena.state(),0);
