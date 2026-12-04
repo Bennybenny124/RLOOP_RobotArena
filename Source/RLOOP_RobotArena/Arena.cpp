@@ -10,6 +10,7 @@
 #include "InputCoreTypes.h"
 #include "Robot.h"
 #include "CoreTankTeacher.h"
+#include "CoreCombat.h"
 
 namespace {
 const TCHAR* AttackName(rloop::AttackResult Code)
@@ -195,12 +196,19 @@ void AArena::DrawDebugArena() const
         const auto& Robot = State.robots[Index];
         const FColor Color = Index == 0 ? FColor::Blue : FColor::Red;
         const FVector Center(Robot.position.x, Robot.position.y, RobotHalfHeightCm);
-        // Use the same captured role configuration as the Core hitscan.
-        // The wire cylinder is visual only; its radius is center-to-center range.
-        const double Range = MatchConfig.robotTypes[static_cast<std::size_t>(Robot.type)].attackRange;
+        // Preview the current hitscan geometry independently of fire input and cooldown.
+        // Evaluate a copy of the robot; the authoritative state is never changed.
+        const auto& RoleConfig = MatchConfig.robotTypes[static_cast<std::size_t>(Robot.type)];
+        const double Range = RoleConfig.attackRange;
+        auto PreviewShooter = Robot;
+        PreviewShooter.cooldownTicks = 0;
+        const auto Preview = rloop::evaluateAttack(PreviewShooter, RoleConfig,
+            State.robots[1 - Index], State.obstacles, true);
+        const FColor RangeCircleColor = Preview.code == rloop::AttackResult::Hit ? Color :
+            Preview.code == rloop::AttackResult::Reduced ? FColor::Yellow : RangeColor;
         const FVector ZOffset(0.0, 0.0, RobotHalfHeightCm);
         DrawDebugCylinder(World, Center - ZOffset, Center + ZOffset,
-                          static_cast<float>(Range), 64, RangeColor,
+                          static_cast<float>(Range), 64, RangeCircleColor,
                           false, 0.0f, 0, 1.0f);
         DrawDebugBox(World, Center, FVector(Robot.halfExtent, Robot.halfExtent, RobotHalfHeightCm),
                      Color, false, 0.0f, 0, 3.0f);
