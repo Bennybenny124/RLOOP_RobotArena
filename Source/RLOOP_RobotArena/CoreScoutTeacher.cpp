@@ -50,11 +50,12 @@ ActionV2 ScoutTeacherController::action(const WorldStateV3& state,std::size_t pl
     if(self.cooldownTicks>0) phase.recovering=true;
     if(phase.recovering) {
         const bool ahead=self.hp*enemy.maxHp>enemy.hp*self.maxHp;
-        if(self.cooldownTicks>0 || !ahead)
+        const bool bothFull=self.hp==self.maxHp && enemy.hp==enemy.maxHp;
+        if(self.cooldownTicks>0 || (!ahead && !bothFull))
             return teacherRetreat(state,player,config_);
         phase.recovering=false;
     }
-    auto approach=teacherApproach(state,player,config_);
+    auto approach=teacherApproach(state,player,config_,true);
     approach.value &= ~1; // never inherit Tank's reduced/queued attacks
     if(guaranteedHit(state,player,config_,approach))
         return ActionV2{approach.value+1};

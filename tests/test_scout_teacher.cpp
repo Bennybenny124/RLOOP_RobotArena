@@ -63,6 +63,12 @@ int main() {
     REQUIRE(!decide(teacher,s,0).attack);
     ++s.tick; ++s.robots[0].hp;
     REQUIRE(decide(teacher,s,0).attack);
+    // Both full is a special case, but never interrupts cooldown.
+    ++s.tick; s.robots[0].cooldownTicks=2;
+    s.robots[0].hp=s.robots[0].maxHp; s.robots[1].hp=s.robots[1].maxHp;
+    REQUIRE(!decide(teacher,s,0).attack);
+    ++s.tick; s.robots[0].cooldownTicks=0;
+    REQUIRE(decide(teacher,s,0).attack);
     // After re-entry a lower ratio alone does not interrupt pursuit.
     ++s.tick; s.robots[0].hp=50*hpScale;
     REQUIRE(decide(teacher,s,0).attack);
@@ -73,21 +79,58 @@ int main() {
     REQUIRE(decide(teacher,s,0).attack);
     detour(ObstacleType::Fixed,0);
     detour(ObstacleType::Movable,1);
-    // Close to a cover edge: all nine opponent movements must be full hits.
+    // Close to a cover edge: a clear current ray is not enough. If the
+    // teacher chooses a move-and-fire action, every opponent move must hit.
     c.map.robots[0]={{-100,0},RobotType::Scout};
     c.map.robots[1]={{100,0},RobotType::Tank};
     c.map.obstacles={{1,ObstacleType::Movable,{0,2},{20,1}}};
     REQUIRE(arena.reset(1,c)==ResetStatus::Ready);
     teacher=ScoutTeacherController(c);
     s=arena.state();
-    REQUIRE(!decide(teacher,s,0).attack);
-    // Fixed wall is valid shelter even within enemy range.
+    const auto chosen=teacher.action(s,0);
+    if(chosen.value%2) for(int m=0;m<9;++m) {
+        REQUIRE(arena.reset(1,c)==ResetStatus::Ready);
+        const auto step=arena.step({chosen,ActionV2{m*2}});
+        bool full=false;
+        for(const auto& e:step.events) if(e.kind==EventKind::Attack && e.player==0)
+            full=e.resultCode==AttackResult::Hit;
+        REQUIRE(full);
+    }
+    // Fixed cover is not a stopping condition until the distance buffer
+    // is reached. Remain protected and increase separation where possible.
     c.map.obstacles={{1,ObstacleType::Fixed,{0,0},{20,100}}};
+    REQUIRE(arena.reset(1,c)==ResetStatus::Ready);
+    teacher=ScoutTeacherController(c);
+    s=arena.state(); s.robots[0].cooldownTicks=100;
+    const auto initial=s.robots[0].position;
+    const double target=c.robotTypes[0].attackRange+50.0;
+    auto separation=[](const WorldStateV3& world) {
+        return std::hypot(world.robots[0].position.x-world.robots[1].position.x,
+                          world.robots[0].position.y-world.robots[1].position.y);
+    };
+    for(int i=0;i<100 && separation(s)<target;++i) {
+        a=decide(teacher,s,0);
+        REQUIRE(!a.attack);
+        DecodedActions actions{}; actions[0]=a;
+        const auto moved=resolveMovement(c,s.robots,s.obstacles,actions);
+        s.robots[0].position=moved.positions[0];
+        ++s.tick;
+        REQUIRE(computeLineOfSight(s.robots[0].position,s.robots[1].position,s.obstacles).blockedByFixed
+                || separation(s)>c.robotTypes[0].attackRange);
+    }
+    REQUIRE(separation(s)>=target);
+    REQUIRE(s.robots[0].position.x<initial.x);
+    a=decide(teacher,s,0);
+    REQUIRE(!a.attack && a.movement.x==0 && a.movement.y==0);
+    // In a narrow arena with no attainable buffered distance, move as
+    // far from the opponent as protected geometry allows.
+    c.map.width=400; c.map.height=300;
+    c.map.obstacles={{1,ObstacleType::Fixed,{0,0},{20,150}}};
     REQUIRE(arena.reset(1,c)==ResetStatus::Ready);
     teacher=ScoutTeacherController(c);
     s=arena.state(); s.robots[0].cooldownTicks=10;
     a=decide(teacher,s,0);
-    REQUIRE(!a.attack && a.movement.x==0 && a.movement.y==0);
+    REQUIRE(!a.attack && (a.movement.x!=0 || a.movement.y!=0));
     REQUIRE(teacher.action(s,2).value==0);
     std::cout<<"scout teacher passed\n";
 }
