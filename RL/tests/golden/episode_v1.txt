@@ -1,0 +1,73 @@
+# Observation golden episode (format v1). Read by tests/test_observation_golden.cpp and RL/tests/test_bindings.py.
+# robot <player> <tank|scout|ranged> <x> <y>; obstacle <id> <fixed|movable> <cx> <cy> <hx> <hy>; a <action0> <action1> = one decision step.
+seed 7
+repeat 6
+tick_rate 60
+max_ticks 3600
+map 1300 1100
+robot 0 scout -300 0
+robot 1 ranged 300 0
+obstacle 1 fixed 0 200 60 60
+obstacle 2 movable -100 0 40 40
+obstacle 3 movable 150 -150 50 30
+checkpoint_every 10
+a 7 1
+a 7 1
+a 7 1
+a 7 1
+a 7 1
+a 7 1
+a 7 1
+a 7 1
+a 7 1
+a 7 1
+a 5 15
+a 5 15
+a 5 15
+a 5 15
+a 5 15
+a 5 15
+a 9 15
+a 9 15
+a 9 15
+a 9 15
+a 9 15
+a 9 15
+a 3 1
+a 3 1
+a 3 1
+a 3 1
+a 0 6
+a 0 6
+a 0 6
+a 0 6
+a 0 6
+a 0 6
+a 0 6
+a 0 6
+a 0 6
+a 0 6
+a 0 6
+a 0 6
+a 0 6
+a 0 6
+a 0 6
+a 0 6
+a 0 6
+a 0 6
+a 0 6
+a 10 0
+a 10 0
+a 10 0
+a 10 0
+a 10 0
+a 10 0
+a 10 0
+a 10 0
+a 10 0
+a 10 0
+a 10 0
+a 10 0
+a 10 0
+a 10 0
+a 10 0

@@ -8,7 +8,7 @@
 
 `Policy` (CorePolicy.h, header-only) is the observation-only counterpart: `virtual ActionV2 act(const ObservationV1&)` receives nothing but the observation, so it cannot read what the agent cannot see. `PolicyController` adapts a `Policy` to `Controller`: `action(state, player)` calls `buildObservation(state, config, player, obs)` and returns `policy.act(obs)`; this is the only way a policy gets its observation, and because `stepControllers` passes the same pre-step snapshot to both controllers, both players observe the same instant. The controller keeps its own copy of the `ArenaConfig`. If no observation can be built (not-started state, invalid player) it does not call the policy and returns the invalid action -1, so `step` reports InvalidAction and leaves the state unchanged, exactly as for any out-of-range action returned by a policy. `ConstantPolicy` and `ScriptedPolicy` (plays its script in order, then repeats the last action; an empty script returns 0) are test policies. Code that chooses actions outside the Core does not need `PolicyController`; it can read observations through `buildObservation` or `CoreArena::observe`.
 
-Issue #8 replay format, pybind11 and DQN remain outside this slice. Observation v1 is specified in [observation-v1.md](observation-v1.md).
+Issue #8 replay format and DQN remain outside this slice. The optional Python module ([RL/README.md](../RL/README.md)) is a thin wrapper over this Core and adds no rules. Observation v1 is specified in [observation-v1.md](observation-v1.md).
 
 ## Configuration
 
@@ -109,4 +109,4 @@ The UE adapter is intentionally separate from the pure C++ Core:
 - [ ] Finish a 60-second match; compare HP ratios, verify draw at equal full HP and no stepping after terminal; R restarts. Double KO is tested headlessly (manual symmetric same-role low-HP fixture can be configured in C++).
 - [ ] Toggle Draw Debug Arena and restart with an empty MapConfig.Obstacles array; verify open-arena match. Verify no duplicate simulation from ARobot.
 
-Run the eight CTest suites using the root README. Headless tests cover the action codec, validation, lifecycle, movement/chain/cap/symmetry, combat/regen/outcomes, controller loop, policy controllers, robot velocity, shared line of sight and Observation v1. UE compilation and PIE checks are independent of headless CI.
+Run the nine CTest suites using the root README. Headless tests cover the action codec, validation, lifecycle, movement/chain/cap/symmetry, combat/regen/outcomes, controller loop, policy controllers, robot velocity, shared line of sight, Observation v1 and its golden values (`observation_golden`). UE compilation and PIE checks are independent of headless CI.
