@@ -39,6 +39,19 @@ Vec2 projectWallVelocity(const Body& b,Vec2 v,Vec2 half) {
         (v.y<0 && b.p.y-b.h.y<=-half.y+eps)) v.y=0;
     return v;
 }
+// A robot pressing diagonally into an outer arena wall is equivalent to
+// holding only the unblocked direction. Restore its intended speed BEFORE
+// fixed-cover projection, push detection, slowdown and relative constraints.
+// Never use this for boxes or for a velocity already limited by a contact.
+Vec2 projectRobotWallIntent(const Body& b,Vec2 desired,Vec2 half) {
+    Vec2 projected=projectWallVelocity(b,desired,half);
+    if(projected.x==desired.x && projected.y==desired.y) return projected;
+    if(!moving(projected)) return projected;
+    const double speed=std::hypot(desired.x,desired.y);
+    if(projected.x!=0) projected.x=std::copysign(speed,projected.x);
+    else projected.y=std::copysign(speed,projected.y);
+    return projected;
+}
 bool wallClosing(const Body& b,Vec2 v,Vec2 half) {
     const auto projected=projectWallVelocity(b,v,half);
     return projected.x!=v.x || projected.y!=v.y;
@@ -200,7 +213,7 @@ MovementResult resolveMovement(const ArenaConfig& config,
         // each impact/release and discard it when the interval ends.
         std::array<Vec2,2> intent{},drive{};
         for(std::size_t r=0;r<2;++r)
-            intent[r]=projectFixedVelocity(bodies[r],bodies,projectWallVelocity(bodies[r],desired[r],half));
+            intent[r]=projectFixedVelocity(bodies[r],bodies,projectRobotWallIntent(bodies[r],desired[r],half));
         std::vector<PushSources> sources(n);
         std::array<bool,2> pushing{};
         for(std::size_t i=2;i<n;++i) if(bodies[i].kind==BodyKind::Box)

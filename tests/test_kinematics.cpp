@@ -92,18 +92,21 @@ int main() {
     REQUIRE(a.reset(1,c)==ResetStatus::Ready);
     s=a.step({{{14},{0}}}).state;
     REQUIRE(near(s.robots[0].position.x,-20) && near(s.obstacles[0].center.x,0));
-    // Wall sliding preserves the original diagonal component, not full speed.
+    // Direct outer-wall contact discards the blocked input and restores
+    // the surviving direction to full intended speed. Other contact types
+    // retain the original (possibly slowed) tangent.
     const double component=10/std::sqrt(2.0);
+    const double fullSpeed=10;
     struct WallCase { Vec2 spawn; int action; Vec2 expected; };
     const WallCase wallCases[] = {
-        {{645,0},8,{645,-component}},    // right wall, W+D (+X,-Y)
-        {{645,0},4,{645,component}},     // right wall, S+D
-        {{-645,0},12,{-645,-component}}, // left wall, W+A
-        {{-645,0},16,{-645,component}},
-        {{0,-545},8,{component,-545}},
-        {{0,-545},12,{-component,-545}},
-        {{0,545},4,{component,545}},
-        {{0,545},16,{-component,545}}
+        {{645,0},8,{645,-fullSpeed}},    // right wall, W+D (+X,-Y)
+        {{645,0},4,{645,fullSpeed}},     // right wall, S+D
+        {{-645,0},12,{-645,-fullSpeed}}, // left wall, W+A
+        {{-645,0},16,{-645,fullSpeed}},
+        {{0,-545},8,{fullSpeed,-545}},
+        {{0,-545},12,{-fullSpeed,-545}},
+        {{0,545},4,{fullSpeed,545}},
+        {{0,545},16,{-fullSpeed,545}}
     };
     for(const auto& wall:wallCases) {
         c=fixture(); c.map.robots[0].spawn=wall.spawn;
@@ -113,19 +116,20 @@ int main() {
         REQUIRE(near(step.state.robots[0].position.y,wall.expected.y));
         for(const auto& e:step.events) REQUIRE(e.kind!=EventKind::MovementLimited);
     }
-    // Contact reached partway through a tick: continue tangentially for
-    // the remaining time, including following ticks.
+    // Contact reached partway through a tick: move diagonally until
+    // impact, then at full tangent speed for only the remaining time.
     c=fixture(); c.map.robots[0].spawn={642,0};
     REQUIRE(a.reset(1,c)==ResetStatus::Ready);
     s=a.step({{{8},{0}}}).state;
-    REQUIRE(near(s.robots[0].position.x,645) && near(s.robots[0].position.y,-component));
+    const double firstY=-3-(1-3/component)*fullSpeed;
+    REQUIRE(near(s.robots[0].position.x,645) && near(s.robots[0].position.y,firstY));
     s=a.step({{{8},{0}}}).state;
-    REQUIRE(near(s.robots[0].position.x,645) && near(s.robots[0].position.y,-2*component));
+    REQUIRE(near(s.robots[0].position.x,645) && near(s.robots[0].position.y,firstY-fullSpeed));
     // Cardinal movement into the wall stops; moving away is unrestricted.
     s=a.step({{{6},{0}}}).state;
-    REQUIRE(near(s.robots[0].position.x,645) && near(s.robots[0].position.y,-2*component));
+    REQUIRE(near(s.robots[0].position.x,645) && near(s.robots[0].position.y,firstY-fullSpeed));
     s=a.step({{{14},{0}}}).state;
-    REQUIRE(near(s.robots[0].position.x,635) && near(s.robots[0].position.y,-2*component));
+    REQUIRE(near(s.robots[0].position.x,635) && near(s.robots[0].position.y,firstY-fullSpeed));
     // At a corner, both blocked components are removed; one free
     // component can still move away from the corner.
     c=fixture(); c.map.robots[0].spawn={645,-545};
@@ -133,14 +137,56 @@ int main() {
     s=a.step({{{8},{0}}}).state;
     REQUIRE(near(s.robots[0].position.x,645) && near(s.robots[0].position.y,-545));
     s=a.step({{{4},{0}}}).state;
-    REQUIRE(near(s.robots[0].position.x,645) && near(s.robots[0].position.y,-545+component));
+    REQUIRE(near(s.robots[0].position.x,645) && near(s.robots[0].position.y,-545+fullSpeed));
     // Wall-blocked robot intent cannot inject a normal push into a box.
+    // Its full tangent is slowed exactly once, like the cardinal input.
     c=fixture(); c.map.robots[0].spawn={645,0};
     c.map.obstacles={box(1,645,-10)};
     REQUIRE(a.reset(1,c)==ResetStatus::Ready);
     s=a.step({{{8},{0}}}).state;
-    REQUIRE(near(s.robots[0].position.x,645) && near(s.robots[0].position.y,-component/2));
-    REQUIRE(near(s.obstacles[0].center.x,645) && near(s.obstacles[0].center.y,-10-component/2));
+    REQUIRE(near(s.robots[0].position.x,645) && near(s.robots[0].position.y,-fullSpeed/2));
+    REQUIRE(near(s.obstacles[0].center.x,645) && near(s.obstacles[0].center.y,-10-fullSpeed/2));
+    // The same wall input pushes a chain, honors an even lower box cap,
+    // and never drags a tangential neighbor. Compare to cardinal W.
+    c.boxSpeedCap=3;
+    c.map.obstacles={box(1,645,-10),box(2,645,-20),box(3,635,-10)};
+    REQUIRE(a.reset(1,c)==ResetStatus::Ready);
+    const auto diagonalWall=a.step({{{8},{0}}});
+    REQUIRE(a.reset(1,c)==ResetStatus::Ready);
+    const auto cardinalWall=a.step({{{10},{0}}});
+    REQUIRE(near(diagonalWall.state.robots[0].position.x,645));
+    REQUIRE(near(diagonalWall.state.robots[0].position.y,-3));
+    REQUIRE(near(diagonalWall.state.robots[0].position.y,cardinalWall.state.robots[0].position.y));
+    REQUIRE(near(diagonalWall.state.obstacles[0].center.y,-13));
+    REQUIRE(near(diagonalWall.state.obstacles[1].center.y,-23));
+    REQUIRE(near(diagonalWall.state.obstacles[2].center.y,-10));
+    for(std::size_t i=0;i<c.map.obstacles.size();++i) {
+        REQUIRE(near(diagonalWall.state.obstacles[i].center.x,cardinalWall.state.obstacles[i].center.x));
+        REQUIRE(near(diagonalWall.state.obstacles[i].center.y,cardinalWall.state.obstacles[i].center.y));
+    }
+    for(const auto& e:diagonalWall.events) REQUIRE(e.kind!=EventKind::MovementLimited);
+    // Simultaneous wall and ordinary cardinal push: sum the two slowed
+    // drives and clamp the resulting vector, without accelerating robots.
+    c=fixture(); c.boxSpeedCap=7;
+    c.map.robots[0].spawn={645,0}; c.map.robots[1].spawn={635,0};
+    c.map.obstacles={{1,ObstacleType::Movable,{640,-15},{10,10}}};
+    REQUIRE(a.reset(1,c)==ResetStatus::Ready);
+    s=a.step({{{8},{10}}}).state;
+    REQUIRE(near(s.obstacles[0].center.x,640) && near(s.obstacles[0].center.y,-22));
+    REQUIRE(near(s.robots[0].position.y,-5) && near(s.robots[1].position.y,-5));
+    REQUIRE(near(s.robots[0].position.x,645) && near(s.robots[1].position.x,635));
+    // Fixed cover on the remaining tangent still stops the robot.
+    c=fixture(); c.map.robots[0].spawn={645,0};
+    c.map.obstacles={{1,ObstacleType::Fixed,{645,-10},{5,5}}};
+    REQUIRE(a.reset(1,c)==ResetStatus::Ready);
+    s=a.step({{{8},{0}}}).state;
+    REQUIRE(near(s.robots[0].position.x,645) && near(s.robots[0].position.y,0));
+    // A robot blocking the tangent cannot be moved passively.
+    c=fixture(); c.map.robots[0].spawn={645,0}; c.map.robots[1].spawn={645,-10};
+    REQUIRE(a.reset(1,c)==ResetStatus::Ready);
+    s=a.step({{{8},{0}}}).state;
+    REQUIRE(near(s.robots[0].position.x,645) && near(s.robots[0].position.y,0));
+    REQUIRE(near(s.robots[1].position.x,645) && near(s.robots[1].position.y,-10));
     // Fixed obstacle face: both tangential directions, no renormalization.
     const WallCase fixedCases[] = {
         {{-10,0},8,{-10,-component}},
