@@ -8,7 +8,8 @@ add_library(rloop_core STATIC
     Source/RLOOP_RobotArena/CoreCombat.cpp
     Source/RLOOP_RobotArena/CoreObservation.cpp
     Source/RLOOP_RobotArena/CoreTankTeacher.cpp
-    Source/RLOOP_RobotArena/CoreScoutTeacher.cpp)
+    Source/RLOOP_RobotArena/CoreScoutTeacher.cpp
+    Source/RLOOP_RobotArena/CoreRangedTeacher.cpp)
 target_include_directories(rloop_core PUBLIC Source/RLOOP_RobotArena)
 target_compile_features(rloop_core PUBLIC cxx_std_17)
 set_target_properties(rloop_core PROPERTIES CXX_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON)
@@ -43,6 +44,9 @@ if(BUILD_TESTING)
     add_executable(test_scout_teacher tests/test_scout_teacher.cpp)
     target_link_libraries(test_scout_teacher PRIVATE rloop_core)
     add_test(NAME scout_teacher COMMAND test_scout_teacher)
+    add_executable(test_ranged_teacher tests/test_ranged_teacher.cpp)
+    target_link_libraries(test_ranged_teacher PRIVATE rloop_core)
+    add_test(NAME ranged_teacher COMMAND test_ranged_teacher)
     add_executable(test_velocity tests/test_velocity.cpp)
     target_link_libraries(test_velocity PRIVATE rloop_core)
     add_test(NAME velocity COMMAND test_velocity)
