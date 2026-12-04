@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "CoreArena.h"
+#include "CoreScoutTeacher.h"
+#include <optional>
 #include "RobotAbilityConfig.h"
 #include "ArenaMapConfig.h"
 #include "Arena.generated.h"
@@ -58,7 +60,8 @@ private:
     UPROPERTY(EditAnywhere, Category = "Robot Abilities")
     FRobotAbilitySet RobotAbilities;
 
-    std::array<bool, 2> bTankTeachers{};
+    std::array<ERloopControllerType, 2> ControllerTypes{};
+    std::optional<rloop::ScoutTeacherController> ScoutTeacher;
     rloop::ArenaConfig MatchConfig;
     rloop::CoreArena Simulation;
     double Accumulator = 0;

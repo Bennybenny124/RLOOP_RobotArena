@@ -1,4 +1,5 @@
 #include "CoreTankTeacher.h"
+#include "CoreTeacherNavigation.h"
 #include "CoreCombat.h"
 #include "CoreKinematics.h"
 #include <algorithm>
@@ -82,8 +83,26 @@ struct Later {
 // one of the eight discrete movement directions; replan on every snapshot.
 Plan search(const WorldStateV3& state,const RobotStateV3& self,
             const RobotStateV3& enemy,const RobotTypeConfig& type,
-            double desired,double preferredStride,bool allowPush) {
+            double desired,double preferredStride,bool allowPush,
+            bool retreat=false,
+            const std::vector<ObstacleStateV1>* planningCover=nullptr) {
     const double tickDistance=type.moveSpeed/state.tickRateHz;
+    const auto& shotObstacles=planningCover ? *planningCover : state.obstacles;
+    const bool sheltered=retreat &&
+        computeLineOfSight(self.position,enemy.position,state.obstacles).blockedByFixed;
+    // Once sheltered, aim for the distance buffer instead of accepting the
+    // starting cell as a goal. Prefer to remain behind fixed cover until
+    // outside the opponent's actual attack range (desired minus the buffer).
+    const double enemyRange=desired-rangeBufferCm;
+    auto protectedPosition=[&](Vec2 p) {
+        return distance(p,enemy.position)>enemyRange ||
+            computeLineOfSight(p,enemy.position,state.obstacles).blockedByFixed;
+    };
+    auto heuristic=[&](Vec2 p) {
+        const double d=distance(p,enemy.position);
+        if(retreat) return sheltered ? std::max(0.0,desired-d) : 0.0;
+        return std::max(0.0,d-desired);
+    };
     // Bound memory even for large custom maps. A lattice edge is at least
     // one tick of travel, so a non-pushing first edge is safe for this tick.
     const double stride=std::max({preferredStride,tickDistance,
@@ -116,7 +135,7 @@ Plan search(const WorldStateV3& state,const RobotStateV3& self,
     std::vector<int> first(costs.size(),-1);
     std::priority_queue<QueueNode,std::vector<QueueNode>,Later> open;
     costs[start]=0;
-    open.push({start,0,std::max(0.0,distance(self.position,enemy.position)-desired)});
+    open.push({start,0,heuristic(self.position)});
     Plan best;
     while(!open.empty()) {
         const auto node=open.top(); open.pop();
@@ -124,11 +143,20 @@ Plan search(const WorldStateV3& state,const RobotStateV3& self,
         const int x=node.id%cols+minX, y=node.id/cols+minY;
         const Vec2 p=position(x,y);
         const double d=distance(p,enemy.position);
-        const auto code=d<=type.attackRange ?
-            shotAt(self,p,type,enemy,state.obstacles) : AttackResult::OutOfRange;
-        const int rank=code==AttackResult::Hit ? 0 : code==AttackResult::Reduced ? 1 : 2;
-        const Plan candidate{first[node.id],rank,
-            rank==2 ? d : std::max(0.0,d-desired),node.cost,rank==0 && d<=desired};
+        Plan candidate;
+        if(retreat) {
+            const bool covered=computeLineOfSight(p,enemy.position,state.obstacles).blockedByFixed;
+            const bool goal=d>=desired || (!sheltered && covered);
+            // If the requested distance is unreachable while sheltered,
+            // select the farthest reachable protected position.
+            candidate={first[node.id],goal ? 0 : 1,-d,node.cost,goal};
+        } else {
+            const auto code=d<=type.attackRange ?
+                shotAt(self,p,type,enemy,shotObstacles) : AttackResult::OutOfRange;
+            const int rank=code==AttackResult::Hit ? 0 : code==AttackResult::Reduced ? 1 : 2;
+            candidate={first[node.id],rank,
+                rank==2 ? d : std::max(0.0,d-desired),node.cost,rank==0 && d<=desired};
+        }
         if(candidate.goal) return candidate;
         if(better(candidate,best)) best=candidate;
         for(int i=0;i<8;++i) {
@@ -140,23 +168,48 @@ Plan search(const WorldStateV3& state,const RobotStateV3& self,
             if(cost>=costs[next]) continue;
             const Vec2 q=position(nx,ny);
             if(!traversable(p,q,barriers)) continue;
+            if(sheltered) {
+                if(!protectedPosition(q)) continue;
+                // The first lattice edge may span more than one actual tick.
+                // Reject a first step that prematurely exposes the Scout.
+                if(node.id==start) {
+                    const double edge=distance(p,q);
+                    const double fraction=std::min(1.0,tickDistance/edge);
+                    if(!protectedPosition({p.x+(q.x-p.x)*fraction,
+                                           p.y+(q.y-p.y)*fraction})) continue;
+                }
+            }
             costs[next]=cost;
             first[next]=node.id==start ? i : first[node.id];
-            open.push({next,cost,cost+std::max(0.0,distance(q,enemy.position)-desired)});
+            open.push({next,cost,cost+heuristic(q)});
         }
     }
     return best;
 }
 }
 
-ActionV2 TankTeacherController::action(const WorldStateV3& state,std::size_t player) {
-    if(player>=state.robots.size() || state.result!=MatchResult::Running ||
-       state.tickRateHz==0) return {};
+ActionV2 teacherApproach(const WorldStateV3& state,std::size_t player,const ArenaConfig& config_,
+                         bool strictClear) {
     const auto& self=state.robots[player];
     const auto& enemy=state.robots[1-player];
-    if(self.type!=RobotType::Tank || self.hp<=0 || enemy.hp<=0) return {};
-    const auto& type=config_.robotTypes[static_cast<std::size_t>(RobotType::Tank)];
-    const auto current=shotAt(self,self.position,type,enemy,state.obstacles);
+    const auto& type=config_.robotTypes[static_cast<std::size_t>(self.type)];
+    // Scout must reach a robust firing position, not just a ray tangent
+    // to cover. Otherwise it can stop at a nominal Hit indefinitely while
+    // its all-opponent-moves firing check correctly refuses to shoot.
+    std::vector<ObstacleStateV1> expanded;
+    if(strictClear) {
+        expanded=state.obstacles;
+        const double enemyStep=config_.robotTypes[static_cast<std::size_t>(enemy.type)].moveSpeed/state.tickRateHz;
+        for(auto& obstacle:expanded) {
+            const double margin=enemyStep+
+                (obstacle.type==ObstacleType::Movable ? config_.boxSpeedCap/state.tickRateHz : 0.0);
+            obstacle.halfExtent.x+=margin;
+            obstacle.halfExtent.y+=margin;
+        }
+    }
+    const auto* planningCover=strictClear ? &expanded : nullptr;
+    const auto current=shotAt(self,self.position,type,enemy,
+                              strictClear ? expanded : state.obstacles);
     const bool fire=attackable(current);
     const double desired=std::max(0.0,type.attackRange-rangeBufferCm);
     // No retreat when already closer; keep firing. Cover, including movable
@@ -166,9 +219,9 @@ ActionV2 TankTeacherController::action(const WorldStateV3& state,std::size_t pla
         return encodeAction(0,0,fire);
 
     const double coarse=std::max(10.0,std::min(25.0,self.halfExtent/2));
-    Plan plan=search(state,self,enemy,type,desired,coarse,false);
+    Plan plan=search(state,self,enemy,type,desired,coarse,false,false,planningCover);
     if(!plan.goal) {
-        const Plan fine=search(state,self,enemy,type,desired,coarse/2,false);
+        const Plan fine=search(state,self,enemy,type,desired,coarse/2,false,false,planningCover);
         if(fine.goal || better(fine,plan)) plan=fine;
     }
     // Prefer a route around boxes. If no clear firing position is reachable,
@@ -176,7 +229,7 @@ ActionV2 TankTeacherController::action(const WorldStateV3& state,std::size_t pla
     // walls and the opposing robot remain impassable. Only accept this
     // fallback if the first action actually makes progress with a still enemy.
     if(plan.rank!=0) {
-        const Plan push=search(state,self,enemy,type,desired,coarse,true);
+        const Plan push=search(state,self,enemy,type,desired,coarse,true,false,planningCover);
         if(push.rank==0 && push.direction>=0) {
             DecodedActions actions{};
             decodeAction(encodeAction(directions[push.direction][0],
@@ -203,5 +256,30 @@ ActionV2 TankTeacherController::action(const WorldStateV3& state,std::size_t pla
         request=attackable(shotAt(self,move.positions[player],type,predictedEnemy,obstacles));
     }
     return encodeAction(x,y,request);
+}
+
+ActionV2 teacherRetreat(const WorldStateV3& state,std::size_t player,const ArenaConfig& config) {
+    const auto& self=state.robots[player];
+    const auto& enemy=state.robots[1-player];
+    const auto& type=config.robotTypes[static_cast<std::size_t>(self.type)];
+    if(type.moveSpeed<=0) return {};
+    const auto& enemyType=config.robotTypes[static_cast<std::size_t>(enemy.type)];
+    const double desired=enemyType.attackRange+rangeBufferCm;
+    const double coarse=std::max(10.0,std::min(25.0,self.halfExtent/2));
+    Plan plan=search(state,self,enemy,type,desired,coarse,false,true);
+    if(!plan.goal) {
+        const Plan fine=search(state,self,enemy,type,desired,coarse/2,false,true);
+        if(fine.goal || better(fine,plan)) plan=fine;
+    }
+    if(plan.direction<0) return {};
+    return encodeAction(directions[plan.direction][0],directions[plan.direction][1],false);
+}
+
+ActionV2 TankTeacherController::action(const WorldStateV3& state,std::size_t player) {
+    if(player>=state.robots.size() || state.result!=MatchResult::Running ||
+       state.tickRateHz==0) return {};
+    const auto& self=state.robots[player];
+    if(self.type!=RobotType::Tank || self.hp<=0 || state.robots[1-player].hp<=0) return {};
+    return teacherApproach(state,player,config_);
 }
 }

@@ -72,8 +72,7 @@ void AArena::BeginPlay()
         UE_LOG(LogTemp, Error, TEXT("Arena map: %s"), *MapError);
         return;
     }
-    bTankTeachers = {Layout.Player0.ControllerType == ERloopControllerType::TankTeacher,
-                     Layout.Player1.ControllerType == ERloopControllerType::TankTeacher};
+    ControllerTypes = {Layout.Player0.ControllerType, Layout.Player1.ControllerType};
     RestartMatch();
     if (bUseDebugCamera && bConfigReady)
     {
@@ -92,6 +91,7 @@ void AArena::RestartMatch()
     {
         UE_LOG(LogTemp, Error, TEXT("Arena config: %s"), UTF8_TO_TCHAR(Simulation.lastError().c_str()));
     }
+    ScoutTeacher.emplace(MatchConfig);
     Accumulator = 0;
     LastAttack = {};
     LastRay = {};
@@ -121,8 +121,14 @@ void AArena::Tick(float DeltaTime)
                 const double Dt = 1.0 / MatchConfig.tickRateHz;
                 FLocalRobotController P0(*PC), P1(*PC);
                 rloop::TankTeacherController Teacher0(MatchConfig), Teacher1(MatchConfig);
-                rloop::Controller& Controller0 = bTankTeachers[0] ? static_cast<rloop::Controller&>(Teacher0) : P0;
-                rloop::Controller& Controller1 = bTankTeachers[1] ? static_cast<rloop::Controller&>(Teacher1) : P1;
+                auto Select = [&](std::size_t Index, rloop::Controller& Keyboard,
+                                  rloop::Controller& Tank) -> rloop::Controller& {
+                    if (ControllerTypes[Index] == ERloopControllerType::TankTeacher) return Tank;
+                    if (ControllerTypes[Index] == ERloopControllerType::ScoutTeacher) return *ScoutTeacher;
+                    return Keyboard;
+                };
+                rloop::Controller& Controller0 = Select(0, P0, Teacher0);
+                rloop::Controller& Controller1 = Select(1, P1, Teacher1);
                 while (Accumulator >= Dt && !Simulation.isTerminal())
                 {
                     const auto Step = rloop::stepControllers(Simulation, Controller0, Controller1);
@@ -221,7 +227,7 @@ void AArena::DrawDebugArena() const
         DrawDebugString(World, Center + FVector(0,0,60),
             FString::Printf(TEXT("P%d %s%s | HP %.2f/%.2f | CD %.2fs | quiet %.2fs"),
                 static_cast<int32>(Index), RoleName(Robot.type),
-                bTankTeachers[Index] ? TEXT(" Teacher") : TEXT(""),
+                ControllerTypes[Index] != ERloopControllerType::Keyboard ? TEXT(" Teacher") : TEXT(""),
                 static_cast<double>(Robot.hp)/rloop::hpScale, static_cast<double>(Robot.maxHp)/rloop::hpScale,
                 static_cast<double>(Robot.cooldownTicks)/State.tickRateHz,
                 static_cast<double>(Robot.quietTicks)/State.tickRateHz),
@@ -246,7 +252,9 @@ void AArena::DrawDebugArena() const
         nullptr, FColor::White, 0.0f);
     DrawDebugString(World, FVector(-HalfWidth,HalfHeight+45,80),
         FString::Printf(TEXT("P0 %s | P1 %s"),
-            bTankTeachers[0] ? TEXT("Tank Teacher") : TEXT("WASD + Space"),
-            bTankTeachers[1] ? TEXT("Tank Teacher") : TEXT("IJKL + Right Ctrl")),
+            ControllerTypes[0] == ERloopControllerType::TankTeacher ? TEXT("Tank Teacher") :
+            ControllerTypes[0] == ERloopControllerType::ScoutTeacher ? TEXT("Scout Teacher") : TEXT("WASD + Space"),
+            ControllerTypes[1] == ERloopControllerType::TankTeacher ? TEXT("Tank Teacher") :
+            ControllerTypes[1] == ERloopControllerType::ScoutTeacher ? TEXT("Scout Teacher") : TEXT("IJKL + Right Ctrl")),
         nullptr, FColor::White, 0.0f);
 }
