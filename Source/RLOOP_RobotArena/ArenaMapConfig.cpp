@@ -35,14 +35,16 @@ bool FArenaMapConfig::ToCore(rloop::MapConfig& Out, FString& Error) const
     {
         const auto Controller = Spawns[Index]->ControllerType;
         if (Controller != ERloopControllerType::Keyboard && Controller != ERloopControllerType::TankTeacher &&
-            Controller != ERloopControllerType::ScoutTeacher)
+            Controller != ERloopControllerType::ScoutTeacher &&
+            Controller != ERloopControllerType::RangedTeacher)
         {
             Error = TEXT("Invalid controller selection");
             return false;
         }
         const auto Role = Controller == ERloopControllerType::TankTeacher
             ? rloop::RobotType::Tank : Controller == ERloopControllerType::ScoutTeacher
-            ? rloop::RobotType::Scout : static_cast<rloop::RobotType>(Spawns[Index]->RobotType);
+            ? rloop::RobotType::Scout : Controller == ERloopControllerType::RangedTeacher
+            ? rloop::RobotType::Ranged : static_cast<rloop::RobotType>(Spawns[Index]->RobotType);
         Converted.robots[Index] = {{Spawns[Index]->Position.X, Spawns[Index]->Position.Y}, Role};
     }
     if (Obstacles.Num() > 256)

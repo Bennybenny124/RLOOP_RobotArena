@@ -29,7 +29,8 @@ enum class ERloopControllerType : uint8
 {
     Keyboard,
     TankTeacher UMETA(DisplayName = "Tank Teacher"),
-    ScoutTeacher UMETA(DisplayName = "Scout Teacher")
+    ScoutTeacher UMETA(DisplayName = "Scout Teacher"),
+    RangedTeacher UMETA(DisplayName = "Ranged Teacher")
 };
 
 USTRUCT(BlueprintType)
