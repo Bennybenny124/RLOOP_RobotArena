@@ -82,6 +82,12 @@ void coverDetour(ObstacleType obstacleType) {
         for(const auto& e:step.events) if(e.kind==EventKind::Attack && e.player==0 &&
                                            e.resultCode==AttackResult::Hit) hit=true;
     }
+    if(!clear || !hit) {
+        const auto s=arena.state();
+        std::cerr<<"cover="<<static_cast<int>(obstacleType)<<" clear="<<clear
+                 <<" hit="<<hit<<" position=("<<s.robots[0].position.x<<","
+                 <<s.robots[0].position.y<<") distance="<<separation(s)<<'\n';
+    }
     REQUIRE(clear && hit);
 }
 int main() {

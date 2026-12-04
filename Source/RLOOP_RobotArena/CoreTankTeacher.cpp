@@ -89,6 +89,7 @@ Plan search(const WorldStateV3& state,const RobotStateV3& self,
             bool kite=false) {
     const double tickDistance=type.moveSpeed/state.tickRateHz;
     const double startDistance=distance(self.position,enemy.position);
+    const auto startShot=kite ? shotAt(self,self.position,type,enemy,state.obstacles) : AttackResult::None;
     const auto& shotObstacles=planningCover ? *planningCover : state.obstacles;
     const bool sheltered=retreat &&
         computeLineOfSight(self.position,enemy.position,state.obstacles).blockedByFixed;
@@ -102,7 +103,8 @@ Plan search(const WorldStateV3& state,const RobotStateV3& self,
     };
     auto heuristic=[&](Vec2 p) {
         const double d=distance(p,enemy.position);
-        if(kite) return std::max(0.0,desired-tickDistance-d);
+        if(kite) return startShot==AttackResult::Hit ?
+            std::max(0.0,desired-tickDistance-d) : 0.0;
         if(retreat) return sheltered ? std::max(0.0,desired-d) : 0.0;
         return std::max(0.0,d-desired);
     };
@@ -150,14 +152,16 @@ Plan search(const WorldStateV3& state,const RobotStateV3& self,
         if(kite) {
             // Rank destinations lexicographically: full hit, reduced hit,
             // then no attack. Within each rank prefer greater separation.
-            // A detour may temporarily approach the enemy, but its goal
-            // cannot be closer than the starting position.
-            if(d>=startDistance && d<desired) {
+            // When covered, restore a full shot first rather than getting
+            // stuck against the outer range circle. A closer goal is only a
+            // fallback when no farther destination of the same quality exists.
+            if(d<desired) {
                 const auto code=shotAt(self,p,type,enemy,state.obstacles);
                 const int rank=code==AttackResult::Hit ? 0 :
                                code==AttackResult::Reduced ? 1 : 2;
-                candidate={first[node.id],rank,desired-d,node.cost,
-                           rank==0 && d>=desired-tickDistance};
+                const bool goal=rank==0 && (d>=desired-tickDistance ||
+                    (startShot!=AttackResult::Hit && d>=startDistance));
+                candidate={first[node.id],rank,desired-d,node.cost,goal};
             }
         } else if(retreat) {
             const bool covered=computeLineOfSight(p,enemy.position,state.obstacles).blockedByFixed;
