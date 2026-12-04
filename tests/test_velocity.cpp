@@ -90,11 +90,11 @@ int main() {
     REQUIRE(a.reset(1,c)==ResetStatus::Ready);
     auto s=a.step({{{8},{0}}}).state;
     REQUIRE(nearV(s.robots[0].velocity,0,-10));
-    // Sliding along fixed cover keeps only the tangent.
+    // Sliding along fixed cover also restores full tangent speed.
     c=fixture(); c.map.robots[0].spawn={-10,0}; c.map.obstacles={{1,ObstacleType::Fixed,{0,0},{5,5}}};
     REQUIRE(a.reset(1,c)==ResetStatus::Ready);
     s=a.step({{{8},{0}}}).state;
-    REQUIRE(nearV(s.robots[0].velocity,0,-comp));
+    REQUIRE(nearV(s.robots[0].velocity,0,-10));
     // Blocked head-on by fixed cover or by the wall -> zero.
     c=fixture(); c.map.robots[0].spawn={-10,0}; c.map.obstacles={{1,ObstacleType::Fixed,{0,0},{5,5}}};
     REQUIRE(a.reset(1,c)==ResetStatus::Ready);

@@ -92,8 +92,8 @@ int main() {
     REQUIRE(a.reset(1,c)==ResetStatus::Ready);
     s=a.step({{{14},{0}}}).state;
     REQUIRE(near(s.robots[0].position.x,-20) && near(s.obstacles[0].center.x,0));
-    // Direct outer-wall contact discards the blocked input and restores
-    // the surviving direction to full intended speed. Other contact types
+    // Direct static-wall contact discards the blocked input and restores
+    // the surviving direction to full intended speed. Dynamic contacts
     // retain the original (possibly slowed) tangent.
     const double component=10/std::sqrt(2.0);
     const double fullSpeed=10;
@@ -187,16 +187,16 @@ int main() {
     s=a.step({{{8},{0}}}).state;
     REQUIRE(near(s.robots[0].position.x,645) && near(s.robots[0].position.y,0));
     REQUIRE(near(s.robots[1].position.x,645) && near(s.robots[1].position.y,-10));
-    // Fixed obstacle face: both tangential directions, no renormalization.
+    // Fixed obstacle faces follow the same full-speed rule as outer walls.
     const WallCase fixedCases[] = {
-        {{-10,0},8,{-10,-component}},
-        {{-10,0},4,{-10,component}},
-        {{10,0},12,{10,-component}},
-        {{10,0},16,{10,component}},
-        {{0,-10},4,{component,-10}},
-        {{0,-10},16,{-component,-10}},
-        {{0,10},8,{component,10}},
-        {{0,10},12,{-component,10}}
+        {{-10,0},8,{-10,-fullSpeed}},
+        {{-10,0},4,{-10,fullSpeed}},
+        {{10,0},12,{10,-fullSpeed}},
+        {{10,0},16,{10,fullSpeed}},
+        {{0,-10},4,{fullSpeed,-10}},
+        {{0,-10},16,{-fullSpeed,-10}},
+        {{0,10},8,{fullSpeed,10}},
+        {{0,10},12,{-fullSpeed,10}}
     };
     for(const auto& face:fixedCases) {
         c=fixture(); c.map.robots[0].spawn=face.spawn;
@@ -213,11 +213,51 @@ int main() {
     c.map.obstacles={{1,ObstacleType::Fixed,{0,0},{5,50}}};
     REQUIRE(a.reset(1,c)==ResetStatus::Ready);
     s=a.step({{{8},{0}}}).state;
-    REQUIRE(near(s.robots[0].position.x,-10) && near(s.robots[0].position.y,-component));
+    REQUIRE(near(s.robots[0].position.x,-10) && near(s.robots[0].position.y,firstY));
     s=a.step({{{8},{0}}}).state;
-    REQUIRE(near(s.robots[0].position.x,-10) && near(s.robots[0].position.y,-2*component));
+    REQUIRE(near(s.robots[0].position.x,-10) && near(s.robots[0].position.y,firstY-fullSpeed));
     s=a.step({{{14},{0}}}).state;
     REQUIRE(near(s.robots[0].position.x,-20));
+    // Leaving the end of a finite face halfway through a tick restores
+    // the original diagonal intent for the remaining half tick.
+    c=fixture(); c.map.robots[0].spawn={-10,-5};
+    c.map.obstacles={{1,ObstacleType::Fixed,{0,0},{5,5}}};
+    REQUIRE(a.reset(1,c)==ResetStatus::Ready);
+    const auto release=a.step({{{8},{0}}});
+    REQUIRE(near(release.state.robots[0].position.x,-10+component/2));
+    REQUIRE(near(release.state.robots[0].position.y,-10-component/2));
+    for(const auto& e:release.events) REQUIRE(e.kind!=EventKind::MovementLimited);
+    // Two perpendicular fixed faces block both axes; ordering is irrelevant.
+    c=fixture(); c.map.robots[0].spawn={0,0};
+    c.map.obstacles={{1,ObstacleType::Fixed,{10,0},{5,5}},
+                     {2,ObstacleType::Fixed,{0,-10},{5,5}}};
+    for(int i=0;i<2;++i) {
+        REQUIRE(a.reset(1,c)==ResetStatus::Ready);
+        const auto corner=a.step({{{8},{0}}});
+        REQUIRE(near(corner.state.robots[0].position.x,0) && near(corner.state.robots[0].position.y,0));
+        for(const auto& e:corner.events) REQUIRE(e.kind!=EventKind::MovementLimited);
+        std::reverse(c.map.obstacles.begin(),c.map.obstacles.end());
+    }
+    // Along fixed cover, a chain receives the same once-slowed input as
+    // cardinal W; cap and tangential side-neighbor rules stay intact.
+    c=fixture(); c.boxSpeedCap=3; c.map.robots[0].spawn={-10,0};
+    c.map.obstacles={{1,ObstacleType::Fixed,{0,0},{5,100}},
+                    box(2,-10,-10),box(3,-10,-20),box(4,-20,-10)};
+    REQUIRE(a.reset(1,c)==ResetStatus::Ready);
+    const auto diagonalFixed=a.step({{{8},{0}}});
+    REQUIRE(a.reset(1,c)==ResetStatus::Ready);
+    const auto cardinalFixed=a.step({{{10},{0}}});
+    REQUIRE(near(diagonalFixed.state.robots[0].position.x,-10));
+    REQUIRE(near(diagonalFixed.state.robots[0].position.y,-3));
+    REQUIRE(near(diagonalFixed.state.robots[0].position.y,cardinalFixed.state.robots[0].position.y));
+    REQUIRE(near(diagonalFixed.state.obstacles[1].center.y,-13));
+    REQUIRE(near(diagonalFixed.state.obstacles[2].center.y,-23));
+    REQUIRE(near(diagonalFixed.state.obstacles[3].center.y,-10));
+    for(std::size_t i=0;i<c.map.obstacles.size();++i) {
+        REQUIRE(near(diagonalFixed.state.obstacles[i].center.x,cardinalFixed.state.obstacles[i].center.x));
+        REQUIRE(near(diagonalFixed.state.obstacles[i].center.y,cardinalFixed.state.obstacles[i].center.y));
+    }
+    for(const auto& e:diagonalFixed.events) REQUIRE(e.kind!=EventKind::MovementLimited);
     // At a fixed corner, inward on both axes stops; grazing is legal.
     c=fixture(); c.map.robots[0].spawn={-10,-10};
     c.map.obstacles={{1,ObstacleType::Fixed,{0,0},{5,5}}};
