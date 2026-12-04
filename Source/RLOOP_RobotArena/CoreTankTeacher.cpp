@@ -1,4 +1,5 @@
 #include "CoreTankTeacher.h"
+#include "CoreTeacherNavigation.h"
 #include "CoreCombat.h"
 #include "CoreKinematics.h"
 #include <algorithm>
@@ -82,7 +83,8 @@ struct Later {
 // one of the eight discrete movement directions; replan on every snapshot.
 Plan search(const WorldStateV3& state,const RobotStateV3& self,
             const RobotStateV3& enemy,const RobotTypeConfig& type,
-            double desired,double preferredStride,bool allowPush) {
+            double desired,double preferredStride,bool allowPush,
+            bool retreat=false) {
     const double tickDistance=type.moveSpeed/state.tickRateHz;
     // Bound memory even for large custom maps. A lattice edge is at least
     // one tick of travel, so a non-pushing first edge is safe for this tick.
@@ -116,7 +118,7 @@ Plan search(const WorldStateV3& state,const RobotStateV3& self,
     std::vector<int> first(costs.size(),-1);
     std::priority_queue<QueueNode,std::vector<QueueNode>,Later> open;
     costs[start]=0;
-    open.push({start,0,std::max(0.0,distance(self.position,enemy.position)-desired)});
+    open.push({start,0,retreat ? 0.0 : std::max(0.0,distance(self.position,enemy.position)-desired)});
     Plan best;
     while(!open.empty()) {
         const auto node=open.top(); open.pop();
@@ -124,11 +126,18 @@ Plan search(const WorldStateV3& state,const RobotStateV3& self,
         const int x=node.id%cols+minX, y=node.id/cols+minY;
         const Vec2 p=position(x,y);
         const double d=distance(p,enemy.position);
-        const auto code=d<=type.attackRange ?
-            shotAt(self,p,type,enemy,state.obstacles) : AttackResult::OutOfRange;
-        const int rank=code==AttackResult::Hit ? 0 : code==AttackResult::Reduced ? 1 : 2;
-        const Plan candidate{first[node.id],rank,
-            rank==2 ? d : std::max(0.0,d-desired),node.cost,rank==0 && d<=desired};
+        Plan candidate;
+        if(retreat) {
+            const bool covered=computeLineOfSight(p,enemy.position,state.obstacles).blockedByFixed;
+            const bool safe=covered || d>=desired;
+            candidate={first[node.id],safe ? 0 : 1,-d,node.cost,safe};
+        } else {
+            const auto code=d<=type.attackRange ?
+                shotAt(self,p,type,enemy,state.obstacles) : AttackResult::OutOfRange;
+            const int rank=code==AttackResult::Hit ? 0 : code==AttackResult::Reduced ? 1 : 2;
+            candidate={first[node.id],rank,
+                rank==2 ? d : std::max(0.0,d-desired),node.cost,rank==0 && d<=desired};
+        }
         if(candidate.goal) return candidate;
         if(better(candidate,best)) best=candidate;
         for(int i=0;i<8;++i) {
@@ -142,20 +151,17 @@ Plan search(const WorldStateV3& state,const RobotStateV3& self,
             if(!traversable(p,q,barriers)) continue;
             costs[next]=cost;
             first[next]=node.id==start ? i : first[node.id];
-            open.push({next,cost,cost+std::max(0.0,distance(q,enemy.position)-desired)});
+            open.push({next,cost,cost+(retreat ? 0.0 : std::max(0.0,distance(q,enemy.position)-desired))});
         }
     }
     return best;
 }
 }
 
-ActionV2 TankTeacherController::action(const WorldStateV3& state,std::size_t player) {
-    if(player>=state.robots.size() || state.result!=MatchResult::Running ||
-       state.tickRateHz==0) return {};
+ActionV2 teacherApproach(const WorldStateV3& state,std::size_t player,const ArenaConfig& config_) {
     const auto& self=state.robots[player];
     const auto& enemy=state.robots[1-player];
-    if(self.type!=RobotType::Tank || self.hp<=0 || enemy.hp<=0) return {};
-    const auto& type=config_.robotTypes[static_cast<std::size_t>(RobotType::Tank)];
+    const auto& type=config_.robotTypes[static_cast<std::size_t>(self.type)];
     const auto current=shotAt(self,self.position,type,enemy,state.obstacles);
     const bool fire=attackable(current);
     const double desired=std::max(0.0,type.attackRange-rangeBufferCm);
@@ -203,5 +209,30 @@ ActionV2 TankTeacherController::action(const WorldStateV3& state,std::size_t pla
         request=attackable(shotAt(self,move.positions[player],type,predictedEnemy,obstacles));
     }
     return encodeAction(x,y,request);
+}
+
+ActionV2 teacherRetreat(const WorldStateV3& state,std::size_t player,const ArenaConfig& config) {
+    const auto& self=state.robots[player];
+    const auto& enemy=state.robots[1-player];
+    const auto& type=config.robotTypes[static_cast<std::size_t>(self.type)];
+    if(type.moveSpeed<=0) return {};
+    const auto& enemyType=config.robotTypes[static_cast<std::size_t>(enemy.type)];
+    const double desired=enemyType.attackRange+rangeBufferCm;
+    const double coarse=std::max(10.0,std::min(25.0,self.halfExtent/2));
+    Plan plan=search(state,self,enemy,type,desired,coarse,false,true);
+    if(!plan.goal) {
+        const Plan fine=search(state,self,enemy,type,desired,coarse/2,false,true);
+        if(fine.goal || better(fine,plan)) plan=fine;
+    }
+    if(plan.direction<0) return {};
+    return encodeAction(directions[plan.direction][0],directions[plan.direction][1],false);
+}
+
+ActionV2 TankTeacherController::action(const WorldStateV3& state,std::size_t player) {
+    if(player>=state.robots.size() || state.result!=MatchResult::Running ||
+       state.tickRateHz==0) return {};
+    const auto& self=state.robots[player];
+    if(self.type!=RobotType::Tank || self.hp<=0 || state.robots[1-player].hp<=0) return {};
+    return teacherApproach(state,player,config_);
 }
 }

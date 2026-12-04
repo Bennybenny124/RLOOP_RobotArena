@@ -28,7 +28,8 @@ UENUM(BlueprintType)
 enum class ERloopControllerType : uint8
 {
     Keyboard,
-    TankTeacher UMETA(DisplayName = "Tank Teacher")
+    TankTeacher UMETA(DisplayName = "Tank Teacher"),
+    ScoutTeacher UMETA(DisplayName = "Scout Teacher")
 };
 
 USTRUCT(BlueprintType)
@@ -39,7 +40,7 @@ struct FArenaRobotSpawn
     UPROPERTY(EditAnywhere, Category = "Spawn")
     ERloopControllerType ControllerType = ERloopControllerType::Keyboard;
 
-    // Tank Teacher always uses the Tank ability configuration.
+    // Teachers always use their corresponding role ability configuration.
     UPROPERTY(EditAnywhere, Category = "Spawn", meta = (EditCondition = "ControllerType == ERloopControllerType::Keyboard", EditConditionHides))
     ERloopRobotType RobotType = ERloopRobotType::Tank;
 
