@@ -9,6 +9,7 @@
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Robot.h"
+#include "CoreTankTeacher.h"
 
 namespace {
 const TCHAR* AttackName(rloop::AttackResult Code)
@@ -70,6 +71,8 @@ void AArena::BeginPlay()
         UE_LOG(LogTemp, Error, TEXT("Arena map: %s"), *MapError);
         return;
     }
+    bTankTeachers = {Layout.Player0.ControllerType == ERloopControllerType::TankTeacher,
+                     Layout.Player1.ControllerType == ERloopControllerType::TankTeacher};
     RestartMatch();
     if (bUseDebugCamera && bConfigReady)
     {
@@ -116,9 +119,12 @@ void AArena::Tick(float DeltaTime)
                 Accumulator += FMath::Clamp(static_cast<double>(DeltaTime), 0.0, 0.25);
                 const double Dt = 1.0 / MatchConfig.tickRateHz;
                 FLocalRobotController P0(*PC), P1(*PC);
+                rloop::TankTeacherController Teacher0(MatchConfig), Teacher1(MatchConfig);
+                rloop::Controller& Controller0 = bTankTeachers[0] ? static_cast<rloop::Controller&>(Teacher0) : P0;
+                rloop::Controller& Controller1 = bTankTeachers[1] ? static_cast<rloop::Controller&>(Teacher1) : P1;
                 while (Accumulator >= Dt && !Simulation.isTerminal())
                 {
-                    const auto Step = rloop::stepControllers(Simulation, P0, P1);
+                    const auto Step = rloop::stepControllers(Simulation, Controller0, Controller1);
                     if (Step.status != rloop::StepStatus::Advanced) { Accumulator = 0; break; }
                     Accumulator -= Dt;
                     for (const auto& Event : Step.events)
@@ -205,8 +211,9 @@ void AArena::DrawDebugArena() const
         DrawDebugLine(World, BarStart, BarStart + (BarEnd-BarStart)*HpRatio, FColor::Green,
                       false, 0.0f, 0, 6.0f);
         DrawDebugString(World, Center + FVector(0,0,60),
-            FString::Printf(TEXT("P%d %s | HP %.2f/%.2f | CD %.2fs | quiet %.2fs"),
+            FString::Printf(TEXT("P%d %s%s | HP %.2f/%.2f | CD %.2fs | quiet %.2fs"),
                 static_cast<int32>(Index), RoleName(Robot.type),
+                bTankTeachers[Index] ? TEXT(" Teacher") : TEXT(""),
                 static_cast<double>(Robot.hp)/rloop::hpScale, static_cast<double>(Robot.maxHp)/rloop::hpScale,
                 static_cast<double>(Robot.cooldownTicks)/State.tickRateHz,
                 static_cast<double>(Robot.quietTicks)/State.tickRateHz),
@@ -230,5 +237,8 @@ void AArena::DrawDebugArena() const
             static_cast<double>(State.maxTicks-State.tick)/State.tickRateHz),
         nullptr, FColor::White, 0.0f);
     DrawDebugString(World, FVector(-HalfWidth,HalfHeight+45,80),
-        TEXT("P0 WASD + Space | P1 IJKL + Right Ctrl"), nullptr, FColor::White, 0.0f);
+        FString::Printf(TEXT("P0 %s | P1 %s"),
+            bTankTeachers[0] ? TEXT("Tank Teacher") : TEXT("WASD + Space"),
+            bTankTeachers[1] ? TEXT("Tank Teacher") : TEXT("IJKL + Right Ctrl")),
+        nullptr, FColor::White, 0.0f);
 }

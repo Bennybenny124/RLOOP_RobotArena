@@ -66,7 +66,7 @@ Types: `Vec2`, `Obstacle` (`id`, `type`, `center`, `half_extent`), `RobotTypeCon
 
 The statistics describe only the latest `step` (or are zero after a reset); the reward itself is defined by the Python environment. `observation_spec()` returns the observation version, shapes, dtypes, field names and fingerprint, and `action_spec()` the action version and encoding (`move_id * 2 + attack`, 18 values). Store the observation fingerprint and the `repeat` value with trained models.
 
-The opponent slot stays an ordinary row of the action array, so a native rule-based policy can later fill it without changing `VecArena`; no native policy API exists here.
+The opponent slot stays an ordinary row of the action array. The C++ `TankTeacherController` is available through the headless `Controller` interface, but is not exposed through `rloop_native` yet; Python still supplies both actions and `VecArena` has no native teacher integration.
 
 ## Verification
 

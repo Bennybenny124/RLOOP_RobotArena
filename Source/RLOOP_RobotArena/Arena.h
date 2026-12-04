@@ -58,6 +58,7 @@ private:
     UPROPERTY(EditAnywhere, Category = "Robot Abilities")
     FRobotAbilitySet RobotAbilities;
 
+    std::array<bool, 2> bTankTeachers{};
     rloop::ArenaConfig MatchConfig;
     rloop::CoreArena Simulation;
     double Accumulator = 0;

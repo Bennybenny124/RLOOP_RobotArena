@@ -1,0 +1,207 @@
+#include "CoreTankTeacher.h"
+#include "CoreCombat.h"
+#include "CoreKinematics.h"
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <queue>
+
+namespace rloop {
+namespace {
+constexpr double rangeBufferCm = 50.0;
+constexpr double diagonal = 0.7071067811865475244;
+constexpr int directions[8][2] = {
+    {0,1},{1,1},{1,0},{1,-1},{0,-1},{-1,-1},{-1,0},{-1,1}
+};
+double distance(Vec2 a, Vec2 b) {
+    return std::hypot(a.x-b.x,a.y-b.y);
+}
+
+// Swept square footprint: inflate each AABB by the robot half extent.
+// Contact is permitted, but crossing its interior is not. The Core remains
+// responsible for all actual movement/collision and box pushing.
+struct Barrier { Vec2 center, half; };
+bool crossesInterior(Vec2 a, Vec2 b, const Barrier& box) {
+    double lo=0, hi=1;
+    auto slab=[&](double start,double end,double center,double half) {
+        half=std::max(0.0,half-contactToleranceCm);
+        const double delta=end-start;
+        if(delta==0) return std::abs(start-center)<half;
+        double l=(center-half-start)/delta, h=(center+half-start)/delta;
+        if(l>h) std::swap(l,h);
+        lo=std::max(lo,l); hi=std::min(hi,h);
+        return lo<hi;
+    };
+    return slab(a.x,b.x,box.center.x,box.half.x) &&
+           slab(a.y,b.y,box.center.y,box.half.y);
+}
+bool traversable(Vec2 a,Vec2 b,const std::vector<Barrier>& barriers) {
+    for(const auto& barrier:barriers)
+        if(crossesInterior(a,b,barrier)) return false;
+    return true;
+}
+
+AttackResult shotAt(const RobotStateV3& self, Vec2 position,
+                    const RobotTypeConfig& type, const RobotStateV3& enemy,
+                    const std::vector<ObstacleStateV1>& obstacles) {
+    auto probe=self;
+    probe.position=position;
+    // The policy asks to fire throughout cooldown; Core gates the actual shot.
+    probe.cooldownTicks=0;
+    return evaluateAttack(probe,type,enemy,obstacles,true).code;
+}
+bool attackable(AttackResult result) {
+    return result==AttackResult::Hit || result==AttackResult::Reduced;
+}
+
+struct Plan {
+    int direction=-1;
+    int rank=3; // clear in range, reduced in range, otherwise
+    double gap=std::numeric_limits<double>::infinity();
+    double cost=std::numeric_limits<double>::infinity();
+    bool goal=false;
+};
+bool better(const Plan& a,const Plan& b) {
+    if(a.rank!=b.rank) return a.rank<b.rank;
+    if(a.gap!=b.gap) return a.gap<b.gap;
+    return a.cost<b.cost;
+}
+
+struct QueueNode { int id; double cost, priority; };
+struct Later {
+    bool operator()(const QueueNode& a,const QueueNode& b) const {
+        if(a.priority!=b.priority) return a.priority>b.priority;
+        if(a.cost!=b.cost) return a.cost>b.cost;
+        return a.id>b.id;
+    }
+};
+
+// Eight-connected A* over a lattice anchored at the current position. Search
+// for any firing position with an unobstructed ray and the buffered range,
+// rather than for the enemy's occupied cell. The first edge maps exactly to
+// one of the eight discrete movement directions; replan on every snapshot.
+Plan search(const WorldStateV3& state,const RobotStateV3& self,
+            const RobotStateV3& enemy,const RobotTypeConfig& type,
+            double desired,double preferredStride,bool allowPush) {
+    const double tickDistance=type.moveSpeed/state.tickRateHz;
+    // Bound memory even for large custom maps. A lattice edge is at least
+    // one tick of travel, so a non-pushing first edge is safe for this tick.
+    const double stride=std::max({preferredStride,tickDistance,
+                                  state.width/220.0,state.height/220.0});
+    const double hw=state.width/2-self.halfExtent;
+    const double hh=state.height/2-self.halfExtent;
+    const int minX=static_cast<int>(std::ceil((-hw-self.position.x)/stride));
+    const int maxX=static_cast<int>(std::floor((hw-self.position.x)/stride));
+    const int minY=static_cast<int>(std::ceil((-hh-self.position.y)/stride));
+    const int maxY=static_cast<int>(std::floor((hh-self.position.y)/stride));
+    if(minX>0 || maxX<0 || minY>0 || maxY<0) return {};
+    const int cols=maxX-minX+1, rows=maxY-minY+1;
+    auto index=[&](int x,int y) { return (y-minY)*cols+x-minX; };
+    auto position=[&](int x,int y) {
+        return Vec2{self.position.x+x*stride,self.position.y+y*stride};
+    };
+    std::vector<Barrier> barriers;
+    barriers.reserve(state.obstacles.size()+1);
+    for(const auto& o:state.obstacles) {
+        if(allowPush && o.type==ObstacleType::Movable) continue;
+        barriers.push_back({o.center,{o.halfExtent.x+self.halfExtent,
+                                     o.halfExtent.y+self.halfExtent}});
+    }
+    const double separation=self.halfExtent+enemy.halfExtent;
+    barriers.push_back({enemy.position,{separation,separation}});
+
+    const int start=index(0,0);
+    std::vector<double> costs(static_cast<std::size_t>(cols*rows),
+                              std::numeric_limits<double>::infinity());
+    std::vector<int> first(costs.size(),-1);
+    std::priority_queue<QueueNode,std::vector<QueueNode>,Later> open;
+    costs[start]=0;
+    open.push({start,0,std::max(0.0,distance(self.position,enemy.position)-desired)});
+    Plan best;
+    while(!open.empty()) {
+        const auto node=open.top(); open.pop();
+        if(node.cost!=costs[node.id]) continue;
+        const int x=node.id%cols+minX, y=node.id/cols+minY;
+        const Vec2 p=position(x,y);
+        const double d=distance(p,enemy.position);
+        const auto code=d<=type.attackRange ?
+            shotAt(self,p,type,enemy,state.obstacles) : AttackResult::OutOfRange;
+        const int rank=code==AttackResult::Hit ? 0 : code==AttackResult::Reduced ? 1 : 2;
+        const Plan candidate{first[node.id],rank,
+            rank==2 ? d : std::max(0.0,d-desired),node.cost,rank==0 && d<=desired};
+        if(candidate.goal) return candidate;
+        if(better(candidate,best)) best=candidate;
+        for(int i=0;i<8;++i) {
+            const int nx=x+directions[i][0], ny=y+directions[i][1];
+            if(nx<minX || nx>maxX || ny<minY || ny>maxY) continue;
+            const int next=index(nx,ny);
+            const bool diag=directions[i][0]!=0 && directions[i][1]!=0;
+            const double cost=node.cost+stride*(diag ? 1.0/diagonal : 1.0);
+            if(cost>=costs[next]) continue;
+            const Vec2 q=position(nx,ny);
+            if(!traversable(p,q,barriers)) continue;
+            costs[next]=cost;
+            first[next]=node.id==start ? i : first[node.id];
+            open.push({next,cost,cost+std::max(0.0,distance(q,enemy.position)-desired)});
+        }
+    }
+    return best;
+}
+}
+
+ActionV2 TankTeacherController::action(const WorldStateV3& state,std::size_t player) {
+    if(player>=state.robots.size() || state.result!=MatchResult::Running ||
+       state.tickRateHz==0) return {};
+    const auto& self=state.robots[player];
+    const auto& enemy=state.robots[1-player];
+    if(self.type!=RobotType::Tank || self.hp<=0 || enemy.hp<=0) return {};
+    const auto& type=config_.robotTypes[static_cast<std::size_t>(RobotType::Tank)];
+    const auto current=shotAt(self,self.position,type,enemy,state.obstacles);
+    const bool fire=attackable(current);
+    const double desired=std::max(0.0,type.attackRange-rangeBufferCm);
+    // No retreat when already closer; keep firing. Cover, including movable
+    // cover, still triggers repositioning even when a reduced shot is possible.
+    if(type.moveSpeed<=0 || (current==AttackResult::Hit &&
+                            distance(self.position,enemy.position)<=desired))
+        return encodeAction(0,0,fire);
+
+    const double coarse=std::max(10.0,std::min(25.0,self.halfExtent/2));
+    Plan plan=search(state,self,enemy,type,desired,coarse,false);
+    if(!plan.goal) {
+        const Plan fine=search(state,self,enemy,type,desired,coarse/2,false);
+        if(fine.goal || better(fine,plan)) plan=fine;
+    }
+    // Prefer a route around boxes. If no clear firing position is reachable,
+    // also try a route through movable cover (the Core may push it). Fixed
+    // walls and the opposing robot remain impassable. Only accept this
+    // fallback if the first action actually makes progress with a still enemy.
+    if(plan.rank!=0) {
+        const Plan push=search(state,self,enemy,type,desired,coarse,true);
+        if(push.rank==0 && push.direction>=0) {
+            DecodedActions actions{};
+            decodeAction(encodeAction(directions[push.direction][0],
+                                      directions[push.direction][1],false),actions[player]);
+            auto obstacles=state.obstacles;
+            const auto move=resolveMovement(config_,state.robots,obstacles,actions);
+            if(distance(move.positions[player],self.position)>contactToleranceCm)
+                plan=push;
+        }
+    }
+    if(plan.direction<0) return encodeAction(0,0,fire);
+    const int x=directions[plan.direction][0], y=directions[plan.direction][1];
+    // Combat resolves after movement. In addition to already attackable
+    // snapshots, request fire if this step opens a shot with a stationary
+    // opponent. The opponent's simultaneous action is not known to us.
+    bool request=fire;
+    if(!request && self.cooldownTicks<=1) {
+        DecodedActions actions{};
+        decodeAction(encodeAction(x,y,false),actions[player]);
+        auto obstacles=state.obstacles;
+        const auto move=resolveMovement(config_,state.robots,obstacles,actions);
+        auto predictedEnemy=enemy;
+        predictedEnemy.position=move.positions[1-player];
+        request=attackable(shotAt(self,move.positions[player],type,predictedEnemy,obstacles));
+    }
+    return encodeAction(x,y,request);
+}
+}
