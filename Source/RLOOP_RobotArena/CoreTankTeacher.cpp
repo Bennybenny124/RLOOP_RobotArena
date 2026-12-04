@@ -41,8 +41,8 @@ bool traversable(Vec2 a,Vec2 b,const std::vector<Barrier>& barriers) {
     return true;
 }
 
-AttackResult shotAt(const RobotStateV2& self, Vec2 position,
-                    const RobotTypeConfig& type, const RobotStateV2& enemy,
+AttackResult shotAt(const RobotStateV3& self, Vec2 position,
+                    const RobotTypeConfig& type, const RobotStateV3& enemy,
                     const std::vector<ObstacleStateV1>& obstacles) {
     auto probe=self;
     probe.position=position;
@@ -80,8 +80,8 @@ struct Later {
 // for any firing position with an unobstructed ray and the buffered range,
 // rather than for the enemy's occupied cell. The first edge maps exactly to
 // one of the eight discrete movement directions; replan on every snapshot.
-Plan search(const WorldStateV2& state,const RobotStateV2& self,
-            const RobotStateV2& enemy,const RobotTypeConfig& type,
+Plan search(const WorldStateV3& state,const RobotStateV3& self,
+            const RobotStateV3& enemy,const RobotTypeConfig& type,
             double desired,double preferredStride,bool allowPush) {
     const double tickDistance=type.moveSpeed/state.tickRateHz;
     // Bound memory even for large custom maps. A lattice edge is at least
@@ -149,7 +149,7 @@ Plan search(const WorldStateV2& state,const RobotStateV2& self,
 }
 }
 
-ActionV2 TankTeacherController::action(const WorldStateV2& state,std::size_t player) {
+ActionV2 TankTeacherController::action(const WorldStateV3& state,std::size_t player) {
     if(player>=state.robots.size() || state.result!=MatchResult::Running ||
        state.tickRateHz==0) return {};
     const auto& self=state.robots[player];

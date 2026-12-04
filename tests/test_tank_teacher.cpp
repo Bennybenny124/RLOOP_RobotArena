@@ -7,18 +7,18 @@ using namespace rloop;
 #define REQUIRE(x) do { if(!(x)) { std::cerr<<__LINE__<<": "<<#x<<'\n'; std::exit(1); } } while(false)
 
 struct Idle : Controller {
-    ActionV2 action(const WorldStateV2&,std::size_t) override { return {}; }
+    ActionV2 action(const WorldStateV3&,std::size_t) override { return {}; }
 };
-DecodedAction decide(TankTeacherController& teacher,const WorldStateV2& state,std::size_t player) {
+DecodedAction decide(TankTeacherController& teacher,const WorldStateV3& state,std::size_t player) {
     DecodedAction a;
     REQUIRE(decodeAction(teacher.action(state,player),a));
     return a;
 }
-double separation(const WorldStateV2& s) {
+double separation(const WorldStateV3& s) {
     return std::hypot(s.robots[0].position.x-s.robots[1].position.x,
                       s.robots[0].position.y-s.robots[1].position.y);
 }
-bool hasClearShot(const WorldStateV2& s,const ArenaConfig& c,std::size_t player) {
+bool hasClearShot(const WorldStateV3& s,const ArenaConfig& c,std::size_t player) {
     auto self=s.robots[player];
     self.cooldownTicks=0;
     return evaluateAttack(self,c.robotTypes[0],s.robots[1-player],s.obstacles,true).code

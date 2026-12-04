@@ -7,7 +7,7 @@ namespace rloop {
 class TankTeacherController final : public Controller {
 public:
     explicit TankTeacherController(const ArenaConfig& config) : config_(config) {}
-    ActionV2 action(const WorldStateV2& state, std::size_t player) override;
+    ActionV2 action(const WorldStateV3& state, std::size_t player) override;
 private:
     ArenaConfig config_;
 };

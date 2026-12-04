@@ -4,14 +4,16 @@ Two-robot arena with PvP, PvC, CvC; headless C++ gameplay core, Python DQN train
 
 ## Documentation
 
-- [Gameplay and technical specification (v1.1)](docs/spec.md)
+- [Gameplay and technical specification (v1.2)](docs/spec.md)
 - [Core simulation v2: API, provisional geometry, combat and local PvP](docs/core-simulation-v2.md)
+- [Observation v1: what an agent sees](docs/observation-v1.md)
+- [Python bindings and VecArena (RL/)](RL/README.md)
 - [Contributing / Git conventions](CONTRIBUTING.md)
 - [Historical specification v1.0](docs/archive/RLOOP_spec_v1.0.md)
 
 ## Development stage
 
-The C++ Core provides fixed-step two-player simulation, three configurable robot archetypes, 18 discrete actions, kinematic box pushing/collision, simultaneous combat, cooldown/regen and exact HP-ratio timeout results. UE5 supplies a temporary local two-player debug viewer, keyboard adapter and rule-based Tank teacher. Fixture values and collision details are provisional, not final gameplay balance. Replay serialization/regression integration (#8), observation, Python bindings and training are separate work.
+The C++ Core provides fixed-step two-player simulation, three configurable robot archetypes, 18 discrete actions, kinematic box pushing/collision, simultaneous combat, cooldown/regen and exact HP-ratio timeout results. UE5 supplies a temporary local two-player debug viewer, keyboard adapter and rule-based Tank teacher. Fixture values and collision details are provisional, not final gameplay balance. Observation v1 is implemented in the Core. The Core also provides a `Policy` interface, and an optional pybind11 module with batched `VecArena` lives in `RL/` (see below). Replay serialization/regression integration (#8) and DQN training are separate work.
 
 ## Headless build and test
 
@@ -23,7 +25,11 @@ cmake --build build-headless --config Release
 ctest --test-dir build-headless -C Release --output-on-failure
 ```
 
-CTest: world_simulation, kinematics, combat, controllers, tank_teacher. CMake and UE5 compile the same Core sources in `Source/RLOOP_RobotArena/`.
+CTest: world_simulation, kinematics, combat, controllers, velocity, line_of_sight, observation, policy, observation_golden, tank_teacher. CMake and UE5 compile the same Core sources in `Source/RLOOP_RobotArena/`.
+
+## Python module (optional)
+
+`-DRLOOP_BUILD_PYTHON=ON` additionally builds the pybind11 module `rloop_native` (batched `VecArena` for training). It is off by default and is not part of CI. Build, install and usage are in [RL/README.md](RL/README.md).
 
 ## Editor configuration (UE5.6)
 

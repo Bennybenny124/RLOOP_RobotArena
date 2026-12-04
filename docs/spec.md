@@ -1,4 +1,4 @@
-# RLOOP — 遊戲與技術規格 v1.1
+# RLOOP — 遊戲與技術規格 v1.2
 
 > **權威規格**：收錄截至 2026-11-19 已確認的機制，取代 [v1.0](archive/RLOOP_spec_v1.0.md)（v1.0 保留於 `docs/archive/` 作歷史參考）。
 > 原版中的「建議」與未核准的數值仍然是候選設計。協作流程請以 [CONTRIBUTING.md](../CONTRIBUTING.md) 為準。
@@ -22,7 +22,7 @@
 
 ### 1.1.1 Issue #3–#7 可玩垂直切片契約
 
-目前 headless Core 提供 `rloop::CoreArena::reset(seed, config)`、`step(ActionsV2)`、`state()`，由同一個 CoreArena 管理兩個 CoreRobot，以整數 tick 和固定 dt 推進。移除舊版向量式 Action 入口，離散動作為唯一公開 step 介面。離散控制器介面、`WorldStateV2`、`EventV2`、`StepResultV2` 及具體數值契約見 [Core simulation v2](core-simulation-v2.md)。
+目前 headless Core 提供 `rloop::CoreArena::reset(seed, config)`、`step(ActionsV2)`、`state()`，由同一個 CoreArena 管理兩個 CoreRobot，以整數 tick 和固定 dt 推進。移除舊版向量式 Action 入口，離散動作為唯一公開 step 介面。離散控制器介面、`WorldStateV3`、`EventV2`、`StepResultV3` 及具體數值契約見 [Core simulation v2](core-simulation-v2.md)。`RobotStateV3` 帶有 `velocity`（cm/s），為上一 tick 的實際位移乘 tick 頻率，供 observation 作為狀態的純函式使用。
 
 Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界線為 ±width/2、±height/2。已提供三種角色配置、18 actions、swept AABB 碰撞與箱組推動、同步 hitscan 戰鬥、固定精度 HP／回血與勝負判定。AArena 驅動固定步長本地雙人對局、讀取 Core snapshots/events；ARobot 提供鍵盤控制器。暫定幾何與數值皆列於 v2 契約，並非正式角色平衡或新核准規格。跨模組 replay 序列化／驗證仍屬 #8。
 
@@ -131,18 +131,17 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 
 ### 1.9 RL 觀測空間（候選，待訓練驗證）
 
+實作中的 Observation v1 以 [observation-v1.md](observation-v1.md) 為準；以下為設計背景，兩者不一致時以該文件為準。
+
 - 場地：兩張以自己為中心的 25×25 probe（二值）——可移動掩體圖、固定掩體圖
 - 對手相對座標（dx, dy）與距離
 - 對手各項數值現值（以當前生命、當前冷卻為主；靜態屬性因對手角色固定，等同常數）
-- 視線資訊：
-  - `static_blocked`：連線是否被固定掩體擋住（0/1）
-  - `movable_cover_count`：連線穿過的可移動掩體數量（即忽略可移動掩體的視線）
-  - 兩者合起來可推得預期傷害倍率（0 或 0.25ⁿ）
+- 視線資訊：`los_multiplier`，固定掩體擋住為 0，否則為 0.25ⁿ（n 為連線穿過的可移動掩體數），與戰鬥共用同一個視線函式
 - 自己的戰鬥狀態：當前生命、當前攻擊冷卻
-- 建議：數值正規化到 \[0,1\] 或 \[-1,1\]；probe 格距為 config 參數；場外格子視為固定掩體
+- 建議：數值正規化到 \[0,1\] 或 \[-1,1\]；probe 格距固定為 50 cm（屬於 Observation v1 schema，變更需升版）；場外格子視為固定掩體
 - 建議網路：probe 走 CNN 分支、其餘向量走 MLP 分支，再合併
 - 攻擊結果碼與傷害值放在 `info`，不進 observation，供 reward 使用
-- Observation schema 從首版就版本化；評估加入自己／對手速度、frame stack，不將所有動態資訊一律推遲到後期。
+- Observation schema 從首版就版本化；評估加入自己／對手速度（State 已提供 `velocity`）、frame stack，不將所有動態資訊一律推遲到後期。
 
 ### 1.10 Reward（v0 候選、非已確認）
 

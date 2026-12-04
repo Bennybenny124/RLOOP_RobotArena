@@ -6,14 +6,20 @@ add_library(rloop_core STATIC
     Source/RLOOP_RobotArena/CoreRobot.cpp
     Source/RLOOP_RobotArena/CoreKinematics.cpp
     Source/RLOOP_RobotArena/CoreCombat.cpp
+    Source/RLOOP_RobotArena/CoreObservation.cpp
     Source/RLOOP_RobotArena/CoreTankTeacher.cpp)
 target_include_directories(rloop_core PUBLIC Source/RLOOP_RobotArena)
 target_compile_features(rloop_core PUBLIC cxx_std_17)
-set_target_properties(rloop_core PROPERTIES CXX_EXTENSIONS OFF)
+set_target_properties(rloop_core PROPERTIES CXX_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON)
 if(MSVC)
     target_compile_options(rloop_core PRIVATE /W4 /fp:strict)
 else()
     target_compile_options(rloop_core PRIVATE -Wall -Wextra -Wpedantic -fno-fast-math -ffp-contract=off)
+endif()
+
+option(RLOOP_BUILD_PYTHON "Build the pybind11 module rloop_native (needs Python and pybind11)" OFF)
+if(RLOOP_BUILD_PYTHON)
+    add_subdirectory(RL/bindings)
 endif()
 
 include(CTest)
@@ -33,4 +39,20 @@ if(BUILD_TESTING)
     add_executable(test_tank_teacher tests/test_tank_teacher.cpp)
     target_link_libraries(test_tank_teacher PRIVATE rloop_core)
     add_test(NAME tank_teacher COMMAND test_tank_teacher)
+    add_executable(test_velocity tests/test_velocity.cpp)
+    target_link_libraries(test_velocity PRIVATE rloop_core)
+    add_test(NAME velocity COMMAND test_velocity)
+    add_executable(test_line_of_sight tests/test_line_of_sight.cpp)
+    target_link_libraries(test_line_of_sight PRIVATE rloop_core)
+    add_test(NAME line_of_sight COMMAND test_line_of_sight)
+    add_executable(test_observation tests/test_observation.cpp)
+    target_link_libraries(test_observation PRIVATE rloop_core)
+    add_test(NAME observation COMMAND test_observation)
+    add_executable(test_policy tests/test_policy.cpp)
+    target_link_libraries(test_policy PRIVATE rloop_core)
+    add_test(NAME policy COMMAND test_policy)
+    add_executable(test_observation_golden tests/test_observation_golden.cpp)
+    target_link_libraries(test_observation_golden PRIVATE rloop_core)
+    add_test(NAME observation_golden COMMAND test_observation_golden
+             ${CMAKE_SOURCE_DIR}/RL/tests/golden/episode_v1.txt ${CMAKE_SOURCE_DIR}/RL/tests/golden/observation_v1.golden)
 endif()
