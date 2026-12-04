@@ -13,7 +13,7 @@ Two-robot arena with PvP, PvC, CvC; headless C++ gameplay core, Python DQN train
 
 ## Development stage
 
-The C++ Core provides fixed-step two-player simulation, three configurable robot archetypes, 18 discrete actions, kinematic box pushing/collision, simultaneous combat, cooldown/regen and exact HP-ratio timeout results. UE5 supplies a temporary local two-player debug viewer, keyboard adapter and rule-based Tank and Scout teachers. Fixture values and collision details are provisional, not final gameplay balance. Observation v1 is implemented in the Core. The Core also provides a `Policy` interface, and an optional pybind11 module with batched `VecArena` lives in `RL/` (see below). Replay serialization/regression integration (#8) and DQN training are separate work.
+The C++ Core provides fixed-step two-player simulation, three configurable robot archetypes, 18 discrete actions, kinematic box pushing/collision, simultaneous combat, cooldown/regen and exact HP-ratio timeout results. UE5 supplies a temporary local two-player debug viewer, keyboard adapter and rule-based Tank and Scout teachers. Scout continues fleeing toward the farthest reachable protected position during recovery rather than stopping at the old safety distance. Fixture values and collision details are provisional, not final gameplay balance. Observation v1 is implemented in the Core. The Core also provides a `Policy` interface, and an optional pybind11 module with batched `VecArena` lives in `RL/` (see below). Replay serialization/regression integration (#8) and DQN training are separate work.
 
 ## Headless build and test
 

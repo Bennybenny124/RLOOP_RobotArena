@@ -85,11 +85,17 @@ Plan search(const WorldStateV3& state,const RobotStateV3& self,
             const RobotStateV3& enemy,const RobotTypeConfig& type,
             double desired,double preferredStride,bool allowPush,
             bool retreat=false,
-            const std::vector<ObstacleStateV1>* planningCover=nullptr) {
+            const std::vector<ObstacleStateV1>* planningCover=nullptr,
+            bool maximizeDistance=false) {
     const double tickDistance=type.moveSpeed/state.tickRateHz;
     const auto& shotObstacles=planningCover ? *planningCover : state.obstacles;
     const bool sheltered=retreat &&
         computeLineOfSight(self.position,enemy.position,state.obstacles).blockedByFixed;
+    // Only switch to the farthest-destination search once the original
+    // retreat safety condition is met. In danger, get to shelter/range
+    // first. The existing buffered behavior remains available to Ranged.
+    const bool farthest=retreat && maximizeDistance &&
+        (sheltered || distance(self.position,enemy.position)>=desired);
     // Once sheltered, aim for the distance buffer instead of accepting the
     // starting cell as a goal. Prefer to remain behind fixed cover until
     // outside the opponent's actual attack range (desired minus the buffer).
@@ -100,6 +106,7 @@ Plan search(const WorldStateV3& state,const RobotStateV3& self,
     };
     auto heuristic=[&](Vec2 p) {
         const double d=distance(p,enemy.position);
+        if(farthest) return 0.0;
         if(retreat) return sheltered ? std::max(0.0,desired-d) : 0.0;
         return std::max(0.0,d-desired);
     };
@@ -119,6 +126,12 @@ Plan search(const WorldStateV3& state,const RobotStateV3& self,
     auto position=[&](int x,int y) {
         return Vec2{self.position.x+x*stride,self.position.y+y*stride};
     };
+    // The maximum distance over the rectangular lattice is attained at
+    // a corner. Reaching any equally farthest corner ends the search;
+    // otherwise exhaust the reachable protected lattice.
+    double farthestBound=0.0;
+    if(farthest) for(int x:{minX,maxX}) for(int y:{minY,maxY})
+        farthestBound=std::max(farthestBound,distance(position(x,y),enemy.position));
     std::vector<Barrier> barriers;
     barriers.reserve(state.obstacles.size()+1);
     for(const auto& o:state.obstacles) {
@@ -144,7 +157,9 @@ Plan search(const WorldStateV3& state,const RobotStateV3& self,
         const Vec2 p=position(x,y);
         const double d=distance(p,enemy.position);
         Plan candidate;
-        if(retreat) {
+        if(farthest) {
+            candidate={first[node.id],0,-d,node.cost,d>=farthestBound-contactToleranceCm};
+        } else if(retreat) {
             const bool covered=computeLineOfSight(p,enemy.position,state.obstacles).blockedByFixed;
             const bool goal=d>=desired || (!sheltered && covered);
             // If the requested distance is unreachable while sheltered,
@@ -168,8 +183,11 @@ Plan search(const WorldStateV3& state,const RobotStateV3& self,
             if(cost>=costs[next]) continue;
             const Vec2 q=position(nx,ny);
             if(!traversable(p,q,barriers)) continue;
-            if(sheltered) {
+            if(sheltered || farthest) {
                 if(!protectedPosition(q)) continue;
+                // Do not deliberately cross a dangerous gap between
+                // two protected lattice nodes when maximizing distance.
+                if(farthest && !protectedPosition({(p.x+q.x)/2,(p.y+q.y)/2})) continue;
                 // The first lattice edge may span more than one actual tick.
                 // Reject a first step that prematurely exposes the Scout.
                 if(node.id==start) {
@@ -258,7 +276,8 @@ ActionV2 teacherApproach(const WorldStateV3& state,std::size_t player,const Aren
     return encodeAction(x,y,request);
 }
 
-ActionV2 teacherRetreat(const WorldStateV3& state,std::size_t player,const ArenaConfig& config) {
+ActionV2 teacherRetreat(const WorldStateV3& state,std::size_t player,const ArenaConfig& config,
+                        bool maximizeDistance) {
     const auto& self=state.robots[player];
     const auto& enemy=state.robots[1-player];
     const auto& type=config.robotTypes[static_cast<std::size_t>(self.type)];
@@ -266,13 +285,53 @@ ActionV2 teacherRetreat(const WorldStateV3& state,std::size_t player,const Arena
     const auto& enemyType=config.robotTypes[static_cast<std::size_t>(enemy.type)];
     const double desired=enemyType.attackRange+rangeBufferCm;
     const double coarse=std::max(10.0,std::min(25.0,self.halfExtent/2));
-    Plan plan=search(state,self,enemy,type,desired,coarse,false,true);
-    if(!plan.goal) {
-        const Plan fine=search(state,self,enemy,type,desired,coarse/2,false,true);
+    const bool farthest=maximizeDistance &&
+        (distance(self.position,enemy.position)>=desired ||
+         computeLineOfSight(self.position,enemy.position,state.obstacles).blockedByFixed);
+    Plan plan=search(state,self,enemy,type,desired,coarse,false,true,nullptr,maximizeDistance);
+    // Fine resolution is useful at a coarse local maximum or narrow
+    // passage. Avoid doing two exhaustive searches every recovery tick.
+    if(!plan.goal && (!farthest || plan.direction<0)) {
+        const Plan fine=search(state,self,enemy,type,desired,coarse/2,false,true,nullptr,maximizeDistance);
         if(fine.goal || better(fine,plan)) plan=fine;
     }
-    if(plan.direction<0) return {};
-    return encodeAction(directions[plan.direction][0],directions[plan.direction][1],false);
+    if(!farthest) {
+        if(plan.direction<0) return {};
+        return encodeAction(directions[plan.direction][0],directions[plan.direction][1],false);
+    }
+
+    // A lattice anchored at the current position may stop one stride
+    // short of a wall. Use real one-tick movement to finish the escape
+    // and reject blocked or immediately unsafe first steps.
+    auto predicted=[&](ActionV2 action,Vec2& position) {
+        DecodedActions actions{};
+        decodeAction(action,actions[player]);
+        auto obstacles=state.obstacles;
+        const auto move=resolveMovement(config,state.robots,obstacles,actions);
+        position=move.positions[player];
+        const auto target=move.positions[1-player];
+        return distance(position,target)>enemyType.attackRange ||
+               computeLineOfSight(position,target,obstacles).blockedByFixed;
+    };
+    if(plan.direction>=0) {
+        const auto action=encodeAction(directions[plan.direction][0],directions[plan.direction][1],false);
+        Vec2 position;
+        if(predicted(action,position) && distance(position,self.position)>contactToleranceCm)
+            return action;
+    }
+    ActionV2 best{};
+    double bestDistance=distance(self.position,enemy.position);
+    for(const auto& direction:directions) {
+        const auto action=encodeAction(direction[0],direction[1],false);
+        Vec2 position;
+        if(!predicted(action,position)) continue;
+        const double d=distance(position,enemy.position);
+        if(d>bestDistance+contactToleranceCm) {
+            bestDistance=d;
+            best=action;
+        }
+    }
+    return best;
 }
 
 ActionV2 TankTeacherController::action(const WorldStateV3& state,std::size_t player) {
