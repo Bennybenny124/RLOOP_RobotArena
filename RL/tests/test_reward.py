@@ -1,9 +1,11 @@
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 import rloop_native as rn
 
-from rloop_rl import RewardWeights, compute_reward
+from rloop_rl import ChaseFireOpponent, ConstantOpponent, RewardWeights, ScenarioSampler, TrainEnv, compute_reward
+from rl_replay import empty_map_config, replay, run_recorded
 
 M = rn.HP_SCALE
 P0_WIN, P1_WIN, DRAW, RUNNING = (int(rn.MatchResult.Player0Win), int(rn.MatchResult.Player1Win),
@@ -77,3 +79,30 @@ def test_swapping_sides_gives_the_same_reward():
                        np.ones(n, dtype=np.int64), hp[:, ::-1], max_hp[:, ::-1], weights)
     np.testing.assert_allclose(a.reward, b.reward)
 
+
+@pytest.mark.parametrize("matchup,learner,opponent,max_ticks,expected", [
+    ("tank_vs_ranged", ChaseFireOpponent(), ConstantOpponent(0), None, "win"),   # learner KOs the opponent
+    ("ranged_vs_tank", ConstantOpponent(0), ChaseFireOpponent(), None, "loss"),  # learner is KO'd
+    ("ranged_vs_tank", ChaseFireOpponent(), ConstantOpponent(0), 300, "win"),    # timeout on HP fraction
+])
+def test_episode_total_matches_phi_end_and_core_hp(matchup, learner, opponent, max_ticks, expected):
+    weights = RewardWeights()
+    sampler = ScenarioSampler(matchup, jitter_cm=0, base_config=empty_map_config(max_ticks))
+    env = TrainEnv(2, sampler, opponent, weights, repeat=6, seed=11)
+    for episode in run_recorded(env, learner, n_episodes=4):
+        record = episode["record"]
+        assert record["result"] == expected
+        side, _, steps, final = replay(episode, sampler, env.repeat)
+        robots = final.robots
+        phi = robots[side].hp / robots[side].max_hp - robots[1 - side].hp / robots[1 - side].max_hp
+        assert record["phi_end"] == pytest.approx(phi, abs=1e-12)
+        total = float(np.sum(episode["rewards"]))
+        assert total == pytest.approx(np.sign(phi) * weights.terminal + weights.hp * phi, abs=1e-9)
+        assert record["return"] == pytest.approx(total, abs=1e-9)
+        # Per-step HP term from the Core's own HP.
+        max_hp = np.array([robots[0].max_hp, robots[1].max_hp])
+        prev = max_hp.copy()
+        for (_, _, hp), reward in zip(steps[:-1], episode["rewards"][:-1]):
+            frac = (hp - prev) / max_hp
+            assert reward == pytest.approx(weights.hp * (frac[side] - frac[1 - side]), abs=1e-12)
+            prev = hp

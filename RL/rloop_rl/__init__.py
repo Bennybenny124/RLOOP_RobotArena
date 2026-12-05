@@ -4,6 +4,7 @@ The package adds no gameplay rules and no observation code: observations come on
 C++ buildObservation through rloop_native. Randomness (episode seeds, learner side, spawn
 jitter) and the reward live here, never in the Core.
 """
+from .env import TrainEnv
 from .opponents import ChaseFireOpponent, ConstantOpponent, RandomOpponent
 from .policy import Policy
 from .reward import RewardWeights, compute_reward
@@ -17,6 +18,7 @@ __all__ = [
     "RewardWeights",
     "Scenario",
     "ScenarioSampler",
+    "TrainEnv",
     "compute_reward",
     "parse_matchup",
 ]
