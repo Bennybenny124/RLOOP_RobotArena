@@ -36,6 +36,21 @@ bool equal(const EventV2& a, const EventV2& b) {
 }
 
 int main() {
+    // Check all role defaults, including the unchanged Scout.
+    const auto roles = defaultRobotTypes();
+    const std::array<RobotTypeConfig, 3> expectedRoles{{
+        {200*hpScale, 25*hpScale, 600, 300, 240, 10*hpScale, 25},
+        {120*hpScale, 35*hpScale, 1800, 300, 420, 15*hpScale, 25},
+        {120*hpScale, 10*hpScale, 350, 650, 200, 5*hpScale, 25}
+    }};
+    for (std::size_t i = 0; i < roles.size(); ++i) {
+        const auto& a = roles[i];
+        const auto& b = expectedRoles[i];
+        REQUIRE(a.maxHp == b.maxHp && a.attackDamage == b.attackDamage &&
+                a.cooldownMs == b.cooldownMs && a.attackRange == b.attackRange &&
+                a.moveSpeed == b.moveSpeed && a.regenPerSecond == b.regenPerSecond &&
+                a.halfExtent == b.halfExtent);
+    }
     // Verify the shared default layout independently of the open-arena fixture.
     {
         CoreArena defaultArena;
@@ -103,7 +118,7 @@ int main() {
         REQUIRE(equal(x.state.robots[0].position, z.state.robots[1].position));
         REQUIRE(equal(x.state.robots[1].position, z.state.robots[0].position));
         if (t == 0) {
-            REQUIRE(equal(x.state.robots[0].position, {-395, 0}));
+            REQUIRE(equal(x.state.robots[0].position, {-394, 0}));
             REQUIRE(x.events.size() == 2 && x.events[0].kind == EventKind::Moved);
         }
         if (t == 299) REQUIRE(equal(x.state.robots[0].position, {-625, 0}));

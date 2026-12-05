@@ -24,6 +24,9 @@ void openArena(std::size_t player) {
     c.map.robots[player]={{-390,0},RobotType::Ranged};
     c.map.robots[1-player]={{390,0},RobotType::Tank};
     auto& type=c.robotTypes[static_cast<std::size_t>(RobotType::Ranged)];
+    // Preserve the original open-arena kiting fixture.
+    type.attackRange=750;
+    type.moveSpeed=280;
     type.attackDamage=hpScale;
     CoreArena arena; REQUIRE(arena.reset(1,c)==ResetStatus::Ready);
     RangedTeacherController teacher(c); Idle idle;

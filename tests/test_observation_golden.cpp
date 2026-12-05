@@ -43,6 +43,16 @@ Episode loadEpisode(const std::string& path) {
         else if (key == "max_ticks") s >> e.config.maxTicks;
         else if (key == "map") s >> e.config.map.width >> e.config.map.height;
         else if (key == "checkpoint_every") s >> e.checkpointEvery;
+        else if (key == "role") {
+            std::string role;
+            Hp hp, damage, regen;
+            RobotTypeConfig r;
+            s >> role >> hp >> damage >> r.cooldownMs >> r.attackRange >> r.moveSpeed >> regen >> r.halfExtent;
+            r.maxHp = hp * hpScale;
+            r.attackDamage = damage * hpScale;
+            r.regenPerSecond = regen * hpScale;
+            e.config.robotTypes[static_cast<std::size_t>(parseRole(role))] = r;
+        }
         else if (key == "robot") { std::size_t p; std::string role; double x, y; s >> p >> role >> x >> y; REQUIRE(p < 2); e.config.map.robots[p] = {{x, y}, parseRole(role)}; }
         else if (key == "obstacle") {
             ObstacleStateV1 o; std::string type; s >> o.id >> type >> o.center.x >> o.center.y >> o.halfExtent.x >> o.halfExtent.y;

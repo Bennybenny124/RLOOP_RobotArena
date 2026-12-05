@@ -29,6 +29,9 @@ void detour(ObstacleType obstacleType,std::size_t player) {
     c.map.robots[0]={{-150,0},RobotType::Tank};
     c.map.robots[1]={{150,0},RobotType::Tank};
     c.map.obstacles={{1,obstacleType,{0,0},{40,110}}};
+    // Explicit navigation fixture: preserve the 400 cm buffered target.
+    c.robotTypes[0].attackRange=450;
+    c.robotTypes[0].moveSpeed=300;
     c.robotTypes[0].attackDamage=hpScale;
     CoreArena arena; REQUIRE(arena.reset(1,c)==ResetStatus::Ready);
     TankTeacherController teacher(c); Idle idle;
@@ -58,6 +61,9 @@ int main() {
     ArenaConfig c;
     c.map.obstacles.clear();
     c.map.robots={{{{-390,0},RobotType::Tank},{{390,0},RobotType::Tank}}};
+    // Explicit navigation fixture: preserve the 400 cm buffered target.
+    c.robotTypes[0].attackRange=450;
+    c.robotTypes[0].moveSpeed=300;
     c.robotTypes[0].attackDamage=hpScale;
     CoreArena arena; REQUIRE(arena.reset(1,c)==ResetStatus::Ready);
     TankTeacherController teacher(c); Idle idle;

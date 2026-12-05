@@ -37,6 +37,17 @@ def load_episode(path):
             config.max_ticks = int(args[0])
         elif key == "map":
             config.map.width, config.map.height = float(args[0]), float(args[1])
+        elif key == "role":
+            role, hp, damage, cooldown, reach, speed, regen, extent = args
+            index = {"tank": 0, "scout": 1, "ranged": 2}[role]
+            r = config.robot_types[index]
+            r.max_hp = int(hp) * rn.HP_SCALE
+            r.attack_damage = int(damage) * rn.HP_SCALE
+            r.cooldown_ms = int(cooldown)
+            r.attack_range = float(reach)
+            r.move_speed = float(speed)
+            r.regen_per_second = int(regen) * rn.HP_SCALE
+            r.half_extent = float(extent)
         elif key == "robot":
             config.map.robots[int(args[0])] = rn.RobotConfig(rn.Vec2(float(args[2]), float(args[3])), ROLES[args[1]])
         elif key == "obstacle":
@@ -319,7 +330,7 @@ def test_config_containers_have_reference_semantics():
         config.map.robots = [rn.RobotConfig()]
     defaults = rn.ArenaConfig()
     assert (defaults.tick_rate_hz, defaults.max_ticks, defaults.map.width) == (60, 3600, 1300.0)
-    assert defaults.robot_types[2].attack_range == 750.0
+    assert defaults.robot_types[2].attack_range == 650.0
     assert defaults.map.robots[0].spawn.x == -400.0
     assert defaults.map.robots[0].type == rn.RobotType.Ranged
     assert defaults.map.robots[1].spawn.x == 400.0
