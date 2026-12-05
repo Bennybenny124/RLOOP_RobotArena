@@ -1,0 +1,89 @@
+import numpy as np
+import pytest
+import rloop_native as rn
+
+from rloop_rl import ChaseFireOpponent, RandomOpponent, RewardWeights, ScenarioSampler, TrainEnv
+from rl_replay import empty_map_config, replay, run_recorded
+
+
+def short_sampler(matchup="ranged_vs_tank", max_ticks=240, empty=False):
+    base = empty_map_config(max_ticks) if empty else rn.ArenaConfig()
+    if not empty:
+        base.max_ticks = max_ticks
+    return ScenarioSampler(matchup, jitter_cm=30.0, base_config=base)
+
+
+@pytest.mark.parametrize("empty", [False, True])
+def test_observations_and_terminal_observations_match_an_independent_arena(empty):
+    sampler = short_sampler(empty=empty)
+    env = TrainEnv(3, sampler, ChaseFireOpponent(), RewardWeights(), repeat=6, seed=5)
+    episodes = run_recorded(env, RandomOpponent(9), n_episodes=9)
+    sides = set()
+    for episode in episodes:
+        side, initial, steps, final = replay(episode, sampler, env.repeat)
+        sides.add(side)
+        assert set(episode["learner_side"]) == {side} == {episode["record"]["learner_side"]}
+        np.testing.assert_array_equal(episode["initial_probe"], initial[0])
+        np.testing.assert_array_equal(episode["initial_vec"], initial[1])
+        assert len(steps) == len(episode["terminal_vec"])
+        for (probe, vec, _), got_probe, got_vec in zip(steps, episode["terminal_probe"], episode["terminal_vec"]):
+            np.testing.assert_array_equal(got_probe, probe)
+            np.testing.assert_array_equal(got_vec, vec)
+        assert final.result not in (rn.MatchResult.Running, rn.MatchResult.NotStarted)
+        assert episode["record"]["ticks"] == final.tick
+    assert sides == {0, 1}
+
+
+def test_finished_envs_are_reset_and_continue():
+    env = TrainEnv(2, short_sampler(max_ticks=60), RandomOpponent(1), repeat=6, seed=3)
+    probe, vec = env.reset()
+    learner = RandomOpponent(2)
+    time_index = rn.observation_spec()["vec_names"].index("time_remaining")
+    for step in range(25):
+        probe, vec, reward, done, info = env.step(learner.act(probe, vec))
+        assert done.all() == ((step + 1) % 10 == 0)  # 60 ticks / repeat 6 = 10 decisions per episode
+        if done.any():
+            # Terminal observation is the end of the old episode; the returned one starts the next.
+            np.testing.assert_array_equal(info["terminal_vec"][done, time_index], 0.0)
+            np.testing.assert_array_equal(vec[done, time_index], 1.0)
+            assert [r["env"] for r in info["episodes"]] == [0, 1]
+    np.testing.assert_array_equal(env.episode_counts, [2, 2])
+
+
+def run_trace(n_envs, num_threads, seed, steps=120):
+    env = TrainEnv(n_envs, short_sampler(empty=True), ChaseFireOpponent(), RewardWeights(time=0.001),
+                   repeat=6, num_threads=num_threads, seed=seed)
+    probe, vec = env.reset()
+    learner = RandomOpponent(seed)
+    trace = [probe.copy(), vec.copy()]
+    episodes = []
+    for _ in range(steps):
+        probe, vec, reward, done, info = env.step(learner.act(probe, vec))
+        trace += [probe.copy(), vec.copy(), reward.copy(), done.copy(), info["joint_actions"].copy()]
+        episodes += [{k: v for k, v in e.items() if k != "shots"} for e in info["episodes"]]
+    return trace, episodes
+
+
+def test_same_seed_same_trajectory_independent_of_threads():
+    a_trace, a_eps = run_trace(6, 1, seed=7)
+    b_trace, b_eps = run_trace(6, 3, seed=7)
+    assert a_eps == b_eps and len(a_eps) > 0
+    for x, y in zip(a_trace, b_trace):
+        np.testing.assert_array_equal(x, y)
+    c_trace, _ = run_trace(6, 1, seed=8)
+    assert any(not np.array_equal(x, y) for x, y in zip(a_trace, c_trace))
+
+
+def test_invalid_use_is_rejected():
+    env = TrainEnv(2, short_sampler(), RandomOpponent(0))
+    with pytest.raises(RuntimeError):
+        env.step(np.zeros(2, dtype=np.int64))
+    env.reset()
+    with pytest.raises(ValueError):
+        env.step(np.zeros(3, dtype=np.int64))
+    with pytest.raises(ValueError):
+        env.step(np.zeros(2, dtype=np.float32))
+    with pytest.raises(ValueError):
+        env.step(np.array([0, 18]))
+    with pytest.raises(ValueError):
+        TrainEnv(0, short_sampler(), RandomOpponent(0))
