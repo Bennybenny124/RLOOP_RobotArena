@@ -76,3 +76,10 @@ DerivedDataCache/*
 
 # Headless CMake build directory
 /build-headless/
+
+# Optional Python module build directory (RLOOP_BUILD_PYTHON)
+/build-python/
+
+# Python bytecode and pytest cache
+__pycache__/
+.pytest_cache/
