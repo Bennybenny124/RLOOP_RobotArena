@@ -186,7 +186,7 @@ int main() {
         const Case cases[] = {{-300, 0, 6, false, 1.0, 0.0}, {-625, 0, 14, false, 0.0, 0.0},
                               {-625, 0, 16, false, 0.0, s2}, {-300, 0, 6, true, 0.5, 0.0}};  // E, W into wall, NW along wall, E pushing a box
         for (const Case& k : cases) {
-            ArenaConfig c; c.map.robots[p] = {{k.x, k.y}, RobotType::Tank}; c.map.robots[1 - p] = {{400, 400}, RobotType::Scout};
+            ArenaConfig c; c.map.obstacles.clear(); c.map.robots[p] = {{k.x, k.y}, RobotType::Tank}; c.map.robots[1 - p] = {{400, 400}, RobotType::Scout};
             if (k.pushBox) c.map.obstacles = {box(1, ObstacleType::Movable, k.x + 75, k.y, 50, 50)};
             CoreArena arena; REQUIRE(arena.reset(1, c) == ResetStatus::Ready);
             ActionsV2 act{}; act[p].value = k.action;

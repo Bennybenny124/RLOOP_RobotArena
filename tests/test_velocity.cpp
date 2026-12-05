@@ -14,7 +14,7 @@ bool zero(Vec2 v) { return v.x==0 && v.y==0; }
 // Small-number fixture shared with test_kinematics: 1 Hz, speed 10, half extent 5,
 // so velocity equals displacement per tick.
 ArenaConfig fixture() {
-    ArenaConfig c; c.tickRateHz=1; c.maxTicks=20; c.boxSpeedCap=5;
+    ArenaConfig c; c.map.obstacles.clear(); c.tickRateHz=1; c.maxTicks=20; c.boxSpeedCap=5;
     c.robotTypes[0].moveSpeed=10; c.robotTypes[0].halfExtent=5;
     c.map.robots={{{{-10,0},RobotType::Tank},{{200,200},RobotType::Tank}}};
     return c;
@@ -43,7 +43,9 @@ int main() {
     }
 
     // Zero after reset; free cardinal and diagonal moves at the default 60 Hz.
-    ArenaConfig d; // Tank (-390,0) vs Scout (390,0)
+    ArenaConfig d;
+    d.map.obstacles.clear();
+    d.map.robots={{{{-390,0},RobotType::Tank},{{390,0},RobotType::Scout}}};
     REQUIRE(a.reset(1,d)==ResetStatus::Ready);
     REQUIRE(zero(a.state().robots[0].velocity) && zero(a.state().robots[1].velocity));
     const double tank=d.robotTypes[0].moveSpeed, scout=d.robotTypes[1].moveSpeed;

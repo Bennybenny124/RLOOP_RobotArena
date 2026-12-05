@@ -32,9 +32,15 @@ struct RobotConfig {
 struct MapConfig {
     double width = 1300.0;
     double height = 1100.0;
-    std::array<RobotConfig, 2> robots{{{{-390.0, 0.0}, RobotType::Tank},
-                                      {{390.0, 0.0}, RobotType::Scout}}};
-    std::vector<ObstacleStateV1> obstacles;
+    std::array<RobotConfig, 2> robots{{{{-400.0, 0.0}, RobotType::Ranged},
+                                      {{400.0, 0.0}, RobotType::Scout}}};
+    std::vector<ObstacleStateV1> obstacles{
+        {1, ObstacleType::Fixed, {0.0, 400.0}, {450.0, 50.0}},
+        {2, ObstacleType::Movable, {0.0, 200.0}, {40.0, 40.0}},
+        {3, ObstacleType::Fixed, {0.0, -200.0}, {50.0, 250.0}},
+        {4, ObstacleType::Movable, {-300.0, 0.0}, {40.0, 40.0}},
+        {5, ObstacleType::Movable, {300.0, 0.0}, {40.0, 40.0}}
+    };
 };
 
 struct ArenaConfig {

@@ -46,7 +46,7 @@ if finished.size:
     vec.reset_envs(finished, [100 + i for i in finished], [config] * finished.size)
 ```
 
-Types: `Vec2`, `Obstacle` (`id`, `type`, `center`, `half_extent`), `RobotTypeConfig`, `RobotConfig`, `MapConfig`, `ArenaConfig` mirror the C++ structs with the same defaults, in `snake_case`. Hit points are integers in micro-HP (`rn.HP_SCALE` = 1,000,000 per HP), exactly as in the Core. `map.robots` (2 entries), `map.obstacles` and `robot_types` (3 entries) are live containers: indexing and `append` modify the config, and assigning a list replaces the contents (a robot list must have exactly 2 entries). `copy.deepcopy(config)` gives an independent copy.
+Types: `Vec2`, `Obstacle` (`id`, `type`, `center`, `half_extent`), `RobotTypeConfig`, `RobotConfig`, `MapConfig`, `ArenaConfig` mirror the C++ structs with the same defaults, in `snake_case`. Hit points are integers in micro-HP (`rn.HP_SCALE` = 1,000,000 per HP), exactly as in the Core. `map.robots` (2 entries), `map.obstacles` and `robot_types` (3 entries) are live containers: indexing and `append` modify the config, and assigning a list replaces the contents (a robot list must have exactly 2 entries). The default map now has five obstacles; clear or replace `map.obstacles` before constructing a custom layout. `copy.deepcopy(config)` gives an independent copy.
 
 `Arena` is a single match: `reset(seed, config)` (raises `ValueError` with the Core's `last_error` for an invalid config), `step(a0, a1)` (returns the Core `StepResult`; an out-of-range action gives `StepStatus.InvalidAction`, as in C++), `observe(player)` (copies: probe `bool [2,25,25]`, vec `float32 [16]`), `state()`.
 

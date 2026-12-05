@@ -14,7 +14,8 @@ struct Scripted : Controller {
 };
 int main() {
     CoreArena arena; ArenaConfig c;
-    c.map.robots[1].type=RobotType::Tank;
+    c.map.obstacles.clear();
+    c.map.robots={{{{-390,0},RobotType::Tank},{{390,0},RobotType::Tank}}};
     c.maxTicks=3;
     Scripted a,b;
     REQUIRE(stepControllers(arena,a,b).status==StepStatus::NotInitialized && a.calls==0);

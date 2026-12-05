@@ -33,6 +33,7 @@ RobotType parseRole(const std::string& s) {
 Episode loadEpisode(const std::string& path) {
     std::ifstream in(path); REQUIRE(in.good());
     Episode e; std::string line;
+    e.config.map.obstacles.clear();
     while (std::getline(in, line)) {
         if (line.empty() || line[0] == '#') continue;
         std::istringstream s(line); std::string key; s >> key;

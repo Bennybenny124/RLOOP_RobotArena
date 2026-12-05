@@ -36,8 +36,31 @@ bool equal(const EventV2& a, const EventV2& b) {
 }
 
 int main() {
+    // Verify the shared default layout independently of the open-arena fixture.
+    {
+        CoreArena defaultArena;
+        REQUIRE(defaultArena.reset(0, ArenaConfig{}) == ResetStatus::Ready);
+        const auto state = defaultArena.state();
+        REQUIRE(state.width == 1300 && state.height == 1100);
+        REQUIRE(state.robots[0].type == RobotType::Ranged && equal(state.robots[0].position, {-400, 0}));
+        REQUIRE(state.robots[1].type == RobotType::Scout && equal(state.robots[1].position, {400, 0}));
+        const std::vector<ObstacleStateV1> expected{
+            {1, ObstacleType::Fixed, {0, 400}, {450, 50}},
+            {2, ObstacleType::Movable, {0, 200}, {40, 40}},
+            {3, ObstacleType::Fixed, {0, -200}, {50, 250}},
+            {4, ObstacleType::Movable, {-300, 0}, {40, 40}},
+            {5, ObstacleType::Movable, {300, 0}, {40, 40}}
+        };
+        REQUIRE(state.obstacles.size() == expected.size());
+        for (std::size_t i = 0; i < expected.size(); ++i) {
+            const auto& a = state.obstacles[i];
+            const auto& b = expected[i];
+            REQUIRE(a.id == b.id && a.type == b.type && equal(a.center, b.center) && equal(a.halfExtent, b.halfExtent));
+        }
+    }
     ArenaConfig config;
-    config.map.robots[1].type = RobotType::Tank;
+    config.map.obstacles.clear();
+    config.map.robots = {{{{-390, 0}, RobotType::Tank}, {{390, 0}, RobotType::Tank}}};
     for (int i = 0; i < 18; ++i) {
         DecodedAction decoded;
         REQUIRE(decodeAction({i}, decoded));

@@ -35,6 +35,7 @@ void detour(ObstacleType type,std::size_t player) {
 }
 int main() {
     ArenaConfig c;
+    c.map.obstacles.clear();
     c.map.robots[0]={{-390,0},RobotType::Scout};
     c.map.robots[1]={{390,0},RobotType::Tank};
     CoreArena arena; REQUIRE(arena.reset(1,c)==ResetStatus::Ready);

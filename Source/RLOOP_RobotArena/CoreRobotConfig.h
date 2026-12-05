@@ -19,7 +19,7 @@ struct RobotTypeConfig {
     double halfExtent = 0.0; // square collision footprint, cm
 };
 
-// Single source for provisional archetype defaults; editor assets may override.
+// Single source for provisional archetype defaults; editor settings may override.
 inline constexpr std::array<RobotTypeConfig,3> defaultRobotTypes() noexcept {
     return {{
         {200*hpScale, 20*hpScale, 500, 450, 300, 5*hpScale, 25},

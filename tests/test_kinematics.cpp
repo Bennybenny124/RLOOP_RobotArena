@@ -8,7 +8,7 @@ using namespace rloop;
 #define REQUIRE(x) do { if(!(x)) { std::cerr << __LINE__ << ": " << #x << '\n'; std::exit(1); } } while(false)
 bool near(double a,double b) { return std::abs(a-b)<1e-6; }
 ArenaConfig fixture() {
-    ArenaConfig c; c.tickRateHz=1; c.maxTicks=20; c.boxSpeedCap=5;
+    ArenaConfig c; c.map.obstacles.clear(); c.tickRateHz=1; c.maxTicks=20; c.boxSpeedCap=5;
     c.robotTypes[0].moveSpeed=10; c.robotTypes[0].halfExtent=5;
     c.map.robots={{{{-10,0},RobotType::Tank},{{200,200},RobotType::Tank}}};
     return c;

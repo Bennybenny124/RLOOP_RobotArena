@@ -6,7 +6,7 @@
 using namespace rloop;
 #define REQUIRE(x) do { if(!(x)) { std::cerr << __LINE__ << ": " << #x << '\n'; std::exit(1); } } while(false)
 ArenaConfig fixture() {
-    ArenaConfig c; c.tickRateHz=10; c.maxTicks=100; c.outOfCombatDelayMs=150;
+    ArenaConfig c; c.map.obstacles.clear(); c.tickRateHz=10; c.maxTicks=100; c.outOfCombatDelayMs=150;
     c.map.robots={{{{-100,0},RobotType::Tank},{{100,0},RobotType::Scout}}};
     for(auto& t:c.robotTypes) t={100*hpScale,16*hpScale,500,250,100,10*hpScale,5};
     return c;

@@ -56,7 +56,8 @@ void detour(ObstacleType obstacleType,std::size_t player) {
 }
 int main() {
     ArenaConfig c;
-    c.map.robots[1].type=RobotType::Tank;
+    c.map.obstacles.clear();
+    c.map.robots={{{{-390,0},RobotType::Tank},{{390,0},RobotType::Tank}}};
     c.robotTypes[0].attackDamage=hpScale;
     CoreArena arena; REQUIRE(arena.reset(1,c)==ResetStatus::Ready);
     TankTeacherController teacher(c); Idle idle;
@@ -81,7 +82,7 @@ int main() {
     state.robots[1].position.x+=35;
     a=decide(teacher,state,0);
     REQUIRE(a.attack && a.movement.x>0);
-    // Custom ability asset range must override fixture values.
+    // Custom ability range must override fixture values.
     c.robotTypes[0].attackRange=350;
     TankTeacherController shorter(c);
     REQUIRE(!decide(shorter,state,0).attack);

@@ -20,6 +20,7 @@ double separation(const WorldStateV3& s) {
 }
 void openArena(std::size_t player) {
     ArenaConfig c;
+    c.map.obstacles.clear();
     c.map.robots[player]={{-390,0},RobotType::Ranged};
     c.map.robots[1-player]={{390,0},RobotType::Tank};
     auto& type=c.robotTypes[static_cast<std::size_t>(RobotType::Ranged)];
@@ -94,6 +95,7 @@ void coverDetour(ObstacleType obstacleType) {
 }
 void danger(std::size_t player) {
     ArenaConfig c;
+    c.map.obstacles.clear();
     c.map.robots[player]={{-150,0},RobotType::Ranged};
     c.map.robots[1-player]={{150,0},RobotType::Tank};
     auto& own=c.robotTypes[2];
