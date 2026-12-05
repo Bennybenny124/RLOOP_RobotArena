@@ -60,20 +60,18 @@ void AArena::BeginPlay()
 
     MatchConfig = rloop::ArenaConfig{};
     FString AbilityError;
-    const FRobotAbilitySet& Abilities = RobotAbilityAsset ? RobotAbilityAsset->Abilities : RobotAbilities;
-    if (!Abilities.ToCore(MatchConfig.robotTypes, AbilityError))
+    if (!RobotAbilities.ToCore(MatchConfig.robotTypes, AbilityError))
     {
         UE_LOG(LogTemp, Error, TEXT("Robot abilities: %s"), *AbilityError);
         return;
     }
     FString MapError;
-    const FArenaMapConfig& Layout = MapAsset ? MapAsset->Config : MapConfig;
-    if (!Layout.ToCore(MatchConfig.map, MapError))
+    if (!MapConfig.ToCore(MatchConfig.map, MapError))
     {
         UE_LOG(LogTemp, Error, TEXT("Arena map: %s"), *MapError);
         return;
     }
-    ControllerTypes = {Layout.Player0.ControllerType, Layout.Player1.ControllerType};
+    ControllerTypes = {MapConfig.Player0.ControllerType, MapConfig.Player1.ControllerType};
     RestartMatch();
     if (bUseDebugCamera && bConfigReady)
     {

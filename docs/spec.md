@@ -30,14 +30,14 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 
 - 有界 2D 平面，邊界為牆
 - 固定掩體（不可移動）與可移動掩體（只能平移、不可旋轉）各數個
-- 場景由獨立 MapConfig 描述（尺寸、掩體數量與位置、雙方職業及出生點）；UE 使用 FArenaMapConfig / UArenaMapData，地圖各自為 Data Asset Instance，可重用同一套角色能力設定。curriculum 只需調整 config
+- 場景由獨立 MapConfig 描述（尺寸、掩體數量與位置、雙方職業及出生點）；UE 使用 FArenaMapConfig，直接在 BP_Arena 的 Details Panel 編輯地圖及角色能力設定。curriculum 只需調整 config
 - 建議：訓練時雙方鏡像出生並加小幅隨機擾動；PvP 測試使用固定出生點
 
 ### 1.3 機器人
 
 **屬性（依類型定義於獨立 config，UE Editor 可調整）**
 
-純 C++ 預設值在 CoreRobotConfig.h；UE 的 FRobotAbilitySet / URobotAbilityData 提供三種角色 EditAnywhere 屬性。地圖只選擇角色，不複製能力數值。
+純 C++ 預設值在 CoreRobotConfig.h；UE 的 FRobotAbilitySet 提供三種角色 EditAnywhere 屬性。地圖只選擇角色，不複製能力數值。
 
 - 最大生命值
 - 單下攻擊傷害

@@ -34,10 +34,6 @@ private:
     UPROPERTY(EditAnywhere, Category = "Arena Debug", meta = (ClampMin = "1.0"))
     double DebugShapeHeightCm = 100.0;
 
-    // Asset takes precedence; inline MapConfig is convenient for one-off maps.
-    UPROPERTY(EditAnywhere, Category = "Arena Map")
-    TObjectPtr<UArenaMapData> MapAsset;
-
     UPROPERTY(EditAnywhere, Category = "Arena Map")
     FArenaMapConfig MapConfig;
 
@@ -52,10 +48,6 @@ private:
 
     UPROPERTY(VisibleAnywhere, Category = "Local PvP")
     TObjectPtr<UCameraComponent> DebugCamera;
-
-    // Optional shared role asset; inline values apply when no asset is assigned.
-    UPROPERTY(EditAnywhere, Category = "Robot Abilities")
-    TObjectPtr<URobotAbilityData> RobotAbilityAsset;
 
     UPROPERTY(EditAnywhere, Category = "Robot Abilities")
     FRobotAbilitySet RobotAbilities;

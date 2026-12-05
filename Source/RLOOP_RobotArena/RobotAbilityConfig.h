@@ -1,7 +1,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/DataAsset.h"
 #include "CoreRobotConfig.h"
 #include "RobotAbilityConfig.generated.h"
 
@@ -58,12 +57,3 @@ struct FRobotAbilitySet
     bool ToCore(std::array<rloop::RobotTypeConfig,3>& Out, FString& Error) const;
 };
 
-// Create a Data Asset instance to share one balance set across arena maps.
-UCLASS(BlueprintType)
-class RLOOP_ROBOTARENA_API URobotAbilityData : public UDataAsset
-{
-    GENERATED_BODY()
-public:
-    UPROPERTY(EditAnywhere, Category = "Robot Abilities")
-    FRobotAbilitySet Abilities;
-};

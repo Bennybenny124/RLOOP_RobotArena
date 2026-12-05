@@ -1,7 +1,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/DataAsset.h"
 #include "CoreTypes.h"
 #include "RobotAbilityConfig.h"
 #include "ArenaMapConfig.generated.h"
@@ -76,12 +75,3 @@ struct FArenaMapConfig
     bool ToCore(rloop::MapConfig& Out, FString& Error) const;
 };
 
-// One asset instance per map; many arenas can reference the same layout.
-UCLASS(BlueprintType)
-class RLOOP_ROBOTARENA_API UArenaMapData : public UDataAsset
-{
-    GENERATED_BODY()
-public:
-    UPROPERTY(EditAnywhere, Category = "Map")
-    FArenaMapConfig Config;
-};
