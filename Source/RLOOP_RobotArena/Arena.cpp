@@ -1,8 +1,4 @@
-// Unreal presentation only. All authoritative layout and gameplay state live
-// in CoreArena/CoreRobot, shared with headless C++ and future pybind11 bindings.
-
 #include "Arena.h"
-#include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SceneComponent.h"
@@ -10,37 +6,29 @@
 #include "InputCoreTypes.h"
 #include "Robot.h"
 #include "CoreTankTeacher.h"
+#include "CoreScoutTeacher.h"
 #include "CoreRangedTeacher.h"
-#include "CoreCombat.h"
+#include <utility>
 
 namespace {
-const TCHAR* AttackName(rloop::AttackResult Code)
+// Per-slot keyboard adapter. No dependency on a PlayerController lifetime.
+class FBufferedRobotController final : public rloop::Controller
 {
-    switch (Code) {
-        case rloop::AttackResult::OnCooldown: return TEXT("on_cooldown");
-        case rloop::AttackResult::OutOfRange: return TEXT("out_of_range");
-        case rloop::AttackResult::Blocked: return TEXT("blocked");
-        case rloop::AttackResult::Reduced: return TEXT("reduced");
-        case rloop::AttackResult::Hit: return TEXT("hit");
-        default: return TEXT("-");
-    }
-}
-const TCHAR* ResultName(rloop::MatchResult Result)
+public:
+    explicit FBufferedRobotController(const rloop::ActionV2& InAction) : Action(InAction) {}
+    rloop::ActionV2 action(const rloop::WorldStateV3&, std::size_t) override { return Action; }
+private:
+    const rloop::ActionV2& Action;
+};
+
+const TCHAR* StepStatusName(rloop::StepStatus Status)
 {
-    switch (Result) {
-        case rloop::MatchResult::Player0Win: return TEXT("Player 0 wins");
-        case rloop::MatchResult::Player1Win: return TEXT("Player 1 wins");
-        case rloop::MatchResult::Draw: return TEXT("Draw");
-        default: return TEXT("Running");
-    }
-}
-const TCHAR* RoleName(rloop::RobotType Type)
-{
-    switch (Type) {
-        case rloop::RobotType::Tank: return TEXT("Tank");
-        case rloop::RobotType::Scout: return TEXT("Scout");
-        case rloop::RobotType::Ranged: return TEXT("Ranged");
-        default: return TEXT("?");
+    switch (Status)
+    {
+        case rloop::StepStatus::NotInitialized: return TEXT("NotInitialized");
+        case rloop::StepStatus::InvalidAction: return TEXT("InvalidAction");
+        case rloop::StepStatus::Terminal: return TEXT("Terminal");
+        default: return TEXT("Advanced");
     }
 }
 }
@@ -57,207 +45,243 @@ AArena::AArena()
 void AArena::BeginPlay()
 {
     Super::BeginPlay();
+    StartMatch();
+}
 
-    MatchConfig = rloop::ArenaConfig{};
-    FString AbilityError;
-    if (!RobotAbilities.ToCore(MatchConfig.robotTypes, AbilityError))
+void AArena::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    StopMatch();
+    Super::EndPlay(EndPlayReason);
+}
+
+bool AArena::StartMatch()
+{
+    return StartMatchWithConfig(MapConfig, RobotAbilities);
+}
+
+bool AArena::StartMatchWithConfig(const FArenaMapConfig& Map, const FRobotAbilitySet& Abilities)
+{
+    rloop::ArenaConfig Config;
+    FString Error;
+    if (!Abilities.ToCore(Config.robotTypes, Error))
+        return FailStart(FString(TEXT("Robot abilities: ")) + Error);
+    if (!Map.ToCore(Config.map, Error))
+        return FailStart(FString(TEXT("Arena map: ")) + Error);
+    return ResetMatch(Config, {Map.Player0.ControllerType, Map.Player1.ControllerType});
+}
+
+bool AArena::RestartMatch()
+{
+    if (!bHasCapturedConfig)
+        return FailStart(TEXT("No successfully captured match configuration"));
+    // Copies avoid aliasing member data while the previous match is invalidated.
+    const auto Config = MatchConfig;
+    const auto Types = ControllerTypes;
+    return ResetMatch(Config, Types);
+}
+
+bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
+                        const std::array<ERloopControllerType, 2>& Types)
+{
+    rloop::CoreArena Candidate;
+    if (Candidate.reset(0, Config) != rloop::ResetStatus::Ready)
+        return FailStart(FString(TEXT("Arena config: ")) + UTF8_TO_TCHAR(Candidate.lastError().c_str()));
+
+    const bool bFirstValidMatch = !bHasSnapshot;
+    InvalidateMatch();
+    Simulation = std::move(Candidate);
+    MatchConfig = Config;
+    ControllerTypes = Types;
+    bHasCapturedConfig = true;
+    for (std::size_t Index = 0; Index < Controllers.size(); ++Index)
     {
-        UE_LOG(LogTemp, Error, TEXT("Robot abilities: %s"), *AbilityError);
-        return;
-    }
-    FString MapError;
-    if (!MapConfig.ToCore(MatchConfig.map, MapError))
-    {
-        UE_LOG(LogTemp, Error, TEXT("Arena map: %s"), *MapError);
-        return;
-    }
-    ControllerTypes = {MapConfig.Player0.ControllerType, MapConfig.Player1.ControllerType};
-    RestartMatch();
-    if (bUseDebugCamera && bConfigReady)
-    {
-        if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
+        switch (ControllerTypes[Index])
         {
-            PC->SetViewTarget(this);
-            PC->SetInputMode(FInputModeGameOnly{});
+            case ERloopControllerType::TankTeacher:
+                Controllers[Index] = std::make_unique<rloop::TankTeacherController>(MatchConfig);
+                break;
+            case ERloopControllerType::ScoutTeacher:
+                Controllers[Index] = std::make_unique<rloop::ScoutTeacherController>(MatchConfig);
+                break;
+            case ERloopControllerType::RangedTeacher:
+                Controllers[Index] = std::make_unique<rloop::RangedTeacherController>(MatchConfig);
+                break;
+            case ERloopControllerType::Keyboard:
+                Controllers[Index] = std::make_unique<FBufferedRobotController>(KeyboardActions[Index]);
+                break;
         }
+    }
+    CurrentSnapshot = Simulation.state();
+    PreviousSnapshot = CurrentSnapshot;
+    bHasSnapshot = true;
+    MatchState = EArenaMatchState::Running;
+    LastError.Reset();
+    if (bUseDebugCamera && bFirstValidMatch) FArenaDebugPresentation::ActivateCamera(*this);
+    return true;
+}
+
+void AArena::ClearFrame()
+{
+    AdvancedTicks.clear();
+    ++AdvanceSequence;
+    KeyboardActions = {};
+}
+
+void AArena::InvalidateMatch()
+{
+    ClearFrame();
+    Accumulator = 0.0;
+    Controllers = {};
+    Simulation = rloop::CoreArena{};
+    CurrentSnapshot = {};
+    PreviousSnapshot = {};
+    bHasSnapshot = false;
+    ++MatchGeneration;
+    DebugPresentation.Reset();
+}
+
+bool AArena::FailStart(const FString& Error)
+{
+    InvalidateMatch();
+    LastError = Error;
+    MatchState = EArenaMatchState::Error;
+    UE_LOG(LogTemp, Error, TEXT("Match start failed: %s"), *LastError);
+    return false;
+}
+
+void AArena::FailStep(rloop::StepStatus Status)
+{
+    Accumulator = 0.0;
+    KeyboardActions = {};
+    Controllers = {};
+    PreviousSnapshot = CurrentSnapshot;
+    MatchState = EArenaMatchState::Error;
+    LastError = FString::Printf(TEXT("Core step failed at tick %llu: %s"),
+        static_cast<unsigned long long>(CurrentSnapshot.tick), StepStatusName(Status));
+    UE_LOG(LogTemp, Error, TEXT("%s"), *LastError);
+    // Keep committed snapshots and earlier successful ticks from this advance.
+}
+
+void AArena::PauseMatch()
+{
+    if (MatchState != EArenaMatchState::Running) return;
+    ClearFrame();
+    Accumulator = 0.0;
+    PreviousSnapshot = CurrentSnapshot;
+    MatchState = EArenaMatchState::Paused;
+}
+
+void AArena::ResumeMatch()
+{
+    if (MatchState != EArenaMatchState::Paused) return;
+    ClearFrame();
+    Accumulator = 0.0;
+    MatchState = EArenaMatchState::Running;
+}
+
+void AArena::StopMatch()
+{
+    InvalidateMatch();
+    MatchState = EArenaMatchState::Stopped;
+    LastError.Reset();
+}
+
+EArenaMatchResult AArena::GetMatchResult() const
+{
+    switch (CurrentSnapshot.result)
+    {
+        case rloop::MatchResult::Running: return EArenaMatchResult::Running;
+        case rloop::MatchResult::Player0Win: return EArenaMatchResult::Player0Win;
+        case rloop::MatchResult::Player1Win: return EArenaMatchResult::Player1Win;
+        case rloop::MatchResult::Draw: return EArenaMatchResult::Draw;
+        default: return EArenaMatchResult::NotStarted;
     }
 }
 
-void AArena::RestartMatch()
+double AArena::GetInterpolationAlpha() const
 {
-    bConfigReady = Simulation.reset(0, MatchConfig) == rloop::ResetStatus::Ready;
-    if (!bConfigReady)
+    return MatchState == EArenaMatchState::Running
+        ? FMath::Clamp(Accumulator * MatchConfig.tickRateHz, 0.0, 1.0)
+        : 1.0;
+}
+
+bool AArena::RequiresKeyboard() const
+{
+    return ControllerTypes[0] == ERloopControllerType::Keyboard ||
+           ControllerTypes[1] == ERloopControllerType::Keyboard;
+}
+
+void AArena::AdvanceMatch(double DeltaTime, const rloop::ActionsV2& LocalActions)
+{
+    ClearFrame();
+    if (MatchState != EArenaMatchState::Running) return;
+    KeyboardActions = LocalActions;
+    Accumulator += FMath::IsFinite(DeltaTime) ? FMath::Clamp(DeltaTime, 0.0, 0.25) : 0.0;
+    const double Dt = 1.0 / MatchConfig.tickRateHz;
+    while (Accumulator >= Dt)
     {
-        UE_LOG(LogTemp, Error, TEXT("Arena config: %s"), UTF8_TO_TCHAR(Simulation.lastError().c_str()));
+        auto Step = rloop::stepControllers(Simulation, *Controllers[0], *Controllers[1]);
+        if (Step.status != rloop::StepStatus::Advanced)
+        {
+            FailStep(Step.status);
+            break;
+        }
+        Accumulator -= Dt;
+        PreviousSnapshot = std::move(CurrentSnapshot);
+        CurrentSnapshot = std::move(Step.state);
+        AdvancedTicks.push_back({CurrentSnapshot.tick, std::move(Step.events)});
+        if (Simulation.isTerminal())
+        {
+            MatchState = EArenaMatchState::Finished;
+            Accumulator = 0.0;
+            KeyboardActions = {};
+            Controllers = {};
+            break;
+        }
     }
-    ScoutTeacher.emplace(MatchConfig);
-    Accumulator = 0;
-    LastAttack = {};
-    LastRay = {};
-    RaySeconds = {};
+    KeyboardActions = {};
+    for (const auto& TickEvents : AdvancedTicks)
+        for (const auto& Event : TickEvents.Events)
+            DebugPresentation.Consume(Event);
 }
 
 void AArena::Tick(float DeltaTime)
 {
     Super::Tick(DeltaTime);
+    DebugPresentation.Update(DeltaTime);
 
-    for (double& Remaining : RaySeconds)
-        Remaining = FMath::Max(0.0, Remaining - static_cast<double>(DeltaTime));
-
-    if (bLocalPvP && bConfigReady)
+    APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+    const bool bRestart = PC && PC->IsInputKeyDown(EKeys::R);
+    const bool bRestartRequested = bLocalPvP && bRestart && !bRestartHeld;
+    bRestartHeld = bRestart;
+    if (bRestartRequested)
     {
-        if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
+        // Do not advance the newly reset match using the old frame's delta/input.
+        RestartMatch();
+    }
+    else if (bLocalPvP && (!RequiresKeyboard() || PC))
+    {
+        rloop::ActionsV2 Actions{};
+        if (PC && MatchState == EArenaMatchState::Running)
         {
-            const bool bRestart = PC->IsInputKeyDown(EKeys::R);
-            if (bRestart && !bRestartHeld) RestartMatch();
-            bRestartHeld = bRestart;
-
-            if (!Simulation.isTerminal())
-            {
-                // Accumulate wall time only in this adapter. Every Core step
-                // consumes exactly one configured tick; cap catch-up after stalls.
-                Accumulator += FMath::Clamp(static_cast<double>(DeltaTime), 0.0, 0.25);
-                const double Dt = 1.0 / MatchConfig.tickRateHz;
-                FLocalRobotController P0(*PC), P1(*PC);
-                rloop::TankTeacherController Teacher0(MatchConfig), Teacher1(MatchConfig);
-                rloop::RangedTeacherController RangedTeacher(MatchConfig);
-                auto Select = [&](std::size_t Index, rloop::Controller& Keyboard,
-                                  rloop::Controller& Tank) -> rloop::Controller& {
-                    if (ControllerTypes[Index] == ERloopControllerType::TankTeacher) return Tank;
-                    if (ControllerTypes[Index] == ERloopControllerType::ScoutTeacher) return *ScoutTeacher;
-                    if (ControllerTypes[Index] == ERloopControllerType::RangedTeacher) return RangedTeacher;
-                    return Keyboard;
-                };
-                rloop::Controller& Controller0 = Select(0, P0, Teacher0);
-                rloop::Controller& Controller1 = Select(1, P1, Teacher1);
-                while (Accumulator >= Dt && !Simulation.isTerminal())
-                {
-                    const auto Step = rloop::stepControllers(Simulation, Controller0, Controller1);
-                    if (Step.status != rloop::StepStatus::Advanced) { Accumulator = 0; break; }
-                    Accumulator -= Dt;
-                    for (const auto& Event : Step.events)
-                    {
-                        if (Event.kind != rloop::EventKind::Attack || Event.player >= 2) continue;
-                        LastAttack[Event.player] = Event;
-                        if (Event.resultCode != rloop::AttackResult::OnCooldown)
-                        {
-                            LastRay[Event.player] = Event;
-                            RaySeconds[Event.player] = 0.18;
-                        }
-                    }
-                }
-            }
-            else Accumulator = 0;
+            for (std::size_t Index = 0; Index < Actions.size(); ++Index)
+                if (ControllerTypes[Index] == ERloopControllerType::Keyboard)
+                    Actions[Index] = ARobot::ReadLocalAction(*PC, Index);
         }
+        AdvanceMatch(DeltaTime, Actions);
     }
-    if (bDrawDebugArena)
+    else if (bLocalPvP)
     {
-        DrawDebugArena();
+        // Missing required keyboard source: discard time rather than catch up.
+        ClearFrame();
+        Accumulator = 0.0;
+        PreviousSnapshot = CurrentSnapshot;
     }
-}
-
-void AArena::DrawDebugArena() const
-{
-    UWorld* World = GetWorld();
-    if (!World) return;
-    const rloop::WorldStateV3 State = Simulation.state();
-    if (State.result == rloop::MatchResult::NotStarted) return;
-
-    const double HalfWidth = State.width / 2.0;
-    const double HalfHeight = State.height / 2.0;
-    // Visual-only arena boundary: floor Z=0, top Z=200 cm.
-    // DrawDebugBox takes half extents, so its center is at Z=100 cm.
-    constexpr double BoundaryHeightCm = 200.0;
-    DrawDebugBox(World, FVector(0.0, 0.0, BoundaryHeightCm / 2.0),
-                 FVector(HalfWidth, HalfHeight, BoundaryHeightCm / 2.0),
-                 FColor::White, false, 0.0f, 0, 3.0f);
-    DrawDebugCoordinateSystem(World, FVector::ZeroVector, FRotator::ZeroRotator,
-                              100.0f, false, 0.0f, 0, 2.0f);
-    DrawDebugString(World, FVector(0.0, 0.0, 25.0), TEXT("Origin (0, 0, 0)"),
-                    nullptr, FColor::White, 0.0f);
-
-    const double Height = FMath::Max(1.0, DebugShapeHeightCm);
-    for (const auto& Obstacle : State.obstacles)
+    else
     {
-        const bool bMovable = Obstacle.type == rloop::ObstacleType::Movable;
-        const FColor Color = bMovable ? FColor::Orange : FColor::White;
-        const FVector Center(Obstacle.center.x, Obstacle.center.y, Height / 2.0);
-        const FVector Extent(Obstacle.halfExtent.x, Obstacle.halfExtent.y, Height / 2.0);
-        DrawDebugBox(World, Center, Extent, Color, false, 0.0f, 0, 3.0f);
-        // Explicit ground-plane footprint, independent of visual height.
-        const FVector Min(Center.X - Extent.X, Center.Y - Extent.Y, 0.0);
-        const FVector Max(Center.X + Extent.X, Center.Y + Extent.Y, 0.0);
-        const FVector Footprint[] = {Min, FVector(Max.X, Min.Y, 0.0),
-                                    Max, FVector(Min.X, Max.Y, 0.0)};
-        for (int32 Index = 0; Index < 4; ++Index)
-        {
-            DrawDebugLine(World, Footprint[Index], Footprint[(Index + 1) % 4],
-                          Color, false, 0.0f, 0, 3.0f);
-        }
+        // No auto-advance. A caller may drive AdvanceMatch explicitly.
     }
 
-    constexpr double RobotHalfHeightCm = 25.0;
-    const FColor RangeColor(192,192,192);
-    for (std::size_t Index = 0; Index < State.robots.size(); ++Index)
-    {
-        const auto& Robot = State.robots[Index];
-        const FColor Color = Index == 0 ? FColor::Blue : FColor::Red;
-        const FVector Center(Robot.position.x, Robot.position.y, RobotHalfHeightCm);
-        // Preview the current hitscan geometry independently of fire input and cooldown.
-        // Evaluate a copy of the robot; the authoritative state is never changed.
-        const auto& RoleConfig = MatchConfig.robotTypes[static_cast<std::size_t>(Robot.type)];
-        const double Range = RoleConfig.attackRange;
-        auto PreviewShooter = Robot;
-        PreviewShooter.cooldownTicks = 0;
-        const auto Preview = rloop::evaluateAttack(PreviewShooter, RoleConfig,
-            State.robots[1 - Index], State.obstacles, true);
-        const FColor RangeCircleColor = Preview.code == rloop::AttackResult::Hit ? Color :
-            Preview.code == rloop::AttackResult::Reduced ? FColor::Yellow : RangeColor;
-        const FVector ZOffset(0.0, 0.0, RobotHalfHeightCm);
-        DrawDebugCylinder(World, Center - ZOffset, Center + ZOffset,
-                          static_cast<float>(Range), 64, RangeCircleColor,
-                          false, 0.0f, 0, 1.0f);
-        DrawDebugBox(World, Center, FVector(Robot.halfExtent, Robot.halfExtent, RobotHalfHeightCm),
-                     Color, false, 0.0f, 0, 3.0f);
-        const FVector BarStart = Center + FVector(-Robot.halfExtent, -Robot.halfExtent-10, 35);
-        const FVector BarEnd = BarStart + FVector(2*Robot.halfExtent,0,0);
-        DrawDebugLine(World, BarStart, BarEnd, FColor::Red, false, 0.0f, 0, 6.0f);
-        const double HpRatio = static_cast<double>(Robot.hp)/Robot.maxHp;
-        DrawDebugLine(World, BarStart, BarStart + (BarEnd-BarStart)*HpRatio, FColor::Green,
-                      false, 0.0f, 0, 6.0f);
-        DrawDebugString(World, Center + FVector(0,0,60),
-            FString::Printf(TEXT("P%d %s%s | HP %.2f/%.2f | CD %.2fs | quiet %.2fs"),
-                static_cast<int32>(Index), RoleName(Robot.type),
-                ControllerTypes[Index] != ERloopControllerType::Keyboard ? TEXT(" Teacher") : TEXT(""),
-                static_cast<double>(Robot.hp)/rloop::hpScale, static_cast<double>(Robot.maxHp)/rloop::hpScale,
-                static_cast<double>(Robot.cooldownTicks)/State.tickRateHz,
-                static_cast<double>(Robot.quietTicks)/State.tickRateHz),
-            nullptr, Color, 0.0f);
-        DrawDebugString(World, Center + FVector(0,50,60),
-            FString::Printf(TEXT("%s | damage %.2f"), AttackName(LastAttack[Index].resultCode),
-                static_cast<double>(LastAttack[Index].actualDamage)/rloop::hpScale),
-            nullptr, Color, 0.0f);
-        if (RaySeconds[Index] > 0)
-        {
-            const auto& Ray = LastRay[Index];
-            const FColor RayColor = Ray.resultCode == rloop::AttackResult::Blocked ? FColor::Yellow:
-                Ray.resultCode == rloop::AttackResult::Reduced ? FColor::Red :
-                Ray.resultCode == rloop::AttackResult::OutOfRange ? RangeColor : Color;
-            DrawDebugLine(World, FVector(Ray.from.x,Ray.from.y,60),
-                FVector(Ray.to.x,Ray.to.y,60), RayColor, false, 0.0f, 0, 5.0f);
-        }
-    }
-    DrawDebugString(World, FVector(-HalfWidth,-HalfHeight-65,80),
-        FString::Printf(TEXT("%s | %.2fs remaining | R: restart"), ResultName(State.result),
-            static_cast<double>(State.maxTicks-State.tick)/State.tickRateHz),
-        nullptr, FColor::White, 0.0f);
-    DrawDebugString(World, FVector(-HalfWidth,HalfHeight+45,80),
-        FString::Printf(TEXT("P0 %s | P1 %s"),
-            ControllerTypes[0] == ERloopControllerType::TankTeacher ? TEXT("Tank Teacher") :
-            ControllerTypes[0] == ERloopControllerType::ScoutTeacher ? TEXT("Scout Teacher") :
-            ControllerTypes[0] == ERloopControllerType::RangedTeacher ? TEXT("Ranged Teacher") : TEXT("WASD + Space"),
-            ControllerTypes[1] == ERloopControllerType::TankTeacher ? TEXT("Tank Teacher") :
-            ControllerTypes[1] == ERloopControllerType::ScoutTeacher ? TEXT("Scout Teacher") :
-            ControllerTypes[1] == ERloopControllerType::RangedTeacher ? TEXT("Ranged Teacher") : TEXT("IJKL + Right Ctrl")),
-        nullptr, FColor::White, 0.0f);
+    if (bDrawDebugArena && bHasSnapshot)
+        DebugPresentation.Draw(GetWorld(), CurrentSnapshot, MatchConfig, ControllerTypes, DebugShapeHeightCm);
 }
