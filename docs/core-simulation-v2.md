@@ -24,7 +24,7 @@ All lengths are cm, velocities cm/s, world XY centered at (0,0); UE floor Z=0. R
 
 `CoreRobotConfig.h` defines the standalone RobotTypeConfig and defaultRobotTypes() table. `ArenaConfig.robotTypes` is indexed by Tank/Scout/Ranged; each `MapConfig.robots` entry selects a role and spawn. `MapConfig.obstacles` holds the layout (array length is the count). Reset copies both layout and role settings; live objects do not mutate the map or another arena instance. C++ callers may replace any field. HP quantities use integer micro-HP (see combat). Validation returns InvalidConfig and `lastError()` identifies the invalid field/category; rejected reset does not mutate the world. Default-constructed RobotTypeConfig has invalid/missing required fields; default ArenaConfig deliberately supplies all three fixtures. No external config parser is added. Arena dimensions and speeds bounded at 1e7, tick rate 1–1000, obstacle count ≤256, positive dimensions/footprints/range/cooldown/HP/damage, non-negative movement/regen, valid enum, unique obstacle IDs, all footprints inside arena and no initial interior overlap beyond contact tolerance. Changing tickRateHz does not change maxTicks automatically.
 
-**Production map design vs. current Core validation:** The confirmed design uses a 100 cm map-construction grid anchored at the arena minimum XY, arena dimensions in multiples of 100 cm, grid-aligned fixed-cover rectangles, 80 × 80 cm movable-cover footprints, and 50 × 50 cm robot footprints for all three roles. Fixed covers may be rendered as 100 × 100 cm visual tiles without splitting their Core AABBs. Movement remains continuous; this is not the Observation v1 probe grid. The current Core and Editor still accept other geometrically valid configurations for tests; the production constraints are documented, not enforced by this documentation change. Wall and floor visual tiling remain undecided.
+**Production map design vs. current Core validation:** The confirmed design uses a 100 cm map-construction grid anchored at the arena minimum XY, arena dimensions in multiples of 100 cm, grid-aligned fixed-cover rectangles, 80 × 80 cm movable-cover footprints, and 50 × 50 cm robot footprints for all three roles. Fixed covers may be rendered as 100 × 100 cm visual tiles without splitting their Core AABBs. Movement remains continuous; this is not the Observation v1 probe grid. The current Core and Editor still accept other geometrically valid configurations for tests; the production constraints are not enforced by Core reset. The modular visual layout helpers reject incompatible geometry without changing Core. Floor and wall visuals use 100 cm tiles with separate exterior corners; see the visual asset contract below.
 
 ## Versioned interfaces
 
@@ -135,3 +135,43 @@ Additional lifecycle checks (UE5.6; execute in PIE/standalone or the editor auto
 - [ ] Run CvC with no local PlayerController; verify advancement, and with Draw Debug Arena disabled verify the same scripted actions still produce the same Core results.
 
 Run the CTest suites configured by the root CMakeLists.txt using the root README. Headless tests cover the action codec, validation, lifecycle, movement/chain/cap/symmetry, combat/regen/outcomes, controller loop, policy controllers, robot velocity, shared line of sight, Observation v1 and its golden values (`observation_golden`), and Tank teacher approach, cover detours, reduced attacks, cooldown requests and custom range (`tank_teacher`), and Scout teacher approach, clear-only fire, cooldown retreat, strict HP-ratio recovery, both-full re-entry, maximum-distance retreat beyond the old safety buffer, protected retreat and reset (`scout_teacher`), and Ranged teacher pursuit at the inclusive range boundary, retreat with continuous fire, cover detours, reduced/no-shot fallbacks, emergency escape priority, shared Scout retreat movement, strict enemy-range boundary and role validation (`ranged_teacher`). UE compilation and PIE checks are independent of headless CI.
+
+
+## Modular visual assets (UE5)
+
+The native `AArenaVisualActor` base is visual-only: PlacementRoot at the footprint center, Z=0; FootprintPreview is a thin independent reference box; VisualRoot is an editable scene component with PlaceholderMesh and arbitrary authored child mesh components. It does not tick or own gameplay state. Native concrete classes provide lightweight engine BasicShapes placeholders; the role shapes and all placeholder heights are illustrative, not gameplay settings.
+
+| Native Blueprint parent | Full XY footprint | Native placeholder height |
+| --- | --- | --- |
+| TankVisual | 50 × 50 cm | 60 cm |
+| ScoutVisual | 50 × 50 cm | 45 cm |
+| RangedVisual | 50 × 50 cm | 35 cm |
+| MovableCoverVisual | 80 × 80 cm | 80 cm |
+| FixedCoverTileVisual | 100 × 100 cm | 100 cm |
+| FloorTileVisual | 100 × 100 cm | 10 cm below Z=0 |
+| WallTileVisual, WallCornerVisual | 100 × 100 cm | 200 cm |
+
+### Blueprint authoring
+
+1. In the Content Browser create a Blueprint derived from the relevant concrete native class (e.g. BP_Tank from TankVisual or BP_FixedCoverTile from FixedCoverTileVisual).
+2. Select PlaceholderMesh in Components and replace its Static Mesh, or clear it and add Static/Skeletal Mesh components under VisualRoot. Adjust the local transform of VisualRoot or descendant meshes to accommodate asset pivot, orientation, and scale. The inherited placeholder mesh starts with the native cube calibration: reset/recalibrate its relative transform if replacing the mesh.
+3. Keep PlacementRoot at the footprint center on the ground, with unit scale. The FootprintPreview box shows the nominal XY bounds in the Blueprint viewport; enable the viewport collision/shape visualization if the wire preview is hidden. Do not scale or move this reference to fit the mesh. The preview is hidden in game.
+4. Align the artwork to that footprint; floors have top surface at Z=0, wall tile local -Y face is the inner wall and local +Y faces outside. A corner uses its local -X/-Y corner as the playable-corner contact, with +X/+Y pointing outside. Local mesh height and detail are artistic choices; do not let walls intrude into playable XY.
+5. Keep authored scene components Movable so placement and robot/box updates can move the hierarchy. Do not add movement, collision, physics, navigation or gameplay logic. The native visual actor disables primitive physics/collision/overlap/navigation at construction, BeginPlay and placement; Blueprint code must not re-enable them. Core remains authoritative even if a visual component is misconfigured.
+
+`PlaceVisual(CenterCm, ExpectedFootprintCm, YawDegrees, OutError)` checks the asset's nominal full footprint and mesh presence, uses ground Z=0, unit actor scale, and no actor yaw except quarter turns for walls/corners. It preserves local mesh calibration. Missing meshes and size mismatches return errors; it does not resize meshes or silently substitute geometry. `MatchesFootprint` is also exposed to Blueprint. No runtime material/asset mapping or automatic scene spawning is implemented by these assets.
+
+### Map tiling contract
+
+`ArenaVisualLayout::TryBuildArenaLayout` provides compact regions (MinCm = minimum corner, Count = number of 100 cm cells on X/Y, YawDegrees = placement yaw); `GetTileCenter(x,y)` gives the center in world XY for valid zero-based cell indices. Floor fills the playable rectangle. Wall regions are North/East/South/West with yaw 0/-90/180/90 degrees, one tile thick outside the playable boundary; four separate corner regions complete the perimeter without overlap. Grid origin is (-width/2,-height/2). A default 1300 × 1100 cm arena uses 143 floor cells, 48 straight wall cells and 4 corners.
+
+`TryBuildFixedCoverRegion` validates all four fixed-cover AABB edges against that grid and returns a region covering the original rectangle (e.g. 100 × 200 cm gives two tiles, 900 × 100 cm gives nine). Visual cells never become independent Core obstacles. Movable covers and robots are individual actors, with continuous positions and no grid quantization. A 1e-6 cm tolerance is used for numerical equality of visual sizes/grid edges; no mutation or snapping of Core state. The layout helpers store compact regions rather than allocating a potentially enormous list of tiles; a presenter must check its own spawning budget and handle incompatible test-only geometry explicitly.
+
+### Verification (UE5.6 editor)
+
+- Run automation tests `RLOOP.Arena.VisualLayout` and `RLOOP.Arena.VisualActor` in Session Frontend / Automation.
+- Create child Blueprints for all eight concrete classes and inspect the footprint preview. Replace one mesh with a different pivot and add a second component; edit local transforms and confirm the reference box does not move or scale.
+- Place native assets at unit actor scale in a test level. Inspect 100 × 200 and 900 × 100 cover rows, floor seams, and all four wall/corner orientations. Verify wall inner faces match the playable boundary and floor top is at Z=0.
+- Confirm the 80 cm box and 50 cm robots have correct footprints. Rotate the robot's VisualRoot, not PlacementRoot. Verify that collision, overlaps, physics, and navigation are disabled on native and authored mesh components in PIE.
+- Check mismatched dimensions and off-grid fixed-cover rectangles report a useful error instead of silently changing Core. Existing non-production Core configurations remain legal in the debug/headless paths.
+- Run headless CMake/CTest as in README; there is no change to Core or its schemas.
