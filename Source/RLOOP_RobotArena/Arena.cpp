@@ -116,6 +116,8 @@ bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
     bHasSnapshot = true;
     MatchState = EArenaMatchState::Running;
     LastError.Reset();
+    if (bEnableVisualPresentation && !Presenter.Build(*this, VisualTheme, CurrentSnapshot))
+        UE_LOG(LogTemp, Warning, TEXT("Arena visual fallback: %s"), *Presenter.GetLastError());
     if (bUseDebugCamera && bFirstValidMatch) FArenaDebugPresentation::ActivateCamera(*this);
     return true;
 }
@@ -129,6 +131,7 @@ void AArena::ClearFrame()
 
 void AArena::InvalidateMatch()
 {
+    Presenter.Clear();
     ClearFrame();
     Accumulator = 0.0;
     Controllers = {};
@@ -169,6 +172,7 @@ void AArena::PauseMatch()
     Accumulator = 0.0;
     PreviousSnapshot = CurrentSnapshot;
     MatchState = EArenaMatchState::Paused;
+    UpdateVisualPresentation();
 }
 
 void AArena::ResumeMatch()
@@ -245,6 +249,14 @@ void AArena::AdvanceMatch(double DeltaTime, const rloop::ActionsV2& LocalActions
             DebugPresentation.Consume(Event);
 }
 
+void AArena::UpdateVisualPresentation()
+{
+    if (!bHasSnapshot || !Presenter.IsReady()) return;
+    const double Alpha = bInterpolateVisuals ? GetInterpolationAlpha() : 1.0;
+    if (!Presenter.Update(PreviousSnapshot, CurrentSnapshot, Alpha))
+        UE_LOG(LogTemp, Warning, TEXT("Arena visual fallback: %s"), *Presenter.GetLastError());
+}
+
 void AArena::Tick(float DeltaTime)
 {
     Super::Tick(DeltaTime);
@@ -282,6 +294,8 @@ void AArena::Tick(float DeltaTime)
         // No auto-advance. A caller may drive AdvanceMatch explicitly.
     }
 
-    if (bDrawDebugArena && bHasSnapshot)
+    UpdateVisualPresentation();
+    // A failed scene build/update is explicitly debug-only, not a failed match.
+    if (bHasSnapshot && (bDrawDebugArena || !Presenter.GetLastError().IsEmpty()))
         DebugPresentation.Draw(GetWorld(), CurrentSnapshot, MatchConfig, ControllerTypes, DebugShapeHeightCm);
 }

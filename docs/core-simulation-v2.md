@@ -157,7 +157,7 @@ The native `AArenaVisualActor` base is visual-only: PlacementRoot at the footpri
 4. Align artwork to the footprint; floor top is Z=0, wall local -Y face is the inner wall and local +Y faces outside. A corner uses its local -X/-Y corner as the playable-corner contact, with +X/+Y pointing outside. Mesh heights and details are authoring choices; do not let walls intrude into playable XY.
 5. Keep authored scene components Movable. Blueprint children may add presentation-only logic (animation, materials, effects, visual Tick, etc.) under VisualRoot; do not drive PlacementRoot, re-enable collision, physics or navigation, or add gameplay rules. Native visual actors disable primitive physics/collision/overlap/navigation at construction, BeginPlay and placement. Core remains authoritative.
 
-`PlaceVisual(CenterCm, ExpectedFootprintCm, YawDegrees, OutError)` checks the asset's authored nominal full footprint and mesh presence, uses ground Z=0, unit actor scale, and zero actor yaw except quarter turns when enabled for square wall/corner modules. It preserves local mesh calibration. Missing meshes, invalid dimensions and size mismatches return errors; it does not resize meshes or silently substitute geometry. `MatchesFootprint` is also exposed to Blueprint. No runtime material/asset mapping or automatic scene spawning is implemented by these assets.
+`PlaceVisual(CenterCm, ExpectedFootprintCm, YawDegrees, OutError)` checks the asset's authored nominal full footprint and mesh presence, uses ground Z=0, unit actor scale, and zero actor yaw except quarter turns when enabled for square wall/corner modules. It preserves local mesh calibration. Missing meshes, invalid dimensions and size mismatches return errors; it does not resize meshes or silently substitute geometry. `MatchesFootprint` is also exposed to Blueprint. The snapshot presenter selects the authored classes; see below.
 
 ### Map tiling contract
 
@@ -168,8 +168,50 @@ The native `AArenaVisualActor` base is visual-only: PlacementRoot at the footpri
 ### Verification (UE5.6 editor)
 
 - Run automation tests `RLOOP.Arena.VisualLayout` and `RLOOP.Arena.VisualActor` in Session Frontend / Automation.
-- Create the eight suggested child Blueprints from the two generic native parents; set class default dimensions and yaw permissions and inspect the footprint preview. Replace one mesh with a different pivot and add a second component; edit local transforms and confirm the reference box does not move or scale.
+- Create the eight suggested child Blueprints from the two generic native parents; set class default dimensions and yaw permissions and inspect the footprint preview. Replace one mesh with a different pivot; add a second component to a dynamic robot/box asset and confirm local edits do not move or scale the reference box. Tiled assets must have exactly one non-instanced static mesh source.
 - Place the authored Blueprint assets at unit actor scale in a test level. Inspect 100 × 200 and 900 × 100 cover rows, floor seams, and all four wall/corner orientations. Verify wall inner faces match the playable boundary and floor top is at Z=0.
 - Confirm the 80 cm box and 50 cm robots have correct footprints. Rotate the robot's VisualRoot, not PlacementRoot. Verify that collision, overlaps, physics, and navigation are disabled on native and authored mesh components in PIE.
 - Check mismatched dimensions and off-grid fixed-cover rectangles report a useful error instead of silently changing Core. Existing non-production Core configurations remain legal in the debug/headless paths.
 - Run headless CMake/CTest as in README; there is no change to Core or its schemas.
+
+
+## Snapshot presenter (UE5)
+
+`AArena` owns `FArenaPresenter` alongside the debug presentation. After a successful Core reset, the presenter builds the complete visual scene from the committed snapshot. It does not own a simulation, advance ticks or change actions/configuration. On every actor Tick after simulation advancement, it updates the existing robot and movable-cover actor positions; fixed-cover and boundary tiles are not rebuilt per frame. Stop, invalid reset, restart and EndPlay destroy the old owned actors and their instance components. A restart rebuilds from the captured match config and currently configured visual theme. Core state remains valid if only presentation fails.
+
+### Assign the theme in Editor
+
+1. Create the suggested child BPs above. Robots inherit RobotVisual; all other assets inherit ArenaVisualActor. Set the nominal full footprint and quarter-turn permission in each BP's Class Defaults.
+2. For each tiled BP (FloorTile, WallTile, WallCorner, FixedCoverTile), author exactly one **ordinary Static Mesh Component** with an asset. You may reuse PlaceholderMesh or clear it and add a different component under VisualRoot. Calibrate its local Location, Rotation, Scale and materials against the 100 × 100 cm reference; the grid pitch remains 100 cm. Do not use a Skeletal Mesh, multiple mesh sources, or a pre-instanced component for these four BPs. For a floor the top is Z=0; for a straight wall local -Y is the inner face; corners use the orientation described above. Robot/movable-cover BPs may use multiple meshes.
+3. In BP_Arena Class Defaults or the placed Arena actor's Details panel, open **Arena Visual > Visual Theme** and assign Tank, Scout, Ranged, Movable Cover, Fixed Cover Tile, Floor Tile, Wall Tile and Wall Corner to the corresponding child Blueprint classes. These are hard class references, included when the owning level/BP is cooked. Required classes depend on the selected match (the floor/wall/corner are always required).
+4. Enable **Enable Visual Presentation** (default on). **Interpolate Visuals** (default on) controls visual-only interpolation. Disable **Draw Debug Arena** for mesh-only rendering, or leave it on to compare the committed authoritative geometry. Start PIE or standalone; no manual placement of gameplay objects is needed. The existing debug camera remains available; production cameras are separate work.
+
+### Instance grouping and positioning
+
+Each static tile actor has one runtime `UInstancedStaticMeshComponent` attached to its root. The component uses the source mesh and material overrides; each instance composes the authored source-to-actor transform (including the VisualRoot hierarchy) with a world tile transform. The source mesh is hidden after successful batching, so it is not drawn twice. Source size/rotation/pivot offsets are preserved; the C++ presenter never scales the asset to fit a requested Core rectangle. Wall/corner instances rotate at the tile center in 90-degree increments. Edit the source BP and restart the match to rebuild; the source mesh is not a live per-instance control after batching. Blueprint BeginPlay occurs during actor spawning, before the runtime instance batch is populated. The generated component and GetTileInstanceCount are available after the scene is ready.
+
+| Group | Actor count in default map | ISM instances |
+| --- | --- | --- |
+| Floor | 1 | 143 |
+| Straight walls (all sides) | 1 | 48 |
+| Corners | 1 | 4 |
+| Fixed cover #1, #3 | 2 (one per obstacle ID) | 9 + 5 |
+| Movable covers #2, #4, #5 | 3 | — |
+| Robots P0/P1 | 2 | — |
+| Total | 10 | 209 |
+
+Fixed-cover actors are located at the Core obstacle center; floor, wall and corner batch actors use world origin, with their instances placed relative to that root. All roots have unit scale, static batch roots have zero rotation. Dynamic actors are keyed by stable obstacle ID and player slot. Core obstacle IDs and AABBs are unchanged. There is no actor per grid cell.
+
+`HasVisualScene` and `GetVisualError` expose presentation status separately from match status. `GetRobotVisual(Slot)` is available to Blueprint and C++; `GetObstacleVisual(Id)` is C++ only. These pointers are valid only while the scene exists. The presenter enforces the production 100/80/50 cm visual contract and a visual-only total cap of 20,000 tile instances (including all fixed covers); other legal Core geometries still run. If a required class is missing, wrong-sized, or an asset cannot be instantiated, the presenter hides/destroys the whole partial scene, records/logs an error and forces the existing debug drawing while the match continues. Disable Enable Visual Presentation explicitly for debug-only operation. Presentation settings/class mappings take effect on reset/restart (interpolation and debug drawing switches are read each frame). Blueprint visual code must not move placement roots, destroy owned actors, re-enable physics/collision/navigation or mutate the match lifecycle during actor construction or teardown.
+
+Interpolation uses the previous and current consecutive committed tick snapshots and the remaining accumulator fraction. It intentionally renders up to one tick behind while running; the authoritative debug overlay displays the current committed positions. With interpolation disabled, reset, paused, terminal, or non-adjacent snapshots, visuals use current positions directly. The presentation does not feed positions or timing back into Core. External C++ callers of AdvanceMatch see position updates on the next AArena Tick; pause snaps immediately.
+
+### Presenter verification (UE5.6)
+
+- Run `RLOOP.Arena.TileInstances` and `RLOOP.Arena.SnapshotPresenter`, in addition to the existing visual and lifecycle automation tests. Native generic assets test batching, transform composition, fixed-cover identity, robot interpolation, scene rebuild/clear and failure paths. The full authored theme, including 80 cm boxes, must be checked in PIE/standalone.
+- Assign the eight BPs, play the default map and inspect the World Outliner: 10 visual actors owned by Arena, 209 tile instances as tabulated above. Inspect the ISM component count in each batch actor, source mesh hidden, material overrides and wall orientation. Confirm no tile penetrates the Core boundary and no floor seam. Replace a BP source mesh or change its authored transform and restart.
+- In a second legal map (e.g. 800 × 600 cm with a grid-aligned 100 × 200 cover), verify floor/wall/corner counts (48/28/4) and two fixed-cover instances in a single actor. Use a valid spawn and obstacle arrangement.
+- Push an 80 cm box and verify the same actor follows its stable ID without rotation. Check both robot roles and exact committed positions with interpolation disabled, compare overlay with interpolation enabled, pause and finish a match. Run with different render FPS; for identical per-tick actions Core results must be identical.
+- Restart repeatedly, change map config via StartMatchWithConfig, stop, restart after stop, and attempt invalid Core config. Verify no stale/duplicate actors, no invalid scene, and no simulation changes due to visuals.
+- Remove a required class or source mesh, choose a wrong-size BP or off-grid-but-Core-legal test map, and verify a separate GetVisualError, HasVisualScene false, debug fallback and ongoing match execution. Verify explicit debug-only mode.
+- Run Headless CMake/CTest; Core and all public simulation schemas are unchanged.
