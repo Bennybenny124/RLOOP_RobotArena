@@ -40,7 +40,7 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 - 可移動掩體（箱子）的固定碰撞 footprint 為 80 × 80 cm（各軸 half-extent = 40 cm），只平移、不旋轉，位置不受 Map Grid 限制。
 - Tank、Scout、Ranged 的固定碰撞 footprint 皆為 50 × 50 cm（各軸 half-extent = 25 cm），位置不受 Map Grid 限制。外觀可以不同，視覺旋轉不改變 Core AABB。
 - Map Grid 只限制正式地圖的建構，不量化局內位置、移動、碰撞或攻擊；與 Observation v1 的 50 cm probe 格距無關。
-- 以上為正式地圖與資產製作的尺寸規格；現有 Core / Editor 設定仍允許其他合法尺寸供測試，尚未強制執行正式地圖格線及固定尺寸驗證。外牆與地板採 100 × 100 cm 視覺模組：地板在可遊玩範圍內，外牆位於範圍外側（內側貼齊 Core 邊界），四角以獨立轉角模組銜接。固定掩體、箱子、機器人及場地模組使用固定參考 footprint，不以 runtime scaling 配合非正式尺寸；UE 視覺介面回報不相容尺寸／格線。美術可在 Blueprint 的 VisualRoot 下校準 mesh 的局部位置、旋轉、比例及高度。視覺層不修改 Core 設定或碰撞。
+- 以上為正式地圖與資產製作的尺寸規格；現有 Core / Editor 設定仍允許其他合法尺寸供測試，尚未強制執行正式地圖格線及固定尺寸驗證。外牆與地板採 100 × 100 cm 視覺模組：地板在可遊玩範圍內，外牆位於範圍外側（內側貼齊 Core 邊界），四角以獨立轉角模組銜接。固定掩體、箱子、機器人及場地模組使用固定參考 footprint，不以 runtime scaling 配合非正式尺寸；UE 視覺介面回報不相容尺寸／格線。美術由共用 C++ Visual Actor／Robot／Obstacle 基底自行建立各資產的 Blueprint Child，於 Class Defaults 設定參考 footprint 與牆面旋轉選項，在 VisualRoot 下校準 mesh 的局部位置、旋轉、比例、高度及新增純視覺邏輯；不為各資產子型別建立 C++ 類別。視覺層不修改 Core 設定或碰撞。
 
 ### 1.3 機器人
 

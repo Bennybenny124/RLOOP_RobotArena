@@ -11,7 +11,9 @@
 
 AArenaVisualActor::AArenaVisualActor()
 {
-    PrimaryActorTick.bCanEverTick = false;
+    // Blueprint children may opt into presentation-only Tick if needed.
+    PrimaryActorTick.bCanEverTick = true;
+    PrimaryActorTick.bStartWithTickEnabled = false;
 
     PlacementRoot = CreateDefaultSubobject<USceneComponent>(TEXT("PlacementRoot"));
     PlacementRoot->SetMobility(EComponentMobility::Movable);
@@ -41,21 +43,9 @@ AArenaVisualActor::AArenaVisualActor()
     if (Cube.Succeeded()) PlaceholderMesh->SetStaticMesh(Cube.Object);
 
     SetActorEnableCollision(false);
-    ConfigureAsset(FVector2D(ArenaVisualLayout::TileSizeCm, ArenaVisualLayout::TileSizeCm), 100.0);
-}
-
-void AArenaVisualActor::ConfigureAsset(FVector2D FootprintCm, double MeshHeightCm,
-                                      bool bBelowGround, bool bAllowWallYaw)
-{
-    NominalFootprintCm = FootprintCm;
-    bAllowQuarterTurn = bAllowWallYaw;
-
-    // Calibration of the native 100 cm engine cube only. This is authored in
-    // the class defaults, never recalculated from a live Core footprint.
-    PlaceholderMesh->SetRelativeScale3D(FVector(FootprintCm.X / 100.0,
-        FootprintCm.Y / 100.0, MeshHeightCm / 100.0));
-    PlaceholderMesh->SetRelativeLocation(FVector(0.0, 0.0,
-        (bBelowGround ? -0.5 : 0.5) * MeshHeightCm));
+    // Generic cube is a starting point only; Blueprint authors calibrate it
+    // manually. Changing NominalFootprintCm never scales the artwork.
+    PlaceholderMesh->SetRelativeLocation(FVector(0.0, 0.0, 50.0));
     RefreshFootprintPreview();
 }
 
@@ -65,8 +55,11 @@ void AArenaVisualActor::RefreshFootprintPreview()
     FootprintPreview->SetRelativeLocation(FVector(0.0, 0.0, 0.5));
     FootprintPreview->SetRelativeRotation(FRotator::ZeroRotator);
     FootprintPreview->SetRelativeScale3D(FVector::OneVector);
-    FootprintPreview->SetBoxExtent(FVector(NominalFootprintCm.X / 2.0,
-        NominalFootprintCm.Y / 2.0, 0.5), false);
+    const bool bValid = ArenaVisualLayout::MatchesFootprint(NominalFootprintCm, NominalFootprintCm);
+    FootprintPreview->SetVisibility(bValid);
+    FootprintPreview->SetBoxExtent(bValid
+        ? FVector(NominalFootprintCm.X / 2.0, NominalFootprintCm.Y / 2.0, 0.5)
+        : FVector::ZeroVector, false);
     FootprintPreview->SetHiddenInGame(true);
 }
 
@@ -96,9 +89,9 @@ bool AArenaVisualActor::HasMeshAsset() const
         {
             if (Mesh->GetStaticMesh()) return true;
         }
-        else if (const USkeletalMeshComponent* Mesh = Cast<USkeletalMeshComponent>(Component))
+        else if (const USkeletalMeshComponent* SkeletalMesh = Cast<USkeletalMeshComponent>(Component))
         {
-            if (Mesh->GetSkeletalMeshAsset()) return true;
+            if (SkeletalMesh->GetSkeletalMeshAsset()) return true;
         }
     }
     return false;
@@ -116,6 +109,8 @@ void AArenaVisualActor::BeginPlay()
     Super::BeginPlay();
     RefreshFootprintPreview();
     DisableVisualPhysics();
+    if (!ArenaVisualLayout::MatchesFootprint(NominalFootprintCm, NominalFootprintCm))
+        UE_LOG(LogTemp, Warning, TEXT("%s: invalid nominal visual footprint."), *GetName());
     if (!HasMeshAsset())
         UE_LOG(LogTemp, Warning, TEXT("%s: visual actor has no static or skeletal mesh asset."), *GetName());
 }
@@ -137,6 +132,7 @@ bool AArenaVisualActor::PlaceVisual(FVector2D CenterCm, FVector2D ExpectedFootpr
     }
     if (!std::isfinite(CenterCm.X) || !std::isfinite(CenterCm.Y) || !std::isfinite(YawDegrees) ||
         (!bAllowQuarterTurn && std::abs(YawDegrees) > ArenaVisualLayout::ToleranceCm) ||
+        (bAllowQuarterTurn && !FMath::IsNearlyEqual(NominalFootprintCm.X, NominalFootprintCm.Y, ArenaVisualLayout::ToleranceCm)) ||
         (bAllowQuarterTurn && std::abs(std::remainder(YawDegrees, 90.0)) > ArenaVisualLayout::ToleranceCm))
     {
         OutError = FString::Printf(TEXT("%s: invalid ground-center or placement yaw."), *GetName());
@@ -164,47 +160,9 @@ bool AArenaVisualActor::PlaceVisual(FVector2D CenterCm, FVector2D ExpectedFootpr
 
 ARobotVisual::ARobotVisual()
 {
-    ConfigureAsset(FVector2D(ArenaVisualLayout::RobotSizeCm, ArenaVisualLayout::RobotSizeCm), 50.0);
-}
-
-ATankVisual::ATankVisual()
-{
-    ConfigureAsset(GetNominalFootprintCm(), 60.0);
-}
-
-AScoutVisual::AScoutVisual()
-{
-    ConfigureAsset(GetNominalFootprintCm(), 45.0);
-    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-    if (Cylinder.Succeeded()) PlaceholderMesh->SetStaticMesh(Cylinder.Object);
-}
-
-ARangedVisual::ARangedVisual()
-{
-    ConfigureAsset(GetNominalFootprintCm(), 35.0);
-}
-
-AFixedCoverTileVisual::AFixedCoverTileVisual()
-{
-    ConfigureAsset(FVector2D(ArenaVisualLayout::TileSizeCm, ArenaVisualLayout::TileSizeCm), 100.0);
-}
-
-AMovableCoverVisual::AMovableCoverVisual()
-{
-    ConfigureAsset(FVector2D(ArenaVisualLayout::MovableCoverSizeCm, ArenaVisualLayout::MovableCoverSizeCm), 80.0);
-}
-
-AFloorTileVisual::AFloorTileVisual()
-{
-    ConfigureAsset(FVector2D(ArenaVisualLayout::TileSizeCm, ArenaVisualLayout::TileSizeCm), 10.0, true);
-}
-
-AWallTileVisual::AWallTileVisual()
-{
-    ConfigureAsset(FVector2D(ArenaVisualLayout::TileSizeCm, ArenaVisualLayout::TileSizeCm), 200.0, false, true);
-}
-
-AWallCornerVisual::AWallCornerVisual()
-{
-    ConfigureAsset(FVector2D(ArenaVisualLayout::TileSizeCm, ArenaVisualLayout::TileSizeCm), 200.0, false, true);
+    // Generic robot defaults only. Each child BP may author its own footprint
+    // and mesh calibration; no runtime dimension mapping.
+    NominalFootprintCm = FVector2D(ArenaVisualLayout::RobotSizeCm, ArenaVisualLayout::RobotSizeCm);
+    PlaceholderMesh->SetRelativeScale3D(FVector(0.5, 0.5, 0.5));
+    PlaceholderMesh->SetRelativeLocation(FVector(0.0, 0.0, 25.0));
 }

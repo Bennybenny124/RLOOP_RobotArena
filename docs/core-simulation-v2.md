@@ -139,27 +139,25 @@ Run the CTest suites configured by the root CMakeLists.txt using the root README
 
 ## Modular visual assets (UE5)
 
-The native `AArenaVisualActor` base is visual-only: PlacementRoot at the footprint center, Z=0; FootprintPreview is a thin independent reference box; VisualRoot is an editable scene component with PlaceholderMesh and arbitrary authored child mesh components. It does not tick or own gameplay state. Native concrete classes provide lightweight engine BasicShapes placeholders; the role shapes and all placeholder heights are illustrative, not gameplay settings.
+The native `AArenaVisualActor` base is visual-only: PlacementRoot at the footprint center, Z=0; FootprintPreview is a thin independent reference box; VisualRoot is an editable scene component with PlaceholderMesh and arbitrary authored child mesh components. The generic `ARobotVisual` and `AObstacleVisual` parents provide category-level extension points; there are no native classes per robot role, cover type or tile type. The base has a generic engine cube as a starting point, with a 100 cm reference footprint (50 cm default for RobotVisual). Each Blueprint child owns its mesh calibration, reference dimensions, and presentation-only logic. Native actors have no gameplay tick; Blueprint children may opt into visual Tick by enabling Start with Tick Enabled.
 
-| Native Blueprint parent | Full XY footprint | Native placeholder height |
-| --- | --- | --- |
-| TankVisual | 50 × 50 cm | 60 cm |
-| ScoutVisual | 50 × 50 cm | 45 cm |
-| RangedVisual | 50 × 50 cm | 35 cm |
-| MovableCoverVisual | 80 × 80 cm | 80 cm |
-| FixedCoverTileVisual | 100 × 100 cm | 100 cm |
-| FloorTileVisual | 100 × 100 cm | 10 cm below Z=0 |
-| WallTileVisual, WallCornerVisual | 100 × 100 cm | 200 cm |
+| Suggested Blueprint child (create in UE Editor) | Native parent | Nominal Footprint Cm (full XY) | Allow Quarter Turn |
+| --- | --- | --- | --- |
+| BP_Tank, BP_Scout, BP_Ranged | RobotVisual | 50 × 50 cm | No |
+| BP_MovableCover | ObstacleVisual | 80 × 80 cm | No |
+| BP_FixedCoverTile | ObstacleVisual | 100 × 100 cm | No |
+| BP_FloorTile | ArenaVisualActor | 100 × 100 cm | No |
+| BP_WallTile, BP_WallCorner | ArenaVisualActor | 100 × 100 cm | Yes |
 
 ### Blueprint authoring
 
-1. In the Content Browser create a Blueprint derived from the relevant concrete native class (e.g. BP_Tank from TankVisual or BP_FixedCoverTile from FixedCoverTileVisual).
-2. Select PlaceholderMesh in Components and replace its Static Mesh, or clear it and add Static/Skeletal Mesh components under VisualRoot. Adjust the local transform of VisualRoot or descendant meshes to accommodate asset pivot, orientation, and scale. The inherited placeholder mesh starts with the native cube calibration: reset/recalibrate its relative transform if replacing the mesh.
-3. Keep PlacementRoot at the footprint center on the ground, with unit scale. The FootprintPreview box shows the nominal XY bounds in the Blueprint viewport; enable the viewport collision/shape visualization if the wire preview is hidden. Do not scale or move this reference to fit the mesh. The preview is hidden in game.
-4. Align the artwork to that footprint; floors have top surface at Z=0, wall tile local -Y face is the inner wall and local +Y faces outside. A corner uses its local -X/-Y corner as the playable-corner contact, with +X/+Y pointing outside. Local mesh height and detail are artistic choices; do not let walls intrude into playable XY.
-5. Keep authored scene components Movable so placement and robot/box updates can move the hierarchy. Do not add movement, collision, physics, navigation or gameplay logic. The native visual actor disables primitive physics/collision/overlap/navigation at construction, BeginPlay and placement; Blueprint code must not re-enable them. Core remains authoritative even if a visual component is misconfigured.
+1. In the Content Browser create a child Blueprint of the appropriate generic native parent. In Class Defaults set **Nominal Footprint Cm** (full XY dimensions) and **Allow Quarter Turn** according to the table. These properties are authored on the child class, read-only in Blueprint graphs, and not instance or runtime scaling settings.
+2. Select PlaceholderMesh in Components and replace its Static Mesh, or clear it and add Static/Skeletal Mesh components under VisualRoot. Adjust the local transform of VisualRoot or descendant meshes to accommodate asset pivot, orientation, and scale. Changing the nominal footprint does not resize the artwork. Reset/recalibrate the generic cube's relative transform when replacing it.
+3. Keep PlacementRoot at the footprint center on the ground, with unit scale. The FootprintPreview box shows the nominal XY bounds in the Blueprint viewport; compile the Blueprint after editing Class Defaults and enable the viewport collision/shape visualization if the wire preview is hidden. Do not scale or move the reference to fit the mesh. The preview is hidden in game.
+4. Align artwork to the footprint; floor top is Z=0, wall local -Y face is the inner wall and local +Y faces outside. A corner uses its local -X/-Y corner as the playable-corner contact, with +X/+Y pointing outside. Mesh heights and details are authoring choices; do not let walls intrude into playable XY.
+5. Keep authored scene components Movable. Blueprint children may add presentation-only logic (animation, materials, effects, visual Tick, etc.) under VisualRoot; do not drive PlacementRoot, re-enable collision, physics or navigation, or add gameplay rules. Native visual actors disable primitive physics/collision/overlap/navigation at construction, BeginPlay and placement. Core remains authoritative.
 
-`PlaceVisual(CenterCm, ExpectedFootprintCm, YawDegrees, OutError)` checks the asset's nominal full footprint and mesh presence, uses ground Z=0, unit actor scale, and no actor yaw except quarter turns for walls/corners. It preserves local mesh calibration. Missing meshes and size mismatches return errors; it does not resize meshes or silently substitute geometry. `MatchesFootprint` is also exposed to Blueprint. No runtime material/asset mapping or automatic scene spawning is implemented by these assets.
+`PlaceVisual(CenterCm, ExpectedFootprintCm, YawDegrees, OutError)` checks the asset's authored nominal full footprint and mesh presence, uses ground Z=0, unit actor scale, and zero actor yaw except quarter turns when enabled for square wall/corner modules. It preserves local mesh calibration. Missing meshes, invalid dimensions and size mismatches return errors; it does not resize meshes or silently substitute geometry. `MatchesFootprint` is also exposed to Blueprint. No runtime material/asset mapping or automatic scene spawning is implemented by these assets.
 
 ### Map tiling contract
 
@@ -170,8 +168,8 @@ The native `AArenaVisualActor` base is visual-only: PlacementRoot at the footpri
 ### Verification (UE5.6 editor)
 
 - Run automation tests `RLOOP.Arena.VisualLayout` and `RLOOP.Arena.VisualActor` in Session Frontend / Automation.
-- Create child Blueprints for all eight concrete classes and inspect the footprint preview. Replace one mesh with a different pivot and add a second component; edit local transforms and confirm the reference box does not move or scale.
-- Place native assets at unit actor scale in a test level. Inspect 100 × 200 and 900 × 100 cover rows, floor seams, and all four wall/corner orientations. Verify wall inner faces match the playable boundary and floor top is at Z=0.
+- Create the eight suggested child Blueprints from the three generic native parents; set class default dimensions and yaw permissions and inspect the footprint preview. Replace one mesh with a different pivot and add a second component; edit local transforms and confirm the reference box does not move or scale.
+- Place the authored Blueprint assets at unit actor scale in a test level. Inspect 100 × 200 and 900 × 100 cover rows, floor seams, and all four wall/corner orientations. Verify wall inner faces match the playable boundary and floor top is at Z=0.
 - Confirm the 80 cm box and 50 cm robots have correct footprints. Rotate the robot's VisualRoot, not PlacementRoot. Verify that collision, overlaps, physics, and navigation are disabled on native and authored mesh components in PIE.
 - Check mismatched dimensions and off-grid fixed-cover rectangles report a useful error instead of silently changing Core. Existing non-production Core configurations remain legal in the debug/headless paths.
 - Run headless CMake/CTest as in README; there is no change to Core or its schemas.

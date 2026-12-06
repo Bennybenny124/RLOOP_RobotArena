@@ -107,14 +107,11 @@ bool FArenaVisualActorTest::RunTest(const FString&)
 
     struct FCase { UClass* Class; double Size; bool bWall; };
     const FCase Cases[] = {
-        {ATankVisual::StaticClass(), 50, false},
-        {AScoutVisual::StaticClass(), 50, false},
-        {ARangedVisual::StaticClass(), 50, false},
-        {AMovableCoverVisual::StaticClass(), 80, false},
-        {AFixedCoverTileVisual::StaticClass(), 100, false},
-        {AFloorTileVisual::StaticClass(), 100, false},
-        {AWallTileVisual::StaticClass(), 100, true},
-        {AWallCornerVisual::StaticClass(), 100, true}
+        {ARobotVisual::StaticClass(), 50, false},
+        {AObstacleVisual::StaticClass(), 80, false},
+        {AObstacleVisual::StaticClass(), 100, false},
+        {AArenaVisualActor::StaticClass(), 100, false},
+        {AArenaVisualActor::StaticClass(), 100, true}
     };
 
     for (const auto& Entry : Cases)
@@ -125,18 +122,22 @@ bool FArenaVisualActorTest::RunTest(const FString&)
             Entry.Class, FVector::ZeroVector, FRotator::ZeroRotator, Params);
         if (!TestNotNull(TEXT("Visual actor"), Actor)) continue;
         const FVector2D Footprint(Entry.Size, Entry.Size);
+        // Simulate per-Blueprint class defaults without requiring binary assets.
+        Actor->NominalFootprintCm = Footprint;
+        Actor->bAllowQuarterTurn = Entry.bWall;
         TestTrue(TEXT("Nominal footprint"), Actor->MatchesFootprint(Footprint));
 
         auto* Preview = Actor->FindComponentByClass<UBoxComponent>();
         auto* Mesh = Actor->FindComponentByClass<UStaticMeshComponent>();
         if (!TestNotNull(TEXT("Preview"), Preview) || !TestNotNull(TEXT("Mesh"), Mesh)) continue;
+        FString Error;
+        TestTrue(TEXT("Apply authored footprint"), Actor->PlaceVisual(FVector2D::ZeroVector, Footprint, 0, Error));
         TestTrue(TEXT("Preview extent"), Preview->GetUnscaledBoxExtent().Equals(FVector(Entry.Size / 2, Entry.Size / 2, 0.5)));
         const FVector PreviewScale = Preview->GetRelativeScale3D();
         Mesh->SetRelativeScale3D(FVector(1.2, 0.4, 3.0));
         Mesh->SetRelativeRotation(FRotator(0, 45, 0));
         Mesh->SetRelativeLocation(FVector(12, 34, 56));
 
-        FString Error;
         TestTrue(TEXT("Place at unit scale"), Actor->PlaceVisual(FVector2D(123, -456), Footprint, Entry.bWall ? 90 : 0, Error));
         TestTrue(TEXT("Root world position"), Actor->GetActorLocation().Equals(FVector(123, -456, 0)));
         TestTrue(TEXT("Root unit scale"), Actor->GetActorScale3D().Equals(FVector::OneVector));
@@ -150,6 +151,11 @@ bool FArenaVisualActorTest::RunTest(const FString&)
         TestFalse(TEXT("Size mismatch rejected"), Actor->PlaceVisual(FVector2D(0, 0), FVector2D(1, 1), 0, Error));
         TestTrue(TEXT("Useful mismatch error"), Error.Contains(TEXT("Runtime scaling")));
         TestFalse(TEXT("Unsupported yaw rejected"), Actor->PlaceVisual(FVector2D(0, 0), Footprint, 45, Error));
+        if (!Entry.bWall)
+            TestFalse(TEXT("Non-wall quarter turn rejected"), Actor->PlaceVisual(FVector2D::ZeroVector, Footprint, 90, Error));
+        Actor->NominalFootprintCm = FVector2D::ZeroVector;
+        TestFalse(TEXT("Invalid authored footprint rejected"), Actor->PlaceVisual(FVector2D::ZeroVector, Footprint, 0, Error));
+        Actor->NominalFootprintCm = Footprint;
         Mesh->SetStaticMesh(nullptr);
         TestFalse(TEXT("Missing mesh rejected"), Actor->PlaceVisual(FVector2D(0, 0), Footprint, 0, Error));
         Actor->Destroy();
