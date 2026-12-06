@@ -181,13 +181,14 @@ int main() {
 
     // Velocity fields: free, blocked by wall, sliding, pushing a box; both player indices.
     for (std::size_t p = 0; p < 2; ++p) {
-        struct Case { double x, y; int action; bool pushBox; double vx, vy; };
-        const double s2 = 1.0 / std::sqrt(2.0);
+        struct Case { double x, y; int action; bool pushBox; double vx, vy; bool fixedWall=false; };
         const Case cases[] = {{-300, 0, 6, false, 1.0, 0.0}, {-625, 0, 14, false, 0.0, 0.0},
-                              {-625, 0, 16, false, 0.0, s2}, {-300, 0, 6, true, 0.5, 0.0}};  // E, W into wall, NW along wall, E pushing a box
+                              {-625, 0, 16, false, 0.0, 1.0}, {-300, 0, 6, true, 0.5, 0.0},
+                              {-300, 0, 4, false, 0.0, 1.0, true}};  // free, blocked, outer/fixed sliding, pushing
         for (const Case& k : cases) {
             ArenaConfig c; c.map.obstacles.clear(); c.map.robots[p] = {{k.x, k.y}, RobotType::Tank}; c.map.robots[1 - p] = {{400, 400}, RobotType::Scout};
             if (k.pushBox) c.map.obstacles = {box(1, ObstacleType::Movable, k.x + 75, k.y, 50, 50)};
+            if (k.fixedWall) c.map.obstacles = {box(1, ObstacleType::Fixed, k.x + 75, k.y, 50, 50)};
             CoreArena arena; REQUIRE(arena.reset(1, c) == ResetStatus::Ready);
             ActionsV2 act{}; act[p].value = k.action;
             REQUIRE(arena.step(act).status == StepStatus::Advanced);
