@@ -1,6 +1,6 @@
 # RLOOP — 遊戲與技術規格 v1.2
 
-> **權威規格**：收錄截至 2026-11-19 已確認的機制，取代 [v1.0](archive/RLOOP_spec_v1.0.md)（v1.0 保留於 `docs/archive/` 作歷史參考）。
+> **權威規格**：收錄已確認的機制（含 2026-12-06 補記的地圖格線與物件尺寸），取代 [v1.0](archive/RLOOP_spec_v1.0.md)（v1.0 保留於 `docs/archive/` 作歷史參考）。
 > 原版中的「建議」與未核准的數值仍然是候選設計。協作流程請以 [CONTRIBUTING.md](../CONTRIBUTING.md) 為準。
 
 雙方機器人對戰競技場｜PvP / PvC / CvC｜C++ Core + Python DQN + UE5。
@@ -24,7 +24,7 @@
 
 目前 headless Core 提供 `rloop::CoreArena::reset(seed, config)`、`step(ActionsV2)`、`state()`，由同一個 CoreArena 管理兩個 CoreRobot，以整數 tick 和固定 dt 推進。移除舊版向量式 Action 入口，離散動作為唯一公開 step 介面。離散控制器介面、`WorldStateV3`、`EventV2`、`StepResultV3` 及具體數值契約見 [Core simulation v2](core-simulation-v2.md)。`RobotStateV3` 帶有 `velocity`（cm/s），為上一 tick 的實際位移乘 tick 頻率，供 observation 作為狀態的純函式使用。
 
-Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界線為 ±width/2、±height/2。已提供三種角色配置、18 actions、swept AABB 碰撞與箱組推動、同步 hitscan 戰鬥、固定精度 HP／回血與勝負判定。每個 AArena 管理一場對戰，直接持有 CoreArena、雙方持久 Controller 與固定步長計時，提供開始／重啟／暫停／繼續／停止與狀態、結果、錯誤查詢。Debug presentation 讀取已提交的唯讀 snapshots 與逐 tick 有序事件，不驅動 Core；ARobot 提供鍵盤 action 轉換。未來重播可由 Controller 提供已記錄的逐 tick actions，序列化仍屬 #8。暫定幾何與數值皆列於 v2 契約，並非正式角色平衡或新核准規格。跨模組 replay 序列化／驗證仍屬 #8。
+Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界線為 ±width/2、±height/2。已提供三種角色配置、18 actions、swept AABB 碰撞與箱組推動、同步 hitscan 戰鬥、固定精度 HP／回血與勝負判定。每個 AArena 管理一場對戰，直接持有 CoreArena、雙方持久 Controller 與固定步長計時，提供開始／重啟／暫停／繼續／停止與狀態、結果、錯誤查詢。Debug presentation 讀取已提交的唯讀 snapshots 與逐 tick 有序事件，不驅動 Core；ARobot 提供鍵盤 action 轉換。未來重播可由 Controller 提供已記錄的逐 tick actions，序列化仍屬 #8。正式地圖格線與物件 footprint 見 §1.2.1；其餘暫定幾何及數值列於 v2 契約，並非正式角色平衡。跨模組 replay 序列化／驗證仍屬 #8。
 
 ### 1.2 競技場
 
@@ -32,6 +32,15 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 - 固定掩體（不可移動）與可移動掩體（只能平移、不可旋轉）各數個
 - 場景由獨立 MapConfig 描述（尺寸、掩體數量與位置、雙方職業及出生點）；UE 使用 FArenaMapConfig，直接在 BP_Arena 的 Details Panel 編輯地圖及角色能力設定。curriculum 只需調整 config
 - 建議：訓練時雙方鏡像出生並加小幅隨機擾動；PvP 測試使用固定出生點
+
+#### 1.2.1 地圖格線與固定尺寸（已確認）
+
+- 正式地圖採用 100 × 100 cm 的建構格線（Map Grid），場地長、寬為 100 cm 的正整數倍。格線以場地左下角 `(-width/2, -height/2)` 為起點，沿世界 X、Y 軸排列。
+- 固定掩體由一格或多格相鄰格子構成，矩形掩體的四邊皆須對齊 Map Grid。例如 100 × 200 cm 的固定掩體可由兩個 100 × 100 cm 視覺模組拼接；Core 仍可用單一矩形 AABB 表示該掩體。視覺模組不另行決定碰撞。
+- 可移動掩體（箱子）的固定碰撞 footprint 為 80 × 80 cm（各軸 half-extent = 40 cm），只平移、不旋轉，位置不受 Map Grid 限制。
+- Tank、Scout、Ranged 的固定碰撞 footprint 皆為 50 × 50 cm（各軸 half-extent = 25 cm），位置不受 Map Grid 限制。外觀可以不同，視覺旋轉不改變 Core AABB。
+- Map Grid 只限制正式地圖的建構，不量化局內位置、移動、碰撞或攻擊；與 Observation v1 的 50 cm probe 格距無關。
+- 以上為正式地圖與資產製作的尺寸規格；現有 Core / Editor 設定仍允許其他合法尺寸供測試，尚未強制執行正式地圖格線及固定尺寸驗證。外牆與地板的視覺模組拼接方式尚未定案。
 
 ### 1.3 機器人
 
@@ -45,7 +54,7 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 - 攻擊距離
 - 移動速度
 - 脫戰回血量
-- 建議補充：碰撞半徑（角色屬性）；脫戰等待時間、推動減速係數（全域參數）
+- 碰撞尺寸：三種角色皆為 50 × 50 cm 的方形 AABB（見 §1.2.1）；脫戰等待時間、推動減速係數為全域參數。
 
 **戰鬥狀態（執行期）**
 

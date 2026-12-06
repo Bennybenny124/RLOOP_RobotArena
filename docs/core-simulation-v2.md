@@ -12,7 +12,7 @@ Issue #8 replay format and DQN remain outside this slice. The optional Python mo
 
 ## Configuration
 
-All lengths are cm, velocities cm/s, world XY centered at (0,0); UE floor Z=0. All role values are **provisional fixtures**, not final balance.
+All lengths are cm, velocities cm/s, world XY centered at (0,0); UE floor Z=0. Role balance values are **provisional fixtures**, not final balance. The square footprint defaults match the confirmed production geometry in [spec §1.2.1](spec.md#121-地圖格線與固定尺寸已確認).
 
 | Type | HP | Damage/shot | Cooldown (ms) | Range (cm) | Speed (cm/s) | Regen (HP/s) | Square half-extent (cm) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -23,6 +23,8 @@ All lengths are cm, velocities cm/s, world XY centered at (0,0); UE floor Z=0. A
 `ArenaConfig.map` (MapConfig) defaults: width 1300, height 1100, spawns (-400,0) Ranged and (400,0) Scout, and five obstacles (coordinates and half extents in cm): fixed #1 at (0,400) with (450,50); movable #2 at (0,200) with (40,40); fixed #3 at (0,-200) with (50,250); movable #4 at (-300,0) and #5 at (300,0), both with (40,40). ArenaConfig match defaults: 60 Hz, maxTicks 3600, pushSpeedMultiplier 0.5, boxSpeedCap 150 cm/s, outOfCombatDelayMs 3000. Same-role debug/test matches are permitted; the six distinct-role training combinations are unchanged.
 
 `CoreRobotConfig.h` defines the standalone RobotTypeConfig and defaultRobotTypes() table. `ArenaConfig.robotTypes` is indexed by Tank/Scout/Ranged; each `MapConfig.robots` entry selects a role and spawn. `MapConfig.obstacles` holds the layout (array length is the count). Reset copies both layout and role settings; live objects do not mutate the map or another arena instance. C++ callers may replace any field. HP quantities use integer micro-HP (see combat). Validation returns InvalidConfig and `lastError()` identifies the invalid field/category; rejected reset does not mutate the world. Default-constructed RobotTypeConfig has invalid/missing required fields; default ArenaConfig deliberately supplies all three fixtures. No external config parser is added. Arena dimensions and speeds bounded at 1e7, tick rate 1–1000, obstacle count ≤256, positive dimensions/footprints/range/cooldown/HP/damage, non-negative movement/regen, valid enum, unique obstacle IDs, all footprints inside arena and no initial interior overlap beyond contact tolerance. Changing tickRateHz does not change maxTicks automatically.
+
+**Production map design vs. current Core validation:** The confirmed design uses a 100 cm map-construction grid anchored at the arena minimum XY, arena dimensions in multiples of 100 cm, grid-aligned fixed-cover rectangles, 80 × 80 cm movable-cover footprints, and 50 × 50 cm robot footprints for all three roles. Fixed covers may be rendered as 100 × 100 cm visual tiles without splitting their Core AABBs. Movement remains continuous; this is not the Observation v1 probe grid. The current Core and Editor still accept other geometrically valid configurations for tests; the production constraints are documented, not enforced by this documentation change. Wall and floor visual tiling remain undecided.
 
 ## Versioned interfaces
 
