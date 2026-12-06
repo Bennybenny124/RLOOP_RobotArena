@@ -37,7 +37,7 @@ In BP_Arena Class Defaults or the placed Arena actor's Details panel, edit Arena
 
 ## Modular visual assets (UE5.6)
 
-Create role child Blueprints from RobotVisual, cover children from ObstacleVisual, and floor/wall/corner children from ArenaVisualActor. In Class Defaults set Nominal Footprint Cm to the required full XY dimensions (robot 50 cm, movable cover 80 cm, tiles 100 cm), and enable Allow Quarter Turn only for walls/corners. Replace/calibrate meshes under VisualRoot in the Blueprint viewport; add presentation-only logic in Blueprint. The generic native cube is a starting point, not a set of subtype assets; there is no runtime scaling. See [visual asset authoring and grid layout](docs/core-simulation-v2.md#modular-visual-assets-ue5) for the contract and manual checks. The existing arena still uses the debug viewer; automatic scene spawning is not part of the visual asset classes.
+Create role child Blueprints from RobotVisual and cover/floor/wall/corner children from ArenaVisualActor. In Class Defaults set Nominal Footprint Cm to the required full XY dimensions (robot 50 cm, movable cover 80 cm, tiles 100 cm), and enable Allow Quarter Turn only for walls/corners. Replace/calibrate meshes under VisualRoot in the Blueprint viewport; add presentation-only logic in Blueprint. The generic native cube is a starting point, not a set of subtype assets; there is no runtime scaling. See [visual asset authoring and grid layout](docs/core-simulation-v2.md#modular-visual-assets-ue5) for the contract and manual checks. The existing arena still uses the debug viewer; automatic scene spawning is not part of the visual asset classes.
 
 ## Local PvP / teacher debug (UE5.6)
 

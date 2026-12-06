@@ -139,13 +139,13 @@ Run the CTest suites configured by the root CMakeLists.txt using the root README
 
 ## Modular visual assets (UE5)
 
-The native `AArenaVisualActor` base is visual-only: PlacementRoot at the footprint center, Z=0; FootprintPreview is a thin independent reference box; VisualRoot is an editable scene component with PlaceholderMesh and arbitrary authored child mesh components. The generic `ARobotVisual` and `AObstacleVisual` parents provide category-level extension points; there are no native classes per robot role, cover type or tile type. The base has a generic engine cube as a starting point, with a 100 cm reference footprint (50 cm default for RobotVisual). Each Blueprint child owns its mesh calibration, reference dimensions, and presentation-only logic. Native actors have no gameplay tick; Blueprint children may opt into visual Tick by enabling Start with Tick Enabled.
+The native `AArenaVisualActor` base is visual-only: PlacementRoot at the footprint center, Z=0; FootprintPreview is a thin independent reference box; VisualRoot is an editable scene component with PlaceholderMesh and arbitrary authored child mesh components. The generic `ARobotVisual` parent provides an extension point for shared robot presentation; cover and tile Blueprints inherit directly from `AArenaVisualActor`; there are no native classes per robot role, cover type or tile type. The base has a generic engine cube as a starting point, with a 100 cm reference footprint (50 cm default for RobotVisual). Each Blueprint child owns its mesh calibration, reference dimensions, and presentation-only logic. Native actors have no gameplay tick; Blueprint children may opt into visual Tick by enabling Start with Tick Enabled.
 
 | Suggested Blueprint child (create in UE Editor) | Native parent | Nominal Footprint Cm (full XY) | Allow Quarter Turn |
 | --- | --- | --- | --- |
 | BP_Tank, BP_Scout, BP_Ranged | RobotVisual | 50 × 50 cm | No |
-| BP_MovableCover | ObstacleVisual | 80 × 80 cm | No |
-| BP_FixedCoverTile | ObstacleVisual | 100 × 100 cm | No |
+| BP_MovableCover | ArenaVisualActor | 80 × 80 cm | No |
+| BP_FixedCoverTile | ArenaVisualActor | 100 × 100 cm | No |
 | BP_FloorTile | ArenaVisualActor | 100 × 100 cm | No |
 | BP_WallTile, BP_WallCorner | ArenaVisualActor | 100 × 100 cm | Yes |
 
@@ -168,7 +168,7 @@ The native `AArenaVisualActor` base is visual-only: PlacementRoot at the footpri
 ### Verification (UE5.6 editor)
 
 - Run automation tests `RLOOP.Arena.VisualLayout` and `RLOOP.Arena.VisualActor` in Session Frontend / Automation.
-- Create the eight suggested child Blueprints from the three generic native parents; set class default dimensions and yaw permissions and inspect the footprint preview. Replace one mesh with a different pivot and add a second component; edit local transforms and confirm the reference box does not move or scale.
+- Create the eight suggested child Blueprints from the two generic native parents; set class default dimensions and yaw permissions and inspect the footprint preview. Replace one mesh with a different pivot and add a second component; edit local transforms and confirm the reference box does not move or scale.
 - Place the authored Blueprint assets at unit actor scale in a test level. Inspect 100 × 200 and 900 × 100 cover rows, floor seams, and all four wall/corner orientations. Verify wall inner faces match the playable boundary and floor top is at Z=0.
 - Confirm the 80 cm box and 50 cm robots have correct footprints. Rotate the robot's VisualRoot, not PlacementRoot. Verify that collision, overlaps, physics, and navigation are disabled on native and authored mesh components in PIE.
 - Check mismatched dimensions and off-grid fixed-cover rectangles report a useful error instead of silently changing Core. Existing non-production Core configurations remain legal in the debug/headless paths.

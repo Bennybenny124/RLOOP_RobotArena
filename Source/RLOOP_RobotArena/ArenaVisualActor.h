@@ -64,8 +64,8 @@ private:
     bool HasMeshAsset() const;
 };
 
-// Generic robot and obstacle parents leave role/type-specific appearance and
-// visual behavior to Blueprint children, not native subclasses.
+// Generic robot parent provides an extension point for shared robot visuals.
+// Role-specific appearance and visual behavior belong to Blueprint children.
 UCLASS(Blueprintable)
 class RLOOP_ROBOTARENA_API ARobotVisual : public AArenaVisualActor
 {
@@ -73,10 +73,4 @@ class RLOOP_ROBOTARENA_API ARobotVisual : public AArenaVisualActor
 
 public:
     ARobotVisual();
-};
-
-UCLASS(Blueprintable)
-class RLOOP_ROBOTARENA_API AObstacleVisual : public AArenaVisualActor
-{
-    GENERATED_BODY()
 };

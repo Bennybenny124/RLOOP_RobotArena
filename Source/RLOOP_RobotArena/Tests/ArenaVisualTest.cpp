@@ -108,8 +108,8 @@ bool FArenaVisualActorTest::RunTest(const FString&)
     struct FCase { UClass* Class; double Size; bool bWall; };
     const FCase Cases[] = {
         {ARobotVisual::StaticClass(), 50, false},
-        {AObstacleVisual::StaticClass(), 80, false},
-        {AObstacleVisual::StaticClass(), 100, false},
+        {AArenaVisualActor::StaticClass(), 80, false},
+        {AArenaVisualActor::StaticClass(), 100, false},
         {AArenaVisualActor::StaticClass(), 100, false},
         {AArenaVisualActor::StaticClass(), 100, true}
     };
