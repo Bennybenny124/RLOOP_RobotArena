@@ -1,6 +1,6 @@
 # RL: Python bindings and training environment
 
-`rloop_native` is a pybind11 module over the headless Core in `Source/RLOOP_RobotArena/`. It adds no gameplay rules and no observation code: every observation comes from the C++ `buildObservation` ([Observation v1](../docs/observation-v1.md)), and the Core keeps no random numbers and no reward. The pure-Python package `rloop_rl` builds on it with the training environment, reward v0 and baseline opponents (see [Training environment](#training-environment-rloop_rl)); the DQN trainer is separate work. Unreal never compiles `RL/`.
+`rloop_native` is a pybind11 module over the headless Core in `Source/RLOOP_RobotArena/`. It adds no gameplay rules and no observation code: every observation comes from the C++ `buildObservation` ([Observation v1](../docs/observation-v1.md)), and the Core keeps no random numbers and no reward. The pure-Python package `rloop_rl` builds on it with the training environment, reward v0, baseline opponents and the match runner (see [Training environment](#training-environment-rloop_rl) and [Match runner](#match-runner)); the DQN trainer is separate work. Unreal never compiles `RL/`.
 
 ## Build
 
@@ -101,11 +101,38 @@ r = w_hp   * [Δ(self_hp / self_max) − Δ(opp_hp / opp_max)]      every step
 
 `RewardWeights` defaults: `hp=0.5`, `terminal=1.0`, `wasted_shot=0.0`, `time=0.0`. HP changes are `healed − damage_taken` per player, so healing counts on both sides (the opponent's regeneration is negative for the learner). The HP terms of an episode add up to `w_hp * phi_end` with `phi_end = self_hp/self_max − opp_hp/opp_max` at the end, which always has the sign of the result; the episode total `w_term * sign(phi_end) + w_hp * phi_end` therefore orders outcomes like the win rules. The wasted-shot and time penalties are switches that default to 0: a wasted shot already costs cooldown and resets the shooter's regeneration timer, and kiting or stalling while ahead is a legitimate way to win on time. There is no role-specific shaping. The weights are provisional; store them with trained models.
 
+### Match runner
+
+`run_matches` plays policy `a` (first role of `matchup`) against `b` (second role) and needs no reward:
+
+```python
+from rloop_rl import ChaseFireOpponent, RandomOpponent, run_matches
+
+report = run_matches(ChaseFireOpponent(), RandomOpponent(1), "ranged_vs_tank", seeds=range(100),
+                     jitter_cm=30.0, repeat=6, num_threads=4)
+report.summary["win_rate"], report.summary["win_rate_ci95"]
+```
+
+- Every seed is played twice, with `a` as player 0 and as player 1, using `ScenarioSampler` with a fixed side, so both matches of a seed share the same mirrored spawn offset. All `2 * len(seeds)` matches run in one `VecArena` without auto-reset; each policy acts on its own observation of the same snapshot, and finished matches are not advanced any more. Policies are also called for rows of finished matches (those actions are ignored), so a stochastic policy draws the same number of values regardless of match length.
+- Evaluation protocol: fixed seeds `0..K-1` with the training spawn jitter (30 cm), so every seed starts differently. The Core does not use the seed yet, so with `jitter_cm=0` deterministic policies replay the same two matches for every seed; those two exact-spawn matches are reported separately as canonical games.
+- `report.records`: one dict per match, ordered `(seed, a_side=0), (seed, a_side=1), ...`, with `seed`, `a_side`, `spawns` (player order), `result` (`win`/`loss`/`draw` for `a`), `end` (`ko` if a robot reached 0 HP, else `timeout`), `ticks`, `phi_end` (`a` minus `b` final HP fraction, as in `TrainEnv`), and per player `a` / `b`: `hp_frac`, `hp`, `damage_dealt`, `healed` (micro-HP) and `attacks` (counts by `AttackResult` name).
+- `report.summary`: `matches`, `win`/`loss`/`draw`, `win_rate` (draws count as non-wins) with a 95% Wilson interval `win_rate_ci95`, the same counts `by_a_side`, `end` counts, `phi_end` mean/std/min/max, `mean_ticks`, and per player `mean_damage_dealt_hp`, `mean_hp_frac`, `fired` (`Hit + Reduced + OutOfRange + Blocked`), `hit_rate` (`(Hit + Reduced) / fired`) and `wasted_rate` (`(OutOfRange + Blocked) / fired`); the rates are `None` when nothing was fired.
+
+Command line (policy specs `random[:seed]`, `constant:<action>`, `chase_fire`):
+
+```sh
+RLOOP_NATIVE_DIR=$PWD/build-python/python python RL/tools/match.py --matchup ranged_vs_tank \
+    --a chase_fire --b random --games 100 --threads 4 --json match.json
+```
+
+It prints the summary of the evaluation matches (seeds `--seed-offset .. +--games-1`) and, unless `--jitter-cm 0`, the two canonical exact-spawn matches. `--json` writes the arguments, the observation schema version and fingerprint, settings, summary, every record and the canonical report.
+
 ## Verification
 
 - `RL/tests/test_bindings.py` (pytest): spec/shape/dtype checks, invalid config and action rejection without partial stepping, atomic reset, determinism for `N=1` vs `N=8` and `num_threads` 1/3/4, equality with the single `Arena`, early stop at terminal, view semantics, and the golden values below.
 - Golden values: `RL/tests/golden/episode_v1.txt` is a scripted episode and `observation_v1.golden` the expected observations and event totals. The C++ CTest `observation_golden` replays the episode on the Core, and the Python test replays it through `VecArena`; both compare against the same file. After an intentional Observation change, regenerate with `test_observation_golden <episode> <golden> --update` and review the diff.
 - `RL/tests/test_reward.py`, `test_scenarios.py`, `test_opponents.py`, `test_env.py` (pytest): every reward term on hand-built statistics, side-swap symmetry, episode totals and per-step HP terms against an independent `rn.Arena` replay (KO win, KO loss, timeout win); 1,000 jittered default-map configs pass Core validation and stay mirrored; observations and terminal observations equal an independent `rn.Arena` replay on the default and an empty map with the learner on both sides; auto-reset; identical trajectories for the same seed with `num_threads` 1 and 3.
+- `RL/tests/test_match_runner.py` (pytest): every match record (result, ticks, HP, damage, healing, attack counts) equals an independent `rn.Arena` replay with the same policies, covering KO wins and losses, a timeout win with healing and blocked shots on the default map; identical reports for repeated runs and `num_threads` 1 and 3; both sides per seed with mirrored spawns; empty-map sanity (chasing Tank beats an idle Ranged, idle vs idle draws); summary arithmetic and the Wilson interval; invalid specs; a CLI run writing JSON.
 - `RL/tools/bench_throughput.py`: ticks per second with `repeat=6`, all six role combinations, 10 movable + 10 fixed obstacles.
 
 ## Core reference

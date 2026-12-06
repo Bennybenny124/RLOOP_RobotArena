@@ -87,16 +87,16 @@ int main() {
     REQUIRE(zero(a.state().robots[0].velocity) && zero(a.state().robots[1].velocity));
 
     const double comp=10/std::sqrt(2.0);
-    // Sliding along an arena wall keeps only the tangent (right wall, S+D).
+    // Direct outer-wall sliding restores full tangent speed (right wall, W+D).
     auto c=fixture(); c.map.robots[0].spawn={645,0};
     REQUIRE(a.reset(1,c)==ResetStatus::Ready);
     auto s=a.step({{{8},{0}}}).state;
-    REQUIRE(nearV(s.robots[0].velocity,0,-comp));
-    // Sliding along fixed cover keeps only the tangent.
+    REQUIRE(nearV(s.robots[0].velocity,0,-10));
+    // Sliding along fixed cover also restores full tangent speed.
     c=fixture(); c.map.robots[0].spawn={-10,0}; c.map.obstacles={{1,ObstacleType::Fixed,{0,0},{5,5}}};
     REQUIRE(a.reset(1,c)==ResetStatus::Ready);
     s=a.step({{{8},{0}}}).state;
-    REQUIRE(nearV(s.robots[0].velocity,0,-comp));
+    REQUIRE(nearV(s.robots[0].velocity,0,-10));
     // Blocked head-on by fixed cover or by the wall -> zero.
     c=fixture(); c.map.robots[0].spawn={-10,0}; c.map.obstacles={{1,ObstacleType::Fixed,{0,0},{5,5}}};
     REQUIRE(a.reset(1,c)==ResetStatus::Ready);
