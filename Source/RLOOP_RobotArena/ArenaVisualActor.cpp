@@ -151,11 +151,6 @@ bool AArenaVisualActor::PlaceVisual(FVector2D CenterCm, FVector2D ExpectedFootpr
     const FTransform Target(FRotator(0.0, Yaw, 0.0),
         FVector(CenterCm.X, CenterCm.Y, 0.0), FVector::OneVector);
     SetActorTransform(Target, false, nullptr, ETeleportType::TeleportPhysics);
-    if (!GetActorTransform().Equals(Target, ArenaVisualLayout::ToleranceCm))
-    {
-        OutError = FString::Printf(TEXT("%s: could not apply unit-scale visual placement; check root mobility and attachment."), *GetName());
-        return false;
-    }
     return true;
 }
 

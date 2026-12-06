@@ -129,23 +129,49 @@ bool FArenaSnapshotPresenterTest::RunTest(const FString&)
                 auto Next = Initial;
                 ++Next.tick;
                 Next.robots[0].position.x += 20;
-                TestTrue(TEXT("Interpolate"), Presenter.Update(Initial, Next, 0.5));
+                // Presentation updates must never overwrite rotation or scale.
+                // Deliberately non-default values make this a regression check.
+                const FRotator VisualRotation(0, 35, 0);
+                const FVector VisualScale(1.1, 0.9, 1.2);
+                Robot->SetActorRotation(VisualRotation);
+                Robot->SetActorScale3D(VisualScale);
+                Presenter.Update(Initial, Next, 0.5);
                 TestTrue(TEXT("Halfway"), Robot->GetActorLocation().Equals(
                     FVector(Initial.robots[0].position.x + 10, Initial.robots[0].position.y, 0)));
-                TestTrue(TEXT("Exact committed update"), Presenter.Update(Initial, Next, 1.0));
+                Presenter.Update(Initial, Next, 1.0);
                 TestTrue(TEXT("Same actor identity"), Presenter.GetRobotVisual(0) == Robot);
                 TestTrue(TEXT("Committed location"), Robot->GetActorLocation().Equals(
                     FVector(Next.robots[0].position.x, Next.robots[0].position.y, 0)));
                 TestTrue(TEXT("Core state unchanged"), Core.state().robots[0].position.x == Initial.robots[0].position.x);
                 Next.result = rloop::MatchResult::Draw;
-                TestTrue(TEXT("Terminal update"), Presenter.Update(Initial, Next, 0.0));
+                Presenter.Update(Initial, Next, 0.0);
                 TestTrue(TEXT("Terminal snaps"), Robot->GetActorLocation().Equals(
                     FVector(Next.robots[0].position.x, Next.robots[0].position.y, 0)));
+                TestTrue(TEXT("Rotation preserved by updates"), Robot->GetActorRotation().Equals(VisualRotation));
+                TestTrue(TEXT("Scale preserved by updates"), Robot->GetActorScale3D().Equals(VisualScale));
+
+                // A very small render delta must never invalidate the scene,
+                // even if UE ignores a negligible change in location.
+                auto Tiny = Initial;
+                ++Tiny.tick;
+                Tiny.robots[0].position.x += 1e-8;
+                Presenter.Update(Initial, Tiny, 1.0);
+                TestTrue(TEXT("Tiny movement keeps scene"), Presenter.IsReady());
+                TestEqual(TEXT("All actors retained"), Presenter.GetActorCount(), 7);
             }
             TWeakObjectPtr<ARobotVisual> OldRobot = Presenter.GetRobotVisual(0);
             TestTrue(TEXT("Rebuild"), Presenter.Build(*Owner, Theme, Initial));
             TestFalse(TEXT("Old visual removed"), OldRobot.IsValid());
             TestEqual(TEXT("No duplicate tracked actors"), Presenter.GetActorCount(), 7);
+            if (auto* Removed = Presenter.GetRobotVisual(0))
+            {
+                Removed->Destroy();
+                auto* OtherRobot = Presenter.GetRobotVisual(1);
+                Presenter.Update(Initial, Initial, 1.0);
+                TestTrue(TEXT("Missing visual does not clear scene"), Presenter.IsReady());
+                TestTrue(TEXT("Other robot retained"), IsValid(OtherRobot) && Presenter.GetRobotVisual(1) == OtherRobot);
+                TestTrue(TEXT("Fixed cover retained"), IsValid(Presenter.GetObstacleVisual(1)));
+            }
         }
 
         auto InvalidTheme = Theme;

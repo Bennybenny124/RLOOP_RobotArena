@@ -117,7 +117,7 @@ bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
     MatchState = EArenaMatchState::Running;
     LastError.Reset();
     if (bEnableVisualPresentation && !Presenter.Build(*this, VisualTheme, CurrentSnapshot))
-        UE_LOG(LogTemp, Warning, TEXT("Arena visual fallback: %s"), *Presenter.GetLastError());
+        UE_LOG(LogTemp, Warning, TEXT("Arena visual scene initialization failed: %s"), *Presenter.GetLastError());
     if (bUseDebugCamera && bFirstValidMatch) FArenaDebugPresentation::ActivateCamera(*this);
     return true;
 }
@@ -253,8 +253,7 @@ void AArena::UpdateVisualPresentation()
 {
     if (!bHasSnapshot || !Presenter.IsReady()) return;
     const double Alpha = bInterpolateVisuals ? GetInterpolationAlpha() : 1.0;
-    if (!Presenter.Update(PreviousSnapshot, CurrentSnapshot, Alpha))
-        UE_LOG(LogTemp, Warning, TEXT("Arena visual fallback: %s"), *Presenter.GetLastError());
+    Presenter.Update(PreviousSnapshot, CurrentSnapshot, Alpha);
 }
 
 void AArena::Tick(float DeltaTime)
@@ -295,7 +294,6 @@ void AArena::Tick(float DeltaTime)
     }
 
     UpdateVisualPresentation();
-    // A failed scene build/update is explicitly debug-only, not a failed match.
-    if (bHasSnapshot && (bDrawDebugArena || !Presenter.GetLastError().IsEmpty()))
+    if (bHasSnapshot && bDrawDebugArena)
         DebugPresentation.Draw(GetWorld(), CurrentSnapshot, MatchConfig, ControllerTypes, DebugShapeHeightCm);
 }

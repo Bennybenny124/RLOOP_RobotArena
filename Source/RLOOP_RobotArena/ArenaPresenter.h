@@ -35,7 +35,8 @@ class RLOOP_ROBOTARENA_API FArenaPresenter
 {
 public:
     bool Build(AActor& Owner, const FArenaVisualTheme& Theme, const rloop::WorldStateV3& Snapshot);
-    bool Update(const rloop::WorldStateV3& Previous, const rloop::WorldStateV3& Current, double Alpha);
+    // Dynamic visuals receive positions only; rotation/scale are not driven here.
+    void Update(const rloop::WorldStateV3& Previous, const rloop::WorldStateV3& Current, double Alpha);
     void Clear();
 
     bool IsReady() const { return bReady; }

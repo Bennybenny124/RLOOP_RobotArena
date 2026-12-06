@@ -34,14 +34,6 @@ TSubclassOf<ARobotVisual> RobotClass(const FArenaVisualTheme& Theme, rloop::Robo
     }
 }
 
-bool MoveVisual(AArenaVisualActor* Visual, FVector2D Position)
-{
-    if (!IsValid(Visual)) return false;
-    const FTransform Target(FRotator::ZeroRotator, FVector(Position.X, Position.Y, 0.0),
-                            FVector::OneVector);
-    Visual->SetActorTransform(Target, false, nullptr, ETeleportType::TeleportPhysics);
-    return Visual->GetActorTransform().Equals(Target, ArenaVisualLayout::ToleranceCm);
-}
 }
 
 void FArenaPresenter::Clear()
@@ -239,12 +231,10 @@ AArenaVisualActor* FArenaPresenter::GetObstacleVisual(uint32 Id) const
     return Found ? Found->Get() : nullptr;
 }
 
-bool FArenaPresenter::Update(const rloop::WorldStateV3& Previous,
+void FArenaPresenter::Update(const rloop::WorldStateV3& Previous,
                               const rloop::WorldStateV3& Current, double Alpha)
 {
-    if (!bReady) return false;
-    for (const auto& Actor : Actors)
-        if (!Actor.IsValid()) return Fail(TEXT("A visual actor was destroyed outside the presenter."));
+    if (!bReady) return;
 
     const bool bAdjacent = Previous.tick < Current.tick && Current.tick - Previous.tick == 1 &&
         Previous.result == rloop::MatchResult::Running && Current.result == rloop::MatchResult::Running;
@@ -255,8 +245,8 @@ bool FArenaPresenter::Update(const rloop::WorldStateV3& Previous,
         const FVector2D Position = Alpha < 1.0
             ? FMath::Lerp(XY(Previous.robots[Slot].position), XY(Current.robots[Slot].position), Alpha)
             : XY(Current.robots[Slot].position);
-        if (!MoveVisual(GetRobotVisual(Slot), Position))
-            return Fail(FString::Printf(TEXT("Could not update player %d visual."), Slot));
+        if (auto* Visual = GetRobotVisual(Slot))
+            Visual->SetActorLocation(FVector(Position.X, Position.Y, 0.0));
     }
     TMap<uint32, FVector2D> PreviousPositions;
     if (Alpha < 1.0)
@@ -270,8 +260,7 @@ bool FArenaPresenter::Update(const rloop::WorldStateV3& Previous,
             FVector2D Position = XY(Obstacle.center);
             if (const auto* Prior = PreviousPositions.Find(Obstacle.id))
                 Position = FMath::Lerp(*Prior, Position, Alpha);
-            if (!MoveVisual(GetObstacleVisual(Obstacle.id), Position))
-                return Fail(FString::Printf(TEXT("Could not update movable obstacle %u visual."), Obstacle.id));
+            if (auto* Visual = GetObstacleVisual(Obstacle.id))
+                Visual->SetActorLocation(FVector(Position.X, Position.Y, 0.0));
         }
-    return true;
 }
