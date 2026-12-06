@@ -14,7 +14,8 @@ struct Scripted : Controller {
 };
 int main() {
     CoreArena arena; ArenaConfig c;
-    c.map.robots[1].type=RobotType::Tank;
+    c.map.obstacles.clear();
+    c.map.robots={{{{-390,0},RobotType::Tank},{{390,0},RobotType::Tank}}};
     c.maxTicks=3;
     Scripted a,b;
     REQUIRE(stepControllers(arena,a,b).status==StepStatus::NotInitialized && a.calls==0);
@@ -22,7 +23,7 @@ int main() {
     a.next=encodeAction(-1,0,false); b.next=encodeAction(1,0,false);
     auto s=stepControllers(arena,a,b);
     REQUIRE(s.state.tick==1 && a.calls==1 && b.calls==1 && a.observedTick==0 && b.observedTick==0);
-    REQUIRE(a.index==0 && b.index==1 && s.state.robots[0].position.x==-395 && s.state.robots[1].position.x==395);
+    REQUIRE(a.index==0 && b.index==1 && s.state.robots[0].position.x==-394 && s.state.robots[1].position.x==394);
     b.next={18};
     REQUIRE(stepControllers(arena,a,b).status==StepStatus::InvalidAction && arena.state().tick==1);
     b.next={0};

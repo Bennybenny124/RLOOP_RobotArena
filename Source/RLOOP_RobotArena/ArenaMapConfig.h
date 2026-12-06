@@ -1,7 +1,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/DataAsset.h"
 #include "CoreTypes.h"
 #include "RobotAbilityConfig.h"
 #include "ArenaMapConfig.generated.h"
@@ -29,7 +28,8 @@ enum class ERloopControllerType : uint8
 {
     Keyboard,
     TankTeacher UMETA(DisplayName = "Tank Teacher"),
-    ScoutTeacher UMETA(DisplayName = "Scout Teacher")
+    ScoutTeacher UMETA(DisplayName = "Scout Teacher"),
+    RangedTeacher UMETA(DisplayName = "Ranged Teacher")
 };
 
 USTRUCT(BlueprintType)
@@ -75,12 +75,3 @@ struct FArenaMapConfig
     bool ToCore(rloop::MapConfig& Out, FString& Error) const;
 };
 
-// One asset instance per map; many arenas can reference the same layout.
-UCLASS(BlueprintType)
-class RLOOP_ROBOTARENA_API UArenaMapData : public UDataAsset
-{
-    GENERATED_BODY()
-public:
-    UPROPERTY(EditAnywhere, Category = "Map")
-    FArenaMapConfig Config;
-};

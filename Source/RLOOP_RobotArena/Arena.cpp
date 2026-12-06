@@ -10,6 +10,7 @@
 #include "InputCoreTypes.h"
 #include "Robot.h"
 #include "CoreTankTeacher.h"
+#include "CoreRangedTeacher.h"
 #include "CoreCombat.h"
 
 namespace {
@@ -59,20 +60,18 @@ void AArena::BeginPlay()
 
     MatchConfig = rloop::ArenaConfig{};
     FString AbilityError;
-    const FRobotAbilitySet& Abilities = RobotAbilityAsset ? RobotAbilityAsset->Abilities : RobotAbilities;
-    if (!Abilities.ToCore(MatchConfig.robotTypes, AbilityError))
+    if (!RobotAbilities.ToCore(MatchConfig.robotTypes, AbilityError))
     {
         UE_LOG(LogTemp, Error, TEXT("Robot abilities: %s"), *AbilityError);
         return;
     }
     FString MapError;
-    const FArenaMapConfig& Layout = MapAsset ? MapAsset->Config : MapConfig;
-    if (!Layout.ToCore(MatchConfig.map, MapError))
+    if (!MapConfig.ToCore(MatchConfig.map, MapError))
     {
         UE_LOG(LogTemp, Error, TEXT("Arena map: %s"), *MapError);
         return;
     }
-    ControllerTypes = {Layout.Player0.ControllerType, Layout.Player1.ControllerType};
+    ControllerTypes = {MapConfig.Player0.ControllerType, MapConfig.Player1.ControllerType};
     RestartMatch();
     if (bUseDebugCamera && bConfigReady)
     {
@@ -121,10 +120,12 @@ void AArena::Tick(float DeltaTime)
                 const double Dt = 1.0 / MatchConfig.tickRateHz;
                 FLocalRobotController P0(*PC), P1(*PC);
                 rloop::TankTeacherController Teacher0(MatchConfig), Teacher1(MatchConfig);
+                rloop::RangedTeacherController RangedTeacher(MatchConfig);
                 auto Select = [&](std::size_t Index, rloop::Controller& Keyboard,
                                   rloop::Controller& Tank) -> rloop::Controller& {
                     if (ControllerTypes[Index] == ERloopControllerType::TankTeacher) return Tank;
                     if (ControllerTypes[Index] == ERloopControllerType::ScoutTeacher) return *ScoutTeacher;
+                    if (ControllerTypes[Index] == ERloopControllerType::RangedTeacher) return RangedTeacher;
                     return Keyboard;
                 };
                 rloop::Controller& Controller0 = Select(0, P0, Teacher0);
@@ -253,8 +254,10 @@ void AArena::DrawDebugArena() const
     DrawDebugString(World, FVector(-HalfWidth,HalfHeight+45,80),
         FString::Printf(TEXT("P0 %s | P1 %s"),
             ControllerTypes[0] == ERloopControllerType::TankTeacher ? TEXT("Tank Teacher") :
-            ControllerTypes[0] == ERloopControllerType::ScoutTeacher ? TEXT("Scout Teacher") : TEXT("WASD + Space"),
+            ControllerTypes[0] == ERloopControllerType::ScoutTeacher ? TEXT("Scout Teacher") :
+            ControllerTypes[0] == ERloopControllerType::RangedTeacher ? TEXT("Ranged Teacher") : TEXT("WASD + Space"),
             ControllerTypes[1] == ERloopControllerType::TankTeacher ? TEXT("Tank Teacher") :
-            ControllerTypes[1] == ERloopControllerType::ScoutTeacher ? TEXT("Scout Teacher") : TEXT("IJKL + Right Ctrl")),
+            ControllerTypes[1] == ERloopControllerType::ScoutTeacher ? TEXT("Scout Teacher") :
+            ControllerTypes[1] == ERloopControllerType::RangedTeacher ? TEXT("Ranged Teacher") : TEXT("IJKL + Right Ctrl")),
         nullptr, FColor::White, 0.0f);
 }

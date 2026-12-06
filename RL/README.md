@@ -1,6 +1,6 @@
-# RL: Python bindings for training
+# RL: Python bindings and training environment
 
-`rloop_native` is a pybind11 module over the headless Core in `Source/RLOOP_RobotArena/`. It adds no gameplay rules and no observation code: every observation comes from the C++ `buildObservation` ([Observation v1](../docs/observation-v1.md)), and the Core keeps no random numbers and no reward. Reward, the Python training environment and the DQN live in later work. Unreal never compiles `RL/`.
+`rloop_native` is a pybind11 module over the headless Core in `Source/RLOOP_RobotArena/`. It adds no gameplay rules and no observation code: every observation comes from the C++ `buildObservation` ([Observation v1](../docs/observation-v1.md)), and the Core keeps no random numbers and no reward. The pure-Python package `rloop_rl` builds on it with the training environment, reward v0 and baseline opponents (see [Training environment](#training-environment-rloop_rl)); the DQN trainer is separate work. Unreal never compiles `RL/`.
 
 ## Build
 
@@ -46,7 +46,7 @@ if finished.size:
     vec.reset_envs(finished, [100 + i for i in finished], [config] * finished.size)
 ```
 
-Types: `Vec2`, `Obstacle` (`id`, `type`, `center`, `half_extent`), `RobotTypeConfig`, `RobotConfig`, `MapConfig`, `ArenaConfig` mirror the C++ structs with the same defaults, in `snake_case`. Hit points are integers in micro-HP (`rn.HP_SCALE` = 1,000,000 per HP), exactly as in the Core. `map.robots` (2 entries), `map.obstacles` and `robot_types` (3 entries) are live containers: indexing and `append` modify the config, and assigning a list replaces the contents (a robot list must have exactly 2 entries). `copy.deepcopy(config)` gives an independent copy.
+Types: `Vec2`, `Obstacle` (`id`, `type`, `center`, `half_extent`), `RobotTypeConfig`, `RobotConfig`, `MapConfig`, `ArenaConfig` mirror the C++ structs with the same defaults, in `snake_case`. Hit points are integers in micro-HP (`rn.HP_SCALE` = 1,000,000 per HP), exactly as in the Core. `map.robots` (2 entries), `map.obstacles` and `robot_types` (3 entries) are live containers: indexing and `append` modify the config, and assigning a list replaces the contents (a robot list must have exactly 2 entries). The default map now has five obstacles; clear or replace `map.obstacles` before constructing a custom layout. `copy.deepcopy(config)` gives an independent copy.
 
 `Arena` is a single match: `reset(seed, config)` (raises `ValueError` with the Core's `last_error` for an invalid config), `step(a0, a1)` (returns the Core `StepResult`; an out-of-range action gives `StepStatus.InvalidAction`, as in C++), `observe(player)` (copies: probe `bool [2,25,25]`, vec `float32 [16]`), `state()`.
 
@@ -68,12 +68,46 @@ The statistics describe only the latest `step` (or are zero after a reset); the 
 
 The opponent slot stays an ordinary row of the action array. The C++ `TankTeacherController` is available through the headless `Controller` interface, but is not exposed through `rloop_native` yet; Python still supplies both actions and `VecArena` has no native teacher integration.
 
+## Training environment (`rloop_rl`)
+
+`RL/rloop_rl/` needs only NumPy and `rloop_native`. Put both `RL/` and the module directory on `PYTHONPATH` (the pytest `conftest.py` does this).
+
+```python
+from rloop_rl import TrainEnv, ScenarioSampler, ChaseFireOpponent, RandomOpponent, RewardWeights
+
+env = TrainEnv(n_envs=64, sampler=ScenarioSampler("ranged_vs_tank"), opponent=ChaseFireOpponent(),
+               weights=RewardWeights(), repeat=6, num_threads=4, seed=0)
+probe, vec = env.reset()                      # learner observations: bool [N,2,25,25], float32 [N,16]
+learner = RandomOpponent(1)                   # any object with act(probe, vec) -> int64 [N]
+probe, vec, reward, done, info = env.step(learner.act(probe, vec))
+next_probe, next_vec = info["terminal_probe"], info["terminal_vec"]   # s' of this transition
+```
+
+- `ScenarioSampler(matchup, jitter_cm=30.0, learner_side=None, base_config=None)` turns an episode seed into an `ArenaConfig` and the learner side. `matchup` is `<learner role>_vs_<opponent role>` (`tank`, `scout`, `ranged`; different roles). The map, role stats and spawns come from `base_config` (Core defaults if omitted). The learner side (player 0 or 1) is drawn from the seed unless fixed. With `jitter_cm > 0` the spawns move by one offset `(dx, dy)` (each uniform in `[-jitter_cm, jitter_cm]`), mirrored about x = 0: player 0 by `(dx, dy)`, player 1 by `(-dx, dy)`; this needs mirror-image base spawns. On the default map 30 cm is the largest safe value (the spawns are 35 cm from the movable boxes at (∓300, 0)). Use `jitter_cm=0` for evaluation.
+- `TrainEnv` steps `n_envs` matches with `VecArena`. The learner controls the sampled side of each env; `opponent` acts on its own Observation v1 from the same snapshot. Each action is held for `repeat` ticks. Finished envs are reset in Python right after the step with the next episode seed of that env (derived from `(seed, env index, episode count)`), so the observation returned for a `done` env is the first one of its next episode. `info` contains `terminal_probe` / `terminal_vec` (the learner's observation at the end of the step for every env, before any reset: the next state of the transition), `reward_terms` (float64 `[N]` per term), `joint_actions` (`[N,2]` sent to the Core), `learner_side`, and `episodes`: one record per finished episode with `env`, `episode`, `seed`, `learner_side`, `result` (`win`/`loss`/`draw` for the learner), `return`, `ticks`, final `learner_hp_frac`, `opponent_hp_frac`, `phi_end`, learner `damage_dealt` / `damage_taken` (micro-HP) and `shots` (counts by `AttackResult`).
+- A timeout is a real terminal state (`time_remaining` is part of the observation); do not bootstrap past `done`.
+- Baseline opponents (observation-only, for testing the pipeline, not the rule-based teachers): `RandomOpponent(seed)`, `ConstantOpponent(action)`, `ChaseFireOpponent()` (moves in the 8-way direction closest to the opponent, fires when `dist_over_own_range <= 1`, ignores cover; on the default map it gets stuck behind the central fixed pillar).
+
+### Reward v0
+
+Computed by `compute_reward` from the integer statistics of each `step` call, for the learner side ("self"):
+
+```
+r = w_hp   * [Δ(self_hp / self_max) − Δ(opp_hp / opp_max)]      every step
+  + w_term * {+1 win, −1 loss, 0 draw}                          terminal step
+  − w_wasted_shot * (learner OutOfRange + Blocked shots)
+  − w_time                                                      every step
+```
+
+`RewardWeights` defaults: `hp=0.5`, `terminal=1.0`, `wasted_shot=0.0`, `time=0.0`. HP changes are `healed − damage_taken` per player, so healing counts on both sides (the opponent's regeneration is negative for the learner). The HP terms of an episode add up to `w_hp * phi_end` with `phi_end = self_hp/self_max − opp_hp/opp_max` at the end, which always has the sign of the result; the episode total `w_term * sign(phi_end) + w_hp * phi_end` therefore orders outcomes like the win rules. The wasted-shot and time penalties are switches that default to 0: a wasted shot already costs cooldown and resets the shooter's regeneration timer, and kiting or stalling while ahead is a legitimate way to win on time. There is no role-specific shaping. The weights are provisional; store them with trained models.
+
 ## Verification
 
 - `RL/tests/test_bindings.py` (pytest): spec/shape/dtype checks, invalid config and action rejection without partial stepping, atomic reset, determinism for `N=1` vs `N=8` and `num_threads` 1/3/4, equality with the single `Arena`, early stop at terminal, view semantics, and the golden values below.
 - Golden values: `RL/tests/golden/episode_v1.txt` is a scripted episode and `observation_v1.golden` the expected observations and event totals. The C++ CTest `observation_golden` replays the episode on the Core, and the Python test replays it through `VecArena`; both compare against the same file. After an intentional Observation change, regenerate with `test_observation_golden <episode> <golden> --update` and review the diff.
+- `RL/tests/test_reward.py`, `test_scenarios.py`, `test_opponents.py`, `test_env.py` (pytest): every reward term on hand-built statistics, side-swap symmetry, episode totals and per-step HP terms against an independent `rn.Arena` replay (KO win, KO loss, timeout win); 1,000 jittered default-map configs pass Core validation and stay mirrored; observations and terminal observations equal an independent `rn.Arena` replay on the default and an empty map with the learner on both sides; auto-reset; identical trajectories for the same seed with `num_threads` 1 and 3.
 - `RL/tools/bench_throughput.py`: ticks per second with `repeat=6`, all six role combinations, 10 movable + 10 fixed obstacles.
 
 ## Core reference
 
-Use `CoreArena::step(ActionsV2)` (two discrete values, each 0-17), `WorldStateV3`, `EventV2` and `StepResultV3` as described in [Core simulation v2](../docs/core-simulation-v2.md). Headless callers configure `ArenaConfig.map` and `ArenaConfig.robotTypes`; default role stats live in `CoreRobotConfig.h` and are provisional. Unreal Data Assets are editor-side only; export/import of edited values for training is not yet implemented. Replay serialization and training remain separate work.
+Use `CoreArena::step(ActionsV2)` (two discrete values, each 0-17), `WorldStateV3`, `EventV2` and `StepResultV3` as described in [Core simulation v2](../docs/core-simulation-v2.md). Headless callers configure `ArenaConfig.map` and `ArenaConfig.robotTypes`; default role stats live in `CoreRobotConfig.h` and are provisional. Unreal Data Assets are editor-side only; export/import of edited values for training is not yet implemented. Replay serialization and the DQN trainer remain separate work.

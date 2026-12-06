@@ -7,13 +7,13 @@ Two-robot arena with PvP, PvC, CvC; headless C++ gameplay core, Python DQN train
 - [Gameplay and technical specification (v1.2)](docs/spec.md)
 - [Core simulation v2: API, provisional geometry, combat and local PvP](docs/core-simulation-v2.md)
 - [Observation v1: what an agent sees](docs/observation-v1.md)
-- [Python bindings and VecArena (RL/)](RL/README.md)
+- [Python bindings, VecArena and training environment (RL/)](RL/README.md)
 - [Contributing / Git conventions](CONTRIBUTING.md)
 - [Historical specification v1.0](docs/archive/RLOOP_spec_v1.0.md)
 
 ## Development stage
 
-The C++ Core provides fixed-step two-player simulation, three configurable robot archetypes, 18 discrete actions, kinematic box pushing/collision, simultaneous combat, cooldown/regen and exact HP-ratio timeout results. UE5 supplies a temporary local two-player debug viewer, keyboard adapter and rule-based Tank and Scout teachers. Fixture values and collision details are provisional, not final gameplay balance. Observation v1 is implemented in the Core. The Core also provides a `Policy` interface, and an optional pybind11 module with batched `VecArena` lives in `RL/` (see below). Replay serialization/regression integration (#8) and DQN training are separate work.
+The C++ Core provides fixed-step two-player simulation, three configurable robot archetypes, 18 discrete actions, kinematic box pushing/collision, simultaneous combat, cooldown/regen and exact HP-ratio timeout results. UE5 supplies a temporary local two-player debug viewer, keyboard adapter and rule-based Tank, Scout and Ranged teachers. Scout continues fleeing toward the farthest reachable protected position during recovery rather than stopping at the old safety distance. Fixture values and collision details are provisional, not final gameplay balance. Observation v1 is implemented in the Core. The Core also provides a `Policy` interface, and an optional pybind11 module with batched `VecArena` plus the Python training environment `rloop_rl` (reward v0, baseline opponents) live in `RL/` (see below). Replay serialization/regression integration (#8) and DQN training are separate work.
 
 ## Headless build and test
 
@@ -25,16 +25,16 @@ cmake --build build-headless --config Release
 ctest --test-dir build-headless -C Release --output-on-failure
 ```
 
-CTest: world_simulation, kinematics, combat, controllers, velocity, line_of_sight, observation, policy, observation_golden, tank_teacher, scout_teacher. CMake and UE5 compile the same Core sources in `Source/RLOOP_RobotArena/`.
+CTest: world_simulation, kinematics, combat, controllers, velocity, line_of_sight, observation, policy, observation_golden, tank_teacher, scout_teacher, ranged_teacher. CMake and UE5 compile the same Core sources in `Source/RLOOP_RobotArena/`.
 
 ## Python module (optional)
 
-`-DRLOOP_BUILD_PYTHON=ON` additionally builds the pybind11 module `rloop_native` (batched `VecArena` for training). It is off by default and is not part of CI. Build, install and usage are in [RL/README.md](RL/README.md).
+`-DRLOOP_BUILD_PYTHON=ON` additionally builds the pybind11 module `rloop_native` (batched `VecArena` for training). It is off by default and is not part of CI. The pure-Python training environment `RL/rloop_rl` (reward v0, baseline opponents) runs on top of it. Build, install and usage are in [RL/README.md](RL/README.md).
 
 ## Editor configuration (UE5.6)
 
-Under Arena Map, edit the inline Map Config or select an ArenaMapData asset (one instance per map). Under Robot Abilities, edit Tank/Scout/Ranged inline or select a shared RobotAbilityData asset. Assigned assets take precedence. Restart PIE to load edits. See the [configuration guide](docs/core-simulation-v2.md#editor-configuration-and-reusable-instances) for creating assets and migrating older actor overrides.
+In BP_Arena Class Defaults or the placed Arena actor's Details panel, edit Arena Map > Map Config and Robot Abilities > Robot Abilities (Tank/Scout/Ranged) directly. Restart PIE to load edits. See the [configuration guide](docs/core-simulation-v2.md#editor-configuration-and-reusable-instances).
 
 ## Local PvP / teacher debug (UE5.6)
 
-Compile the project, place one Arena actor in a level, enable Local PvP, Use Debug Camera and Draw Debug Arena, start Play in Editor and focus the viewport. Player 0: WASD + Space; Player 1: IJKL + Right Ctrl; R restarts. Under Arena Map > Map Config (or the assigned Map Asset > Config), set either Player0 (blue) or Player1 (red) > Controller Type to Tank Teacher or Scout Teacher for PvC, or choose teachers for both slots for CvC. Each teacher spawns its matching role using the selected ability configuration; Keyboard preserves the selected Robot Type. Keep Local PvP enabled for all these local debug modes. The top-down viewer displays robot HP/cooldowns, live obstacles, laser events and match result. See the [debug guide and manual checklist](docs/core-simulation-v2.md#ue5-local-debug-pvp). The viewer is temporary debug presentation, not production UE assets.
+Compile the project, place one Arena actor in a level, enable Local PvP, Use Debug Camera and Draw Debug Arena, start Play in Editor and focus the viewport. Player 0: WASD + Space; Player 1: IJKL + Right Ctrl; R restarts. Under Arena Map > Map Config, set either Player0 (blue) or Player1 (red) > Controller Type to Tank Teacher, Scout Teacher or Ranged Teacher for PvC, or choose teachers for both slots for CvC. Each teacher spawns its matching role using the selected ability configuration; Keyboard preserves the selected Robot Type. Ranged normally kites, but inside the opponent's attack range it prioritizes buffered escape while retaining independent fire requests. Keep Local PvP enabled for all these local debug modes. The top-down viewer displays robot HP/cooldowns, live obstacles, laser events and match result. See the [debug guide and manual checklist](docs/core-simulation-v2.md#ue5-local-debug-pvp). The viewer is temporary debug presentation, not production UE assets.

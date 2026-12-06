@@ -35,6 +35,7 @@ void detour(ObstacleType type,std::size_t player) {
 }
 int main() {
     ArenaConfig c;
+    c.map.obstacles.clear();
     c.map.robots[0]={{-390,0},RobotType::Scout};
     c.map.robots[1]={{390,0},RobotType::Tank};
     CoreArena arena; REQUIRE(arena.reset(1,c)==ResetStatus::Ready);
@@ -96,8 +97,8 @@ int main() {
             full=e.resultCode==AttackResult::Hit;
         REQUIRE(full);
     }
-    // Fixed cover is not a stopping condition until the distance buffer
-    // is reached. Remain protected and increase separation where possible.
+    // Neither fixed cover nor the old distance buffer is a stopping
+    // condition. Remain protected and seek the farthest reachable position.
     c.map.obstacles={{1,ObstacleType::Fixed,{0,0},{20,100}}};
     REQUIRE(arena.reset(1,c)==ResetStatus::Ready);
     teacher=ScoutTeacherController(c);
@@ -120,8 +121,35 @@ int main() {
     }
     REQUIRE(separation(s)>=target);
     REQUIRE(s.robots[0].position.x<initial.x);
+    const double atBuffer=separation(s);
+    a=decide(teacher,s,0);
+    REQUIRE(!a.attack && (a.movement.x!=0 || a.movement.y!=0));
+    // Keep recovering even after cooldown if the HP ratio is behind.
+    s.robots[0].cooldownTicks=0;
+    s.robots[0].hp=30*hpScale; s.robots[1].hp=150*hpScale;
+    const double hw=s.width/2-s.robots[0].halfExtent;
+    const double hh=s.height/2-s.robots[0].halfExtent;
+    const double maximum=std::hypot(hw+std::abs(s.robots[1].position.x),
+                                    hh+std::abs(s.robots[1].position.y));
+    for(int i=0;i<240 && separation(s)<maximum-1e-5;++i) {
+        a=decide(teacher,s,0);
+        REQUIRE(!a.attack);
+        DecodedActions actions{}; actions[0]=a;
+        const auto moved=resolveMovement(c,s.robots,s.obstacles,actions);
+        s.robots[0].position=moved.positions[0];
+        ++s.tick;
+        REQUIRE(computeLineOfSight(s.robots[0].position,s.robots[1].position,s.obstacles).blockedByFixed
+                || separation(s)>c.robotTypes[0].attackRange);
+        if(a.movement.x==0 && a.movement.y==0) break;
+    }
+    REQUIRE(separation(s)>atBuffer+100);
+    REQUIRE(separation(s)>=maximum-1e-5);
     a=decide(teacher,s,0);
     REQUIRE(!a.attack && a.movement.x==0 && a.movement.y==0);
+    // The original recovery termination is unchanged even at the farthest corner.
+    ++s.tick; s.robots[0].hp=s.robots[0].maxHp;
+    a=decide(teacher,s,0);
+    REQUIRE(!a.attack && (a.movement.x!=0 || a.movement.y!=0));
     // In a narrow arena with no attainable buffered distance, move as
     // far from the opponent as protected geometry allows.
     c.map.width=400; c.map.height=300;
@@ -132,5 +160,21 @@ int main() {
     a=decide(teacher,s,0);
     REQUIRE(!a.attack && (a.movement.x!=0 || a.movement.y!=0));
     REQUIRE(teacher.action(s,2).value==0);
+    // A Scout already outside the old safety radius in an open arena
+    // must still flee, for either player slot. The default shared
+    // buffered retreat remains unchanged for other callers.
+    c=ArenaConfig{};
+    c.map.obstacles.clear();
+    for(std::size_t player=0;player<2;++player) {
+        c.map.robots[player]={{-300,0},RobotType::Scout};
+        c.map.robots[1-player]={{300,0},RobotType::Tank};
+        REQUIRE(arena.reset(1,c)==ResetStatus::Ready);
+        teacher=ScoutTeacherController(c);
+        s=arena.state();
+        s.robots[player].cooldownTicks=10;
+        REQUIRE(separation(s)>c.robotTypes[0].attackRange+50);
+        a=decide(teacher,s,player);
+        REQUIRE(!a.attack && a.movement.x<0);
+    }
     std::cout<<"scout teacher passed\n";
 }

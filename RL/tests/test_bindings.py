@@ -18,6 +18,7 @@ ROLES = {"tank": rn.RobotType.Tank, "scout": rn.RobotType.Scout, "ranged": rn.Ro
 
 def load_episode(path):
     config = rn.ArenaConfig()
+    config.map.obstacles.clear()
     episode = {"config": config, "actions": [], "repeat": 1, "seed": 0, "checkpoint_every": 1}
     for line in open(path):
         parts = line.split()
@@ -36,6 +37,17 @@ def load_episode(path):
             config.max_ticks = int(args[0])
         elif key == "map":
             config.map.width, config.map.height = float(args[0]), float(args[1])
+        elif key == "role":
+            role, hp, damage, cooldown, reach, speed, regen, extent = args
+            index = {"tank": 0, "scout": 1, "ranged": 2}[role]
+            r = config.robot_types[index]
+            r.max_hp = int(hp) * rn.HP_SCALE
+            r.attack_damage = int(damage) * rn.HP_SCALE
+            r.cooldown_ms = int(cooldown)
+            r.attack_range = float(reach)
+            r.move_speed = float(speed)
+            r.regen_per_second = int(regen) * rn.HP_SCALE
+            r.half_extent = float(extent)
         elif key == "robot":
             config.map.robots[int(args[0])] = rn.RobotConfig(rn.Vec2(float(args[2]), float(args[3])), ROLES[args[1]])
         elif key == "obstacle":
@@ -189,6 +201,7 @@ def random_configs(n, rng):
     roles = [rn.RobotType.Tank, rn.RobotType.Scout, rn.RobotType.Ranged]
     for _ in range(n):
         c = rn.ArenaConfig()
+        c.map.obstacles.clear()
         c.max_ticks = int(rng.integers(30, 120))
         c.map.robots = [rn.RobotConfig(rn.Vec2(-300, -50), roles[rng.integers(3)]), rn.RobotConfig(rn.Vec2(300, 60), roles[rng.integers(3)])]
         slots = [(-150, -250), (150, -250), (-150, 250), (150, 250)]  # jitter stays inside each slot: no overlaps
@@ -311,11 +324,22 @@ def test_config_containers_have_reference_semantics():
     assert config.map.robots[1].type == rn.RobotType.Ranged and config.robot_types[0].max_hp == 150 * rn.HP_SCALE
     clone = copy.deepcopy(config)
     clone.map.robots[1].type = rn.RobotType.Tank
-    clone.map.obstacles.append(rn.Obstacle(1, rn.ObstacleType.Fixed, rn.Vec2(0, 100), rn.Vec2(10, 10)))
-    assert config.map.robots[1].type == rn.RobotType.Ranged and len(config.map.obstacles) == 0
+    clone.map.obstacles.append(rn.Obstacle(6, rn.ObstacleType.Fixed, rn.Vec2(0, 100), rn.Vec2(10, 10)))
+    assert config.map.robots[1].type == rn.RobotType.Ranged and len(config.map.obstacles) == 5 and len(clone.map.obstacles) == 6
     with pytest.raises(ValueError, match="exactly 2"):
         config.map.robots = [rn.RobotConfig()]
     defaults = rn.ArenaConfig()
     assert (defaults.tick_rate_hz, defaults.max_ticks, defaults.map.width) == (60, 3600, 1300.0)
-    assert defaults.robot_types[2].attack_range == 750.0
-    assert defaults.map.robots[0].spawn.x == -390.0
+    assert defaults.robot_types[2].attack_range == 650.0
+    assert defaults.map.robots[0].spawn.x == -400.0
+    assert defaults.map.robots[0].type == rn.RobotType.Ranged
+    assert defaults.map.robots[1].spawn.x == 400.0
+    assert defaults.map.robots[1].type == rn.RobotType.Scout
+    assert [(o.id, o.type, o.center.x, o.center.y, o.half_extent.x, o.half_extent.y)
+            for o in defaults.map.obstacles] == [
+        (1, rn.ObstacleType.Fixed, 0, 400, 450, 50),
+        (2, rn.ObstacleType.Movable, 0, 200, 40, 40),
+        (3, rn.ObstacleType.Fixed, 0, -200, 50, 250),
+        (4, rn.ObstacleType.Movable, -300, 0, 40, 40),
+        (5, rn.ObstacleType.Movable, 300, 0, 40, 40),
+    ]

@@ -18,6 +18,7 @@ import rloop_native as rn
 
 def make_config(first, second):
     config = rn.ArenaConfig()
+    config.map.obstacles.clear()
     config.map.robots = [rn.RobotConfig(rn.Vec2(-390, 0), first), rn.RobotConfig(rn.Vec2(390, 0), second)]
     for i in range(10):
         x = -550.0 + i * 1100.0 / 9.0

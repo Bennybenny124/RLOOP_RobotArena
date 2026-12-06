@@ -5,6 +5,11 @@ repeat 6
 tick_rate 60
 max_ticks 3600
 map 1300 1100
+# Explicit role parameters keep this regression episode independent of gameplay balance changes.
+# role <type> <HP> <damage> <cooldown ms> <range cm> <speed cm/s> <regen HP/s> <half extent cm>
+role tank 200 20 500 450 300 5 25
+role scout 120 35 1800 300 420 15 25
+role ranged 90 15 800 750 280 3 25
 robot 0 scout -300 0
 robot 1 ranged 300 0
 obstacle 1 fixed 0 200 60 60

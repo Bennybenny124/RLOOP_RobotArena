@@ -83,13 +83,13 @@ int main() {
 
     // Literal values (Tank self, Scout opponent).
     {
-        RobotStateV3 a = robot(RobotType::Tank, 0, 0), b = robot(RobotType::Scout, 225, 0);
-        a.hp = 100 * hpScale; a.cooldownTicks = 15; a.quietTicks = 90; a.velocity = {150, -75};
+        RobotStateV3 a = robot(RobotType::Tank, 0, 0), b = robot(RobotType::Scout, 150, 0);
+        a.hp = 100 * hpScale; a.cooldownTicks = 18; a.quietTicks = 90; a.velocity = {120, -60};
         b.hp = 30 * hpScale; b.cooldownTicks = 54; b.quietTicks = 180; b.velocity = {-210, 0};
         WorldStateV3 s = baseState(a, b); s.tick = 900;
         const auto v = observe(s, 0).vec;
         const float want[16] = {0.5f, 0.5f, 0.5f, 0.5f, -0.25f, 0.25f, 0.5f, 0.0f, -0.5f, 0.0f,
-                                0.5f, 0.0f, 0.5f, 0.75f, 1.0f, 0.75f};
+                                0.5f, 0.0f, 0.5f, 0.5f, 1.0f, 0.75f};
         for (int k = 0; k < 16; ++k) REQUIRE(near(v[k], want[k]));
     }
 
@@ -186,7 +186,7 @@ int main() {
                               {-625, 0, 16, false, 0.0, 1.0}, {-300, 0, 6, true, 0.5, 0.0},
                               {-300, 0, 4, false, 0.0, 1.0, true}};  // free, blocked, outer/fixed sliding, pushing
         for (const Case& k : cases) {
-            ArenaConfig c; c.map.robots[p] = {{k.x, k.y}, RobotType::Tank}; c.map.robots[1 - p] = {{400, 400}, RobotType::Scout};
+            ArenaConfig c; c.map.obstacles.clear(); c.map.robots[p] = {{k.x, k.y}, RobotType::Tank}; c.map.robots[1 - p] = {{400, 400}, RobotType::Scout};
             if (k.pushBox) c.map.obstacles = {box(1, ObstacleType::Movable, k.x + 75, k.y, 50, 50)};
             if (k.fixedWall) c.map.obstacles = {box(1, ObstacleType::Fixed, k.x + 75, k.y, 50, 50)};
             CoreArena arena; REQUIRE(arena.reset(1, c) == ResetStatus::Ready);

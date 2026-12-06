@@ -11,18 +11,21 @@ FArenaMapConfig::FArenaMapConfig()
     Player1.RobotType = static_cast<ERloopRobotType>(Defaults.robots[1].type);
     Player1.Position = FVector2D(Defaults.robots[1].spawn.x, Defaults.robots[1].spawn.y);
 
-    // Preserve the existing UE debug map as the default editable fixture.
-    FArenaMapObstacle Fixed;
-    Fixed.Id = 1;
-    Fixed.Center = FVector2D(-150.0, 180.0);
-    Fixed.HalfExtent = FVector2D(80.0, 50.0);
-    Obstacles.Add(Fixed);
-    FArenaMapObstacle Movable;
-    Movable.Id = 2;
-    Movable.bMovable = true;
-    Movable.Center = FVector2D(150.0, -180.0);
-    Movable.HalfExtent = FVector2D(60.0, 60.0);
-    Obstacles.Add(Movable);
+    // Controller selection belongs to UE; the Core stores robot roles only.
+    Player0.ControllerType = ERloopControllerType::RangedTeacher;
+    Player1.ControllerType = ERloopControllerType::ScoutTeacher;
+
+    // Use the same default layout as headless C++ and Python.
+    Obstacles.Reserve(static_cast<int32>(Defaults.obstacles.size()));
+    for (const auto& Obstacle : Defaults.obstacles)
+    {
+        FArenaMapObstacle Entry;
+        Entry.Id = static_cast<int32>(Obstacle.id);
+        Entry.bMovable = Obstacle.type == rloop::ObstacleType::Movable;
+        Entry.Center = FVector2D(Obstacle.center.x, Obstacle.center.y);
+        Entry.HalfExtent = FVector2D(Obstacle.halfExtent.x, Obstacle.halfExtent.y);
+        Obstacles.Add(Entry);
+    }
 }
 
 bool FArenaMapConfig::ToCore(rloop::MapConfig& Out, FString& Error) const
@@ -35,14 +38,16 @@ bool FArenaMapConfig::ToCore(rloop::MapConfig& Out, FString& Error) const
     {
         const auto Controller = Spawns[Index]->ControllerType;
         if (Controller != ERloopControllerType::Keyboard && Controller != ERloopControllerType::TankTeacher &&
-            Controller != ERloopControllerType::ScoutTeacher)
+            Controller != ERloopControllerType::ScoutTeacher &&
+            Controller != ERloopControllerType::RangedTeacher)
         {
             Error = TEXT("Invalid controller selection");
             return false;
         }
         const auto Role = Controller == ERloopControllerType::TankTeacher
             ? rloop::RobotType::Tank : Controller == ERloopControllerType::ScoutTeacher
-            ? rloop::RobotType::Scout : static_cast<rloop::RobotType>(Spawns[Index]->RobotType);
+            ? rloop::RobotType::Scout : Controller == ERloopControllerType::RangedTeacher
+            ? rloop::RobotType::Ranged : static_cast<rloop::RobotType>(Spawns[Index]->RobotType);
         Converted.robots[Index] = {{Spawns[Index]->Position.X, Spawns[Index]->Position.Y}, Role};
     }
     if (Obstacles.Num() > 256)
@@ -50,6 +55,8 @@ bool FArenaMapConfig::ToCore(rloop::MapConfig& Out, FString& Error) const
         Error = TEXT("At most 256 obstacles are supported");
         return false;
     }
+    // The editor array replaces the Core defaults, including an empty array.
+    Converted.obstacles.clear();
     Converted.obstacles.reserve(Obstacles.Num());
     for (const FArenaMapObstacle& Obstacle : Obstacles)
     {

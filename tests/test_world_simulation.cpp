@@ -36,8 +36,46 @@ bool equal(const EventV2& a, const EventV2& b) {
 }
 
 int main() {
+    // Check all role defaults, including the unchanged Scout.
+    const auto roles = defaultRobotTypes();
+    const std::array<RobotTypeConfig, 3> expectedRoles{{
+        {200*hpScale, 25*hpScale, 600, 300, 240, 10*hpScale, 25},
+        {120*hpScale, 35*hpScale, 1800, 300, 420, 15*hpScale, 25},
+        {120*hpScale, 10*hpScale, 350, 650, 200, 5*hpScale, 25}
+    }};
+    for (std::size_t i = 0; i < roles.size(); ++i) {
+        const auto& a = roles[i];
+        const auto& b = expectedRoles[i];
+        REQUIRE(a.maxHp == b.maxHp && a.attackDamage == b.attackDamage &&
+                a.cooldownMs == b.cooldownMs && a.attackRange == b.attackRange &&
+                a.moveSpeed == b.moveSpeed && a.regenPerSecond == b.regenPerSecond &&
+                a.halfExtent == b.halfExtent);
+    }
+    // Verify the shared default layout independently of the open-arena fixture.
+    {
+        CoreArena defaultArena;
+        REQUIRE(defaultArena.reset(0, ArenaConfig{}) == ResetStatus::Ready);
+        const auto state = defaultArena.state();
+        REQUIRE(state.width == 1300 && state.height == 1100);
+        REQUIRE(state.robots[0].type == RobotType::Ranged && equal(state.robots[0].position, {-400, 0}));
+        REQUIRE(state.robots[1].type == RobotType::Scout && equal(state.robots[1].position, {400, 0}));
+        const std::vector<ObstacleStateV1> expected{
+            {1, ObstacleType::Fixed, {0, 400}, {450, 50}},
+            {2, ObstacleType::Movable, {0, 200}, {40, 40}},
+            {3, ObstacleType::Fixed, {0, -200}, {50, 250}},
+            {4, ObstacleType::Movable, {-300, 0}, {40, 40}},
+            {5, ObstacleType::Movable, {300, 0}, {40, 40}}
+        };
+        REQUIRE(state.obstacles.size() == expected.size());
+        for (std::size_t i = 0; i < expected.size(); ++i) {
+            const auto& a = state.obstacles[i];
+            const auto& b = expected[i];
+            REQUIRE(a.id == b.id && a.type == b.type && equal(a.center, b.center) && equal(a.halfExtent, b.halfExtent));
+        }
+    }
     ArenaConfig config;
-    config.map.robots[1].type = RobotType::Tank;
+    config.map.obstacles.clear();
+    config.map.robots = {{{{-390, 0}, RobotType::Tank}, {{390, 0}, RobotType::Tank}}};
     for (int i = 0; i < 18; ++i) {
         DecodedAction decoded;
         REQUIRE(decodeAction({i}, decoded));
@@ -80,7 +118,7 @@ int main() {
         REQUIRE(equal(x.state.robots[0].position, z.state.robots[1].position));
         REQUIRE(equal(x.state.robots[1].position, z.state.robots[0].position));
         if (t == 0) {
-            REQUIRE(equal(x.state.robots[0].position, {-395, 0}));
+            REQUIRE(equal(x.state.robots[0].position, {-394, 0}));
             REQUIRE(x.events.size() == 2 && x.events[0].kind == EventKind::Moved);
         }
         if (t == 299) REQUIRE(equal(x.state.robots[0].position, {-625, 0}));

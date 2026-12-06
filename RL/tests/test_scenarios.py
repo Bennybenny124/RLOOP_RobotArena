@@ -1,0 +1,62 @@
+import pytest
+import rloop_native as rn
+
+from rloop_rl import ScenarioSampler, parse_matchup
+
+
+def test_parse_matchup():
+    assert parse_matchup("ranged_vs_tank") == (rn.RobotType.Ranged, rn.RobotType.Tank)
+    assert parse_matchup("scout_vs_ranged") == (rn.RobotType.Scout, rn.RobotType.Ranged)
+    for bad in ("tank_vs_tank", "ranged-tank", "ranged_vs_mage", "ranged_vs_tank_vs_scout"):
+        with pytest.raises(ValueError):
+            parse_matchup(bad)
+
+
+def test_jittered_configs_pass_core_validation_and_are_mirrored():
+    sampler = ScenarioSampler("ranged_vs_tank", jitter_cm=30.0)
+    default = rn.ArenaConfig()
+    d0, d1 = (r.spawn for r in default.map.robots)
+    arena = rn.Arena()
+    sides = set()
+    for seed in range(1000):
+        scenario = sampler.sample(seed)
+        arena.reset(seed, scenario.config)  # raises ValueError on an invalid config
+        robots = scenario.config.map.robots
+        side = scenario.learner_side
+        sides.add(side)
+        assert robots[side].type == rn.RobotType.Ranged and robots[1 - side].type == rn.RobotType.Tank
+        dx, dy = robots[0].spawn.x - d0.x, robots[0].spawn.y - d0.y
+        assert abs(dx) <= 30 and abs(dy) <= 30
+        assert robots[1].spawn.x == pytest.approx(d1.x - dx) and robots[1].spawn.y == pytest.approx(d1.y + dy)
+        assert len(scenario.config.map.obstacles) == len(default.map.obstacles)
+    assert sides == {0, 1}
+
+
+def test_zero_jitter_keeps_default_spawns_and_does_not_touch_the_base():
+    sampler = ScenarioSampler("ranged_vs_tank", jitter_cm=0.0, learner_side=1)
+    default = rn.ArenaConfig()
+    for seed in range(20):
+        scenario = sampler.sample(seed)
+        assert scenario.learner_side == 1
+        for got, want in zip(scenario.config.map.robots, default.map.robots):
+            assert (got.spawn.x, got.spawn.y) == (want.spawn.x, want.spawn.y)
+    base = sampler.base_config.map.robots
+    assert (base[0].type, base[1].type) == (default.map.robots[0].type, default.map.robots[1].type)
+
+
+def test_sampling_is_deterministic_per_seed():
+    a, b = ScenarioSampler("ranged_vs_tank"), ScenarioSampler("ranged_vs_tank")
+    for seed in (0, 1, 2**63 + 5):
+        x, y = a.sample(seed), b.sample(seed)
+        assert x.learner_side == y.learner_side
+        assert [(r.spawn.x, r.spawn.y) for r in x.config.map.robots] == [(r.spawn.x, r.spawn.y) for r in y.config.map.robots]
+
+
+def test_jitter_needs_mirrored_spawns():
+    config = rn.ArenaConfig()
+    config.map.robots[1].spawn = rn.Vec2(300, 0)
+    with pytest.raises(ValueError):
+        ScenarioSampler("ranged_vs_tank", jitter_cm=10, base_config=config)
+    ScenarioSampler("ranged_vs_tank", jitter_cm=0, base_config=config)
+    with pytest.raises(ValueError):
+        ScenarioSampler("ranged_vs_tank", learner_side=2)
