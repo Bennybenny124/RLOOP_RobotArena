@@ -7,7 +7,8 @@ import numpy as np
 import pytest
 import rloop_native as rn
 
-from rloop_rl import ChaseFireOpponent, ConstantOpponent, ScenarioSampler, make_policy, run_matches, summarize
+from rloop_rl import (ChaseFireOpponent, ConstantOpponent, NativeTeacher, ScenarioSampler, make_policy, run_matches,
+                      summarize)
 from rloop_rl.match_runner import ATTACK_RESULTS, wilson_interval
 from rl_replay import empty_map_config
 
@@ -16,19 +17,24 @@ RL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def replay_match(record, a, b, matchup, jitter_cm, repeat, base_config=None):
     """Plays the match of `record` again on a single rn.Arena with the same policies and
-    returns the same statistics, collected from the Core events."""
+    returns the same statistics, collected from the Core events. A NativeTeacher player is an
+    rn.Teacher asked every tick from the pre-tick state."""
     side = record["a_side"]
     config = ScenarioSampler(matchup, jitter_cm, learner_side=side, base_config=base_config).sample(record["seed"]).config
     arena = rn.Arena()
     arena.reset(record["seed"], config)
+    teachers = {p: rn.Teacher(config, p) for policy, p in ((a, side), (b, 1 - side)) if isinstance(policy, NativeTeacher)}
     dealt, healed = [0, 0], [0, 0]
     attacks = np.zeros((2, len(ATTACK_RESULTS)), dtype=np.int64)
     while not arena.is_terminal():
         actions = [0, 0]
         for policy, p in ((a, side), (b, 1 - side)):
-            probe, vec = arena.observe(p)
-            actions[p] = int(policy.act(probe[None], vec[None])[0])
+            if p not in teachers:
+                probe, vec = arena.observe(p)
+                actions[p] = int(policy.act(probe[None], vec[None])[0])
         for _ in range(repeat):
+            for p, teacher in teachers.items():
+                actions[p] = teacher.action(arena.state())
             for e in arena.step(*actions).events:
                 if e.kind == rn.EventKind.Attack:
                     attacks[e.player, int(e.result_code)] += 1
@@ -69,6 +75,9 @@ def _policy(spec):
     ("tank_vs_ranged", "chase_fire", "chase_fire", True, {"win"}),
     ("scout_vs_ranged", "chase_fire", "constant:9", True, {"loss"}),
     ("ranged_vs_tank", "chase_then_idle", "constant:0", True, {"win"}),        # timeout win, tank heals
+    ("ranged_vs_tank", "teacher", "teacher", False, {"loss"}),
+    ("ranged_vs_tank", "chase_fire", "teacher", False, {"loss"}),
+    ("tank_vs_ranged", "teacher", "constant:17", True, {"win"}),
 ])
 def test_records_match_an_arena_replay(matchup, a, b, empty, expected):
     base = empty_map_config(max_ticks=900) if empty else None
@@ -160,7 +169,8 @@ def test_wilson_interval():
 
 
 def test_invalid_use_is_rejected():
-    for spec in ("", "chase", "random:x", "constant", "constant:18", "chase_fire:1"):
+    assert isinstance(make_policy("teacher"), NativeTeacher)
+    for spec in ("", "chase", "random:x", "constant", "constant:18", "chase_fire:1", "teacher:1"):
         with pytest.raises(ValueError):
             make_policy(spec)
     with pytest.raises(ValueError):
@@ -189,3 +199,13 @@ def test_cli_writes_json(tmp_path):
     assert data["observation_spec"]["fingerprint"] == rn.observation_spec()["fingerprint"]
     assert [r["a_side"] for r in data["canonical"]["records"]] == [0, 1]
     assert data["canonical"]["settings"]["jitter_cm"] == 0.0
+
+
+def test_cli_runs_teachers(tmp_path):
+    path = tmp_path / "teachers.json"
+    subprocess.run(
+        [sys.executable, os.path.join(RL_DIR, "tools", "match.py"), "--matchup", "ranged_vs_tank", "--a", "teacher",
+         "--b", "teacher", "--games", "2", "--json", str(path)],
+        capture_output=True, text=True, env=os.environ.copy(), check=True)
+    data = json.loads(path.read_text())
+    assert data["summary"]["matches"] == 4 and data["summary"]["loss"] == 4
