@@ -83,3 +83,7 @@ DerivedDataCache/*
 # Python bytecode and pytest cache
 __pycache__/
 .pytest_cache/
+
+# Local Python environment and training outputs (checkpoints, metrics)
+/.venv/
+/runs/
