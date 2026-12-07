@@ -1,0 +1,6 @@
+# Python packages for rloop_rl, its tests and DQN training. rloop_native is built with CMake
+# (see RL/README.md). torch is listed without a CUDA variant: to train on a GPU, first install
+# the torch wheel for your CUDA version from the PyTorch index (RL/README.md, "Training").
+numpy>=1.24
+pytest>=7
+torch>=2.1
