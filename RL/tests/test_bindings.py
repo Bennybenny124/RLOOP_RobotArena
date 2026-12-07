@@ -330,7 +330,7 @@ def test_config_containers_have_reference_semantics():
     with pytest.raises(ValueError, match="exactly 2"):
         config.map.robots = [rn.RobotConfig()]
     defaults = rn.ArenaConfig()
-    assert defaults.map.random_box_count == 1
+    assert defaults.map.random_box_count == 3
     assert (defaults.tick_rate_hz, defaults.max_ticks, defaults.map.width) == (60, 3600, 1300.0)
     # Verify that Python sees all shared Core role defaults.
     expected = [(180, 25, 600, 300, 240, 10, 25),

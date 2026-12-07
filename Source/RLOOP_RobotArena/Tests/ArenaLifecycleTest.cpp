@@ -24,7 +24,7 @@ bool FArenaLifecycleTest::RunTest(const FString&)
     TestTrue(TEXT("Start"), Arena->StartMatchWithConfig(Map, Abilities));
     TestTrue(TEXT("Valid snapshot"), Arena->HasValidSnapshot());
     const auto FirstSeed = Arena->GetCurrentSnapshot().seed;
-    TestEqual(TEXT("Default adds one random box"), int32(Arena->GetCurrentSnapshot().obstacles.size()), Map.Obstacles.Num() + 1);
+    TestEqual(TEXT("Default adds three random boxes"), int32(Arena->GetCurrentSnapshot().obstacles.size()), Map.Obstacles.Num() + 3);
     Arena->AdvanceMatch(0.06, Idle);
     TestEqual(TEXT("Three committed ticks"), uint64(Arena->GetCurrentSnapshot().tick), uint64(3));
     const auto& Batch = Arena->GetAdvancedTicks();
@@ -42,7 +42,7 @@ bool FArenaLifecycleTest::RunTest(const FString&)
     TestEqual(TEXT("No accumulated paused time"), uint64(Arena->GetCurrentSnapshot().tick), uint64(3));
     TestTrue(TEXT("Restart"), Arena->RestartMatch());
     TestTrue(TEXT("Restart samples a new seed"), Arena->GetCurrentSnapshot().seed != FirstSeed);
-    TestEqual(TEXT("Restart does not accumulate boxes"), int32(Arena->GetCurrentSnapshot().obstacles.size()), Map.Obstacles.Num() + 1);
+    TestEqual(TEXT("Restart does not accumulate boxes"), int32(Arena->GetCurrentSnapshot().obstacles.size()), Map.Obstacles.Num() + 3);
     TestEqual(TEXT("Restart resets tick"), uint64(Arena->GetCurrentSnapshot().tick), uint64(0));
     TestTrue(TEXT("Restart clears events"), Arena->GetAdvancedTicks().empty());
     Arena->StopMatch();

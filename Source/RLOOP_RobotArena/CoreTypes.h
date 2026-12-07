@@ -42,7 +42,7 @@ struct MapConfig {
         {5, ObstacleType::Movable, {300.0, 0.0}, {40.0, 40.0}}
     };
     // Additional 80 cm movable boxes sampled at reset, not part of the authored layout.
-    std::int32_t randomBoxCount = 1;
+    std::int32_t randomBoxCount = 3;
 };
 
 struct ArenaConfig {

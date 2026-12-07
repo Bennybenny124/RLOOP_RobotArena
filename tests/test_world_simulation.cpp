@@ -67,7 +67,7 @@ int main() {
             {4, ObstacleType::Movable, {-300, 0}, {40, 40}},
             {5, ObstacleType::Movable, {300, 0}, {40, 40}}
         };
-        REQUIRE(state.obstacles.size() == expected.size() + 1);
+        REQUIRE(state.obstacles.size() == expected.size() + 3);
         REQUIRE(state.obstacles.back().type == ObstacleType::Movable);
         REQUIRE(equal(state.obstacles.back().halfExtent, {40, 40}));
         for (std::size_t i = 0; i < expected.size(); ++i) {
@@ -79,7 +79,7 @@ int main() {
     // Random layouts are additive, seeded, collision-free, and transactional.
     {
         ArenaConfig c;
-        REQUIRE(c.map.randomBoxCount == 1);
+        REQUIRE(c.map.randomBoxCount == 3);
         c.map.randomBoxCount = 8;
         CoreArena arena, replay;
         for (std::uint64_t seed = 0; seed < 20; ++seed) {
