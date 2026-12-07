@@ -6,7 +6,7 @@ jitter) and the reward live here, never in the Core.
 """
 from .env import TrainEnv
 from .match_runner import MatchReport, run_matches, summarize
-from .opponents import ChaseFireOpponent, ConstantOpponent, RandomOpponent
+from .opponents import ChaseFireOpponent, ConstantOpponent, NativeTeacher, RandomOpponent
 from .policy import Policy
 from .policy_specs import make_policy
 from .reward import RewardWeights, compute_reward
@@ -16,6 +16,7 @@ __all__ = [
     "ChaseFireOpponent",
     "ConstantOpponent",
     "MatchReport",
+    "NativeTeacher",
     "Policy",
     "RandomOpponent",
     "RewardWeights",

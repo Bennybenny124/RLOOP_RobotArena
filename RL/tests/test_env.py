@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 import rloop_native as rn
 
-from rloop_rl import ChaseFireOpponent, RandomOpponent, RewardWeights, ScenarioSampler, TrainEnv
+from rloop_rl import ChaseFireOpponent, NativeTeacher, RandomOpponent, RewardWeights, ScenarioSampler, TrainEnv
 from rl_replay import empty_map_config, replay, run_recorded
 
 
@@ -87,3 +87,23 @@ def test_invalid_use_is_rejected():
         env.step(np.array([0, 18]))
     with pytest.raises(ValueError):
         TrainEnv(0, short_sampler(), RandomOpponent(0))
+
+
+@pytest.mark.parametrize("empty", [False, True])
+def test_native_teacher_opponent_matches_an_arena_replay(empty):
+    sampler = short_sampler(max_ticks=600, empty=empty)
+    env = TrainEnv(3, sampler, NativeTeacher(), RewardWeights(), repeat=6, seed=11)
+    episodes = run_recorded(env, RandomOpponent(4), n_episodes=9)
+    sides, results, later = set(), set(), 0
+    for episode in episodes:
+        side, initial, steps, final = replay(episode, sampler, env.repeat, native_opponent=True)
+        sides.add(side)
+        results.add(episode["record"]["result"])
+        later += episode["record"]["episode"] > 0  # started by an auto-reset
+        assert all(int(joint[1 - side]) == -1 for joint in episode["joint_actions"])
+        np.testing.assert_array_equal(episode["initial_vec"], initial[1])
+        for (probe, vec, _), got_probe, got_vec in zip(steps, episode["terminal_probe"], episode["terminal_vec"]):
+            np.testing.assert_array_equal(got_probe, probe)
+            np.testing.assert_array_equal(got_vec, vec)
+        assert episode["record"]["ticks"] == final.tick
+    assert sides == {0, 1} and later >= 3 and "loss" in results

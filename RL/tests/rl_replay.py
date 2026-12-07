@@ -41,19 +41,24 @@ def _fresh(probe, vec):
             "learner_side": [], "initial_probe": probe.copy(), "initial_vec": vec.copy()}
 
 
-def replay(episode, sampler, repeat):
+def replay(episode, sampler, repeat, native_opponent=False):
     """Replays one recorded episode on rn.Arena. Returns per-step (probe, vec, hp [2]) of the
-    learner side and the final state."""
+    learner side and the final state. With native_opponent, the opponent is an rn.Teacher
+    asked every tick from the pre-tick state instead of the recorded opponent action."""
     record = episode["record"]
     scenario = sampler.sample(record["seed"])
     side = scenario.learner_side
     arena = rn.Arena()
     arena.reset(record["seed"], scenario.config)
+    teacher = rn.Teacher(scenario.config, 1 - side) if native_opponent else None
     steps = []
     initial = arena.observe(side)
-    for a0, a1 in episode["joint_actions"]:
+    for joint in episode["joint_actions"]:
+        actions = [int(joint[0]), int(joint[1])]
         for _ in range(repeat):
-            arena.step(int(a0), int(a1))
+            if teacher is not None:
+                actions[1 - side] = teacher.action(arena.state())
+            arena.step(*actions)
             if arena.is_terminal():
                 break
         probe, vec = arena.observe(side)

@@ -52,8 +52,8 @@ Types: `Vec2`, `Obstacle` (`id`, `type`, `center`, `half_extent`), `RobotTypeCon
 
 `VecArena(n_envs, num_threads=1)`:
 
-- `reset_envs(indices, seeds, configs)` is atomic: every config is validated first, and a bad one raises `ValueError` naming the env without touching any env. It also fills the observation buffers of the reset envs and zeroes their statistics. Duplicate or out-of-range indices raise `ValueError`.
-- `step(actions, repeat=1)` takes an integer array `[n_envs, 2]`. It validates every action (0-17) and that every env was reset before stepping any env (`ValueError` / `RuntimeError`), so an error never leaves a partial step. Each action pair is held for up to `repeat` Core ticks and the loop stops early at a terminal result. Observations are built once after the last tick. The GIL is released while stepping, and envs are split over threads by a fixed contiguous partition, so results do not depend on `num_threads`. Stepping an already finished env changes nothing and reports `StepStatus.Terminal`.
+- `reset_envs(indices, seeds, configs, controllers=None)` is atomic: every config and controller entry is validated first, and a bad one raises `ValueError` naming the env without touching any env. It also fills the observation buffers of the reset envs and zeroes their statistics. Duplicate or out-of-range indices raise `ValueError`. `controllers` chooses who acts for each player until the env's next reset (see [Native teachers](#native-teachers)).
+- `step(actions, repeat=1)` takes an integer array `[n_envs, 2]`. It validates every action (0-17) of an externally controlled player and that every env was reset before stepping any env (`ValueError` / `RuntimeError`), so an error never leaves a partial step. Each action pair is held for up to `repeat` Core ticks and the loop stops early at a terminal result. Observations are built once after the last tick. The GIL is released while stepping, and envs are split over threads by a fixed contiguous partition, so results do not depend on `num_threads`. Stepping an already finished env changes nothing and reports `StepStatus.Terminal`.
 - Both calls return the same `VecOutputs` object (also `vec.outputs`) whose attributes are read-only NumPy views of native buffers: no copy, overwritten by the next call (copy to keep a value):
 
 | attribute | shape / dtype | meaning |
@@ -66,7 +66,20 @@ Types: `Vec2`, `Obstacle` (`id`, `type`, `center`, `half_extent`), `RobotTypeCon
 
 The statistics describe only the latest `step` (or are zero after a reset); the reward itself is defined by the Python environment. `observation_spec()` returns the observation version, shapes, dtypes, field names and fingerprint, and `action_spec()` the action version and encoding (`move_id * 2 + attack`, 18 values). Store the observation fingerprint and the `repeat` value with trained models.
 
-The opponent slot stays an ordinary row of the action array. The C++ `TankTeacherController` is available through the headless `Controller` interface, but is not exposed through `rloop_native` yet; Python still supplies both actions and `VecArena` has no native teacher integration.
+### Native teachers
+
+The rule-based teachers (C++ `Controller`s on the full `WorldStateV3`) can control players inside `VecArena`:
+
+```python
+out = vec.reset_envs([0, 1], seeds=[0, 1], configs=[config, config],
+                     controllers=[[None, "teacher"], ["teacher", "teacher"]])
+out = vec.step(np.array([[4, -1], [-1, -1]]), repeat=6)   # teacher entries are ignored
+```
+
+- `controllers` is `None` (every player external, as before) or one `[player0, player1]` pair per index, each `None` (actions from `step`) or `"teacher"`. A teacher is built from that env's config for the role of that player (Tank, Scout or Ranged teacher) and replaces any previous controller of the env; resetting with `None` returns the env to external control.
+- A teacher decides every tick inside the native loop, from the state before the tick, exactly like the C++ `stepControllers`; there is no Python call. It therefore reacts every tick while an external player holds its action for `repeat` ticks. Its entries in the `step` actions are ignored and not validated. Each env owns its own teacher instances, so results stay independent of `num_threads`.
+- `rn.Teacher(config, player)` is the same controller for a single `Arena`: call `teacher.action(arena.state())` before every `arena.step`. The tests use it to replay `VecArena` matches tick by tick.
+- The teachers are owned by the teacher workstream. Their cost per tick is far above a Core tick (tens to hundreds of microseconds), so a teacher opponent dominates training throughput. Only the Tank and Ranged teacher paths are tested here; the Scout teacher is wired in but not yet tested through `VecArena`.
 
 ## Training environment (`rloop_rl`)
 
@@ -86,6 +99,7 @@ next_probe, next_vec = info["terminal_probe"], info["terminal_vec"]   # s' of th
 - `ScenarioSampler(matchup, jitter_cm=30.0, learner_side=None, base_config=None)` turns an episode seed into an `ArenaConfig` and the learner side. `matchup` is `<learner role>_vs_<opponent role>` (`tank`, `scout`, `ranged`; different roles). The map, role stats and spawns come from `base_config` (Core defaults if omitted). The learner side (player 0 or 1) is drawn from the seed unless fixed. With `jitter_cm > 0` the spawns move by one offset `(dx, dy)` (each uniform in `[-jitter_cm, jitter_cm]`), mirrored about x = 0: player 0 by `(dx, dy)`, player 1 by `(-dx, dy)`; this needs mirror-image base spawns. On the default map 30 cm is the largest safe value (the spawns are 35 cm from the movable boxes at (∓300, 0)). Use `jitter_cm=0` for evaluation.
 - `TrainEnv` steps `n_envs` matches with `VecArena`. The learner controls the sampled side of each env; `opponent` acts on its own Observation v1 from the same snapshot. Each action is held for `repeat` ticks. Finished envs are reset in Python right after the step with the next episode seed of that env (derived from `(seed, env index, episode count)`), so the observation returned for a `done` env is the first one of its next episode. `info` contains `terminal_probe` / `terminal_vec` (the learner's observation at the end of the step for every env, before any reset: the next state of the transition), `reward_terms` (float64 `[N]` per term), `joint_actions` (`[N,2]` sent to the Core), `learner_side`, and `episodes`: one record per finished episode with `env`, `episode`, `seed`, `learner_side`, `result` (`win`/`loss`/`draw` for the learner), `return`, `ticks`, final `learner_hp_frac`, `opponent_hp_frac`, `phi_end`, learner `damage_dealt` / `damage_taken` (micro-HP) and `shots` (counts by `AttackResult`).
 - A timeout is a real terminal state (`time_remaining` is part of the observation); do not bootstrap past `done`.
+- `opponent` may also be `NativeTeacher()`: the native teacher of the opponent's role then controls it inside `VecArena` (see [Native teachers](#native-teachers)), also after every auto-reset. Its entries in `info["joint_actions"]` are the placeholder `-1`.
 - Baseline opponents (observation-only, for testing the pipeline, not the rule-based teachers): `RandomOpponent(seed)`, `ConstantOpponent(action)`, `ChaseFireOpponent()` (moves in the 8-way direction closest to the opponent, fires when `dist_over_own_range <= 1`, ignores cover; on the default map it gets stuck behind the central fixed pillar).
 
 ### Reward v0
@@ -118,7 +132,9 @@ report.summary["win_rate"], report.summary["win_rate_ci95"]
 - `report.records`: one dict per match, ordered `(seed, a_side=0), (seed, a_side=1), ...`, with `seed`, `a_side`, `spawns` (player order), `result` (`win`/`loss`/`draw` for `a`), `end` (`ko` if a robot reached 0 HP, else `timeout`), `ticks`, `phi_end` (`a` minus `b` final HP fraction, as in `TrainEnv`), and per player `a` / `b`: `hp_frac`, `hp`, `damage_dealt`, `healed` (micro-HP) and `attacks` (counts by `AttackResult` name).
 - `report.summary`: `matches`, `win`/`loss`/`draw`, `win_rate` (draws count as non-wins) with a 95% Wilson interval `win_rate_ci95`, the same counts `by_a_side`, `end` counts, `phi_end` mean/std/min/max, `mean_ticks`, and per player `mean_damage_dealt_hp`, `mean_hp_frac`, `fired` (`Hit + Reduced + OutOfRange + Blocked`), `hit_rate` (`(Hit + Reduced) / fired`) and `wasted_rate` (`(OutOfRange + Blocked) / fired`); the rates are `None` when nothing was fired.
 
-Command line (policy specs `random[:seed]`, `constant:<action>`, `chase_fire`):
+Either player may be `NativeTeacher()`, so `run_matches(NativeTeacher(), NativeTeacher(), "ranged_vs_tank", ...)` measures the Ranged teacher against the Tank teacher.
+
+Command line (policy specs `random[:seed]`, `constant:<action>`, `chase_fire`, `teacher`):
 
 ```sh
 RLOOP_NATIVE_DIR=$PWD/build-python/python python RL/tools/match.py --matchup ranged_vs_tank \
@@ -133,6 +149,7 @@ It prints the summary of the evaluation matches (seeds `--seed-offset .. +--game
 - Golden values: `RL/tests/golden/episode_v1.txt` is a scripted episode and `observation_v1.golden` the expected observations and event totals. The C++ CTest `observation_golden` replays the episode on the Core, and the Python test replays it through `VecArena`; both compare against the same file. After an intentional Observation change, regenerate with `test_observation_golden <episode> <golden> --update` and review the diff.
 - `RL/tests/test_reward.py`, `test_scenarios.py`, `test_opponents.py`, `test_env.py` (pytest): every reward term on hand-built statistics, side-swap symmetry, episode totals and per-step HP terms against an independent `rn.Arena` replay (KO win, KO loss, timeout win); 1,000 jittered default-map configs pass Core validation and stay mirrored; observations and terminal observations equal an independent `rn.Arena` replay on the default and an empty map with the learner on both sides; auto-reset; identical trajectories for the same seed with `num_threads` 1 and 3.
 - `RL/tests/test_match_runner.py` (pytest): every match record (result, ticks, HP, damage, healing, attack counts) equals an independent `rn.Arena` replay with the same policies, covering KO wins and losses, a timeout win with healing and blocked shots on the default map; identical reports for repeated runs and `num_threads` 1 and 3; both sides per seed with mirrored spawns; empty-map sanity (chasing Tank beats an idle Ranged, idle vs idle draws); summary arithmetic and the Wilson interval; invalid specs; a CLI run writing JSON.
+- `RL/tests/test_teacher_slots.py` and the teacher cases in `test_env.py` / `test_match_runner.py` (pytest): `VecArena` matches with Tank and Ranged teachers (teacher vs teacher, teacher vs external on either side, default and empty map) equal a tick-by-tick `rn.Arena` + `rn.Teacher` replay in observations, results, ticks and per-call statistics; mixed teacher/external batches are identical for `num_threads` 1 and 3; re-resetting replaces controllers; invalid controller entries are rejected without changing any env; `TrainEnv` and `run_matches` with `NativeTeacher` match the same replays.
 - `RL/tools/bench_throughput.py`: ticks per second with `repeat=6`, all six role combinations, 10 movable + 10 fixed obstacles.
 
 ## Core reference
