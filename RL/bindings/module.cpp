@@ -66,6 +66,39 @@ struct VecOutputs {
     py::array probe, vec, done, result, status, ticks, damage_dealt, damage_taken, healed, attack_counts;
 };
 
+// None -> every player External; otherwise one [player0, player1] pair per index, each None
+// (External) or "teacher". Parsed fully before VecArena sees it, so a bad entry changes nothing.
+std::vector<EnvControllers> parseControllers(const py::object& obj, std::size_t count) {
+    std::vector<EnvControllers> out;
+    if (obj.is_none()) return out;
+    const auto isList = [](const py::handle& h) { return py::isinstance<py::sequence>(h) && !py::isinstance<py::str>(h); };
+    if (!isList(obj)) throw py::value_error("controllers must be None or a list with one [player0, player1] pair per index");
+    const auto seq = obj.cast<py::sequence>();
+    if (seq.size() != count)
+        throw py::value_error("controllers must have one entry per index (" + std::to_string(count) + "), got " + std::to_string(seq.size()));
+    for (std::size_t k = 0; k < count; ++k) {
+        const py::object item = seq[k];
+        if (!isList(item) || py::len(item) != 2)
+            throw py::value_error("controllers[" + std::to_string(k) + "] must be a [player0, player1] pair");
+        const auto pair = item.cast<py::sequence>();
+        EnvControllers kinds{ControllerKind::External, ControllerKind::External};
+        for (std::size_t p = 0; p < 2; ++p) {
+            const py::object v = pair[p];
+            if (v.is_none()) continue;
+            if (py::isinstance<py::str>(v) && v.cast<std::string>() == "teacher") { kinds[p] = ControllerKind::Teacher; continue; }
+            throw py::value_error("controllers[" + std::to_string(k) + "][" + std::to_string(p) + "] must be None or 'teacher', got " +
+                                  py::repr(v).cast<std::string>());
+        }
+        out.push_back(kinds);
+    }
+    return out;
+}
+
+struct PyTeacher {
+    std::unique_ptr<Controller> controller;
+    std::size_t player;
+};
+
 struct PyVecArena {
     PyVecArena(std::size_t n, std::size_t threads) : arena(n, threads) {
         const auto b = arena.sharedBuffers();
@@ -226,6 +259,15 @@ PYBIND11_MODULE(rloop_native, m) {
             return py::make_tuple(probe, vec);
         }, py::arg("player"), "Returns copies (probe bool [2,25,25], vec float32 [16]).");
 
+    py::class_<PyTeacher>(m, "Teacher",
+                          "The rule-based teacher of the role of `player` in `config` (the same controller VecArena uses).\n"
+                          "Call action(state) once per tick with the pre-tick state of an Arena reset with the same config.")
+        .def(py::init([](const ArenaConfig& config, std::size_t player) { return PyTeacher{makeTeacher(config, player), player}; }),
+             py::arg("config"), py::arg("player"))
+        .def_property_readonly("player", [](const PyTeacher& t) { return t.player; })
+        .def("action", [](PyTeacher& t, const WorldStateV3& state) { return t.controller->action(state, t.player).value; },
+             py::arg("state"));
+
     py::class_<VecOutputs>(m, "VecOutputs",
                            "Read-only numpy views onto native buffers. The same arrays are returned by every call and are\n"
                            "overwritten by the next reset_envs/step call (copy them to keep a value).")
@@ -241,15 +283,18 @@ PYBIND11_MODULE(rloop_native, m) {
         .def_property_readonly("num_threads", [](const PyVecArena& v) { return v.arena.numThreads(); })
         .def_property_readonly("outputs", [](const PyVecArena& v) -> const VecOutputs& { return v.outputs; }, py::return_value_policy::reference_internal)
         .def("reset_envs", [](PyVecArena& v, const std::vector<std::int64_t>& indices, const std::vector<std::uint64_t>& seeds,
-                              const std::vector<ArenaConfig>& configs) -> const VecOutputs& {
+                              const std::vector<ArenaConfig>& configs, const py::object& controllers) -> const VecOutputs& {
             std::vector<std::size_t> idx;
             for (const std::int64_t i : indices) {
                 if (i < 0) throw py::value_error("env index " + std::to_string(i) + " is negative");
                 idx.push_back(static_cast<std::size_t>(i));
             }
-            v.arena.resetEnvs(idx, seeds, configs);
+            v.arena.resetEnvs(idx, seeds, configs, parseControllers(controllers, indices.size()));
             return v.outputs;
-        }, py::arg("indices"), py::arg("seeds"), py::arg("configs"), py::return_value_policy::reference_internal)
+        }, py::arg("indices"), py::arg("seeds"), py::arg("configs"), py::arg("controllers") = py::none(),
+           "controllers: None, or one [player0, player1] pair per index with None (actions from step) or\n"
+           "'teacher' (the rule-based teacher of that player's role decides every tick; its step actions are ignored).",
+           py::return_value_policy::reference_internal)
         .def("step", [](PyVecArena& v, const py::object& actions, int repeat) -> const VecOutputs& {
             py::array raw = py::array::ensure(actions);
             if (!raw) throw py::value_error("actions must be an integer array of shape [n_envs, 2]");

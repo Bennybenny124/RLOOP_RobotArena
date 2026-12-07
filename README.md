@@ -29,7 +29,7 @@ CTest: world_simulation, kinematics, combat, controllers, velocity, line_of_sigh
 
 ## Python module (optional)
 
-`-DRLOOP_BUILD_PYTHON=ON` additionally builds the pybind11 module `rloop_native` (batched `VecArena` for training). It is off by default and is not part of CI. The pure-Python training environment `RL/rloop_rl` (reward v0, baseline opponents, match runner) runs on top of it. Build, install and usage are in [RL/README.md](RL/README.md).
+`-DRLOOP_BUILD_PYTHON=ON` additionally builds the pybind11 module `rloop_native` (batched `VecArena` for training, with optional native teacher control). It is off by default and is not part of CI. The pure-Python training environment `RL/rloop_rl` (reward v0, baseline opponents, match runner) runs on top of it. Build, install and usage are in [RL/README.md](RL/README.md).
 
 ## Editor configuration (UE5.6)
 

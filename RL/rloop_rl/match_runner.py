@@ -3,15 +3,18 @@
 Each seed is played twice, once with policy ``a`` as player 0 and once as player 1, with the
 same mirrored spawn offset. All matches run together in one VecArena with no auto-reset; a
 finished env is not advanced any more (the Core reports Terminal), so its statistics stop.
+Either player may be a ``NativeTeacher``: the teacher of its role then decides every tick
+inside VecArena.
 No reward is computed. ``phi_end`` is the same quantity as in TrainEnv episode records.
 """
 import math
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Union
 
 import numpy as np
 import rloop_native as rn
 
+from .opponents import NativeTeacher
 from .policy import Policy
 from .reward import outcome
 from .scenarios import ScenarioSampler
@@ -36,7 +39,7 @@ class MatchReport:
         return {"settings": self.settings, "summary": self.summary, "records": self.records}
 
 
-def run_matches(a: Policy, b: Policy, matchup: str, seeds: Sequence[int], jitter_cm: float = 30.0,
+def run_matches(a: Union[Policy, NativeTeacher], b: Union[Policy, NativeTeacher], matchup: str, seeds: Sequence[int], jitter_cm: float = 30.0,
                 repeat: int = 6, num_threads: int = 1,
                 base_config: Optional["rn.ArenaConfig"] = None) -> MatchReport:
     """Plays ``a`` (first role of ``matchup``) against ``b`` (second role) on every seed, once
@@ -58,19 +61,26 @@ def run_matches(a: Policy, b: Policy, matchup: str, seeds: Sequence[int], jitter
                       dtype=np.int64)
 
     vec = rn.VecArena(n, num_threads)
-    vec.reset_envs(list(range(n)), [seed for seed, _ in matches], configs)
+    native = {"a": isinstance(a, NativeTeacher), "b": isinstance(b, NativeTeacher)}
+    controllers = None
+    if native["a"] or native["b"]:
+        controllers = [["teacher" if native["a" if p == side else "b"] else None for p in range(2)]
+                       for _, side in matches]
+    vec.reset_envs(list(range(n)), [seed for seed, _ in matches], configs, controllers)
     hp = max_hp.copy()
     dealt = np.zeros((n, 2), dtype=np.int64)
     healed = np.zeros((n, 2), dtype=np.int64)
     attacks = np.zeros((n, 2, len(ATTACK_RESULTS)), dtype=np.int64)
-    joint = np.empty((n, 2), dtype=np.int64)
+    joint = np.full((n, 2), -1, dtype=np.int64)  # -1 stays for teacher players (ignored)
     max_steps = max(c.max_ticks for c in configs) // repeat + 2
     out = vec.outputs
     for _ in range(max_steps):
         if np.all(out.done):
             break
-        joint[rows, a_side] = _act(a, out.probe[rows, a_side], out.vec[rows, a_side], n, "a")
-        joint[rows, b_side] = _act(b, out.probe[rows, b_side], out.vec[rows, b_side], n, "b")
+        if not native["a"]:
+            joint[rows, a_side] = _act(a, out.probe[rows, a_side], out.vec[rows, a_side], n, "a")
+        if not native["b"]:
+            joint[rows, b_side] = _act(b, out.probe[rows, b_side], out.vec[rows, b_side], n, "b")
         out = vec.step(joint, repeat=repeat)
         status = np.asarray(out.status)
         if not np.all((status == _ADVANCED) | (status == _TERMINAL)):

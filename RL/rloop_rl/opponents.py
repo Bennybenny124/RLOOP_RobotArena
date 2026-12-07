@@ -14,6 +14,16 @@ _DIST_OWN = _VEC.index("dist_over_own_range")
 _SECTOR_TO_MOVE = np.array([3, 2, 1, 8, 7, 6, 5, 4], dtype=np.int64)  # E, NE, N, NW, W, SW, S, SE
 
 
+class NativeTeacher:
+    """Marks a player as controlled by the native rule-based teacher of its role. The teacher
+    runs inside VecArena and decides every tick from the full world state, with no Python
+    call; it is not a Policy and has no act(). Accepted as the opponent of TrainEnv and as
+    either player of run_matches."""
+
+    def __repr__(self) -> str:
+        return "NativeTeacher()"
+
+
 class RandomOpponent:
     """Uniform random action from its own seeded Generator."""
 
