@@ -69,13 +69,13 @@ def main(argv=None):
     args = parse_args(argv)
     common = dict(matchup=args.matchup, repeat=args.repeat, num_threads=args.threads)
     seeds = range(args.seed_offset, args.seed_offset + args.games)
-    report = run_matches(make_policy(args.a), make_policy(args.b), seeds=seeds, jitter_cm=args.jitter_cm, **common)
+    report = run_matches(make_policy(args.a, args.repeat), make_policy(args.b, args.repeat), seeds=seeds, jitter_cm=args.jitter_cm, **common)
     print(f"{args.a} vs {args.b} ({args.matchup}, jitter {args.jitter_cm} cm, repeat {args.repeat})")
     print(format_summary("evaluation", report.summary))
     output = {"args": vars(args), "observation_spec": {k: rn.observation_spec()[k] for k in ("schema_version", "fingerprint")},
               **report.to_dict()}
     if args.jitter_cm != 0:
-        canonical = run_matches(make_policy(args.a), make_policy(args.b), seeds=[0], jitter_cm=0.0, **common)
+        canonical = run_matches(make_policy(args.a, args.repeat), make_policy(args.b, args.repeat), seeds=[0], jitter_cm=0.0, **common)
         print("canonical (exact spawns):")
         print(format_canonical(canonical.records))
         output["canonical"] = canonical.to_dict()
