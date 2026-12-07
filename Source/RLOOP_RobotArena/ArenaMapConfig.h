@@ -72,6 +72,10 @@ struct FArenaMapConfig
     UPROPERTY(EditAnywhere, Category = "Map")
     TArray<FArenaMapObstacle> Obstacles;
 
+    // Extra movable boxes generated at match reset, in addition to Obstacles.
+    UPROPERTY(EditAnywhere, Category = "Map", meta = (ClampMin = "0", ClampMax = "256"))
+    int32 RandomBoxCount = 1;
+
     bool ToCore(rloop::MapConfig& Out, FString& Error) const;
 };
 

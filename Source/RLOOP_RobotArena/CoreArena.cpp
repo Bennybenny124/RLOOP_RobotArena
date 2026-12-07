@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <utility>
+#include <random>
 
 namespace rloop {
 namespace {
@@ -38,6 +39,9 @@ std::string configError(const ArenaConfig& config) {
         !std::isfinite(config.pushSpeedMultiplier) || config.pushSpeedMultiplier <= 0 || config.pushSpeedMultiplier > 1 ||
         !std::isfinite(config.boxSpeedCap) || config.boxSpeedCap <= 0 || config.boxSpeedCap > 1e7)
         return "arena/pushSpeedMultiplier/boxSpeedCap/obstacle count invalid";
+    if (config.map.randomBoxCount < 0 ||
+        static_cast<std::size_t>(config.map.randomBoxCount) > 256 - config.map.obstacles.size())
+        return "randomBoxCount invalid (at most 256 total obstacles)";
     const double hw = config.map.width / 2.0;
     const double hh = config.map.height / 2.0;
     for (const auto& robot : config.map.robots) {
@@ -73,14 +77,58 @@ std::string configError(const ArenaConfig& config) {
     return {};
 }
 
+// Sample only after the authored layout and robot spawns have been validated.
+bool appendRandomBoxes(std::uint64_t seed, const ArenaConfig& config,
+                       std::vector<ObstacleStateV1>& obstacles) {
+    if (config.map.randomBoxCount == 0) return true;
+    constexpr double half = 40.0;
+    constexpr int maxAttemptsPerBox = 4096;
+    const double xLimit = config.map.width / 2.0 - half;
+    const double yLimit = config.map.height / 2.0 - half;
+    if (xLimit < 0 || yLimit < 0) return false;
+    std::mt19937_64 rng(seed);
+    // Explicit 53-bit conversion avoids implementation-specific distribution algorithms.
+    const auto sample = [&](double limit) {
+        return (2.0 * (static_cast<double>(rng() >> 11) * 0x1.0p-53) - 1.0) * limit;
+    };
+    std::uint32_t id = 1;
+    for (int i = 0; i < config.map.randomBoxCount; ++i) {
+        while (std::any_of(obstacles.begin(), obstacles.end(),
+                           [&](const auto& o) { return o.id == id; })) ++id;
+        bool placed = false;
+        for (int attempt = 0; attempt < maxAttemptsPerBox; ++attempt) {
+            const Vec2 center{sample(xLimit), sample(yLimit)};
+            const Vec2 extent{half, half};
+            if (std::any_of(obstacles.begin(), obstacles.end(), [&](const auto& o) {
+                return overlaps(center, extent, o.center, o.halfExtent);
+            })) continue;
+            if (std::any_of(config.map.robots.begin(), config.map.robots.end(), [&](const auto& robot) {
+                const double h = config.robotTypes[static_cast<std::size_t>(robot.type)].halfExtent;
+                return overlaps(center, extent, robot.spawn, {h, h});
+            })) continue;
+            obstacles.push_back({id, ObstacleType::Movable, center, extent});
+            placed = true;
+            ++id;
+            break;
+        }
+        if (!placed) return false;
+    }
+    return true;
+}
+
 } // namespace
 
 ResetStatus CoreArena::reset(std::uint64_t seed, const ArenaConfig& config) {
     lastError_ = configError(config);
     if (!lastError_.empty()) return ResetStatus::InvalidConfig;
+    auto obstacles = config.map.obstacles;
+    if (!appendRandomBoxes(seed, config, obstacles)) {
+        lastError_ = "randomBoxCount: could not place all random boxes without overlap";
+        return ResetStatus::InvalidConfig;
+    }
     config_ = config;
-    obstacles_ = config.map.obstacles;
-    seed_ = seed; // Reserved for future seeded layout generation; no random draws in v1.
+    obstacles_ = std::move(obstacles);
+    seed_ = seed;
     tick_ = 0;
     result_ = MatchResult::Running;
     for (std::size_t i = 0; i < robots_.size(); ++i) robots_[i].reset(config_.map.robots[i], config_.robotTypes[static_cast<std::size_t>(config_.map.robots[i].type)]);

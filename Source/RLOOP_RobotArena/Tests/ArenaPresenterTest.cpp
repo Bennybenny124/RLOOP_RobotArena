@@ -105,6 +105,7 @@ bool FArenaSnapshotPresenterTest::RunTest(const FString&)
     Theme.FixedCoverTile = AArenaVisualActor::StaticClass();
 
     rloop::ArenaConfig Config;
+    Config.map.randomBoxCount = 0; // This fixture has no movable-cover visual class.
     for (auto It = Config.map.obstacles.begin(); It != Config.map.obstacles.end();)
         if (It->type == rloop::ObstacleType::Movable) It = Config.map.obstacles.erase(It);
         else ++It;

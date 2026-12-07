@@ -28,7 +28,7 @@ ObstacleStateV1 box(std::uint32_t id, ObstacleType type, double x, double y, dou
     ObstacleStateV1 o; o.id = id; o.type = type; o.center = {x, y}; o.halfExtent = {hx, hy}; return o;
 }
 ArenaConfig matchConfig(std::uint64_t maxTicks) {
-    ArenaConfig c;
+    ArenaConfig c; c.map.randomBoxCount=0;
     c.map.robots = {{{{-390, 0}, RobotType::Tank}, {{390, 0}, RobotType::Ranged}}};
     c.map.obstacles = {box(1, ObstacleType::Fixed, -150, 180, 80, 50), box(2, ObstacleType::Movable, 150, -180, 60, 60),
                        box(3, ObstacleType::Movable, 0, 0, 40, 40)};

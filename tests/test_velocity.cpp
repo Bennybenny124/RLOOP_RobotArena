@@ -14,7 +14,7 @@ bool zero(Vec2 v) { return v.x==0 && v.y==0; }
 // Small-number fixture shared with test_kinematics: 1 Hz, speed 10, half extent 5,
 // so velocity equals displacement per tick.
 ArenaConfig fixture() {
-    ArenaConfig c; c.map.obstacles.clear(); c.tickRateHz=1; c.maxTicks=20; c.boxSpeedCap=5;
+    ArenaConfig c; c.map.randomBoxCount=0; c.map.obstacles.clear(); c.tickRateHz=1; c.maxTicks=20; c.boxSpeedCap=5;
     c.robotTypes[0].moveSpeed=10; c.robotTypes[0].halfExtent=5;
     c.map.robots={{{{-10,0},RobotType::Tank},{{200,200},RobotType::Tank}}};
     return c;
@@ -29,6 +29,7 @@ Vec2 realized(const WorldStateV3& before,const WorldStateV3& after,std::size_t i
 }
 
 int main() {
+    ArenaConfig fixedDefault; fixedDefault.map.randomBoxCount=0;
     // Schema versions: state and step result are v3; actions and events are unchanged.
     REQUIRE(WorldStateV3::schemaVersion==3 && StepResultV3::schemaVersion==3);
     REQUIRE(EventV2::schemaVersion==2 && ActionV2::schemaVersion==2);
@@ -43,7 +44,7 @@ int main() {
     }
 
     // Zero after reset; free cardinal and diagonal moves at the default 60 Hz.
-    ArenaConfig d;
+    ArenaConfig d; d.map.randomBoxCount=0;
     d.map.obstacles.clear();
     d.map.robots={{{{-390,0},RobotType::Tank},{{390,0},RobotType::Scout}}};
     REQUIRE(a.reset(1,d)==ResetStatus::Ready);
@@ -76,14 +77,14 @@ int main() {
         REQUIRE(same(r.state.robots[1].velocity,a.state().robots[1].velocity));
     }
     // Velocity comes from the last tick only: stopping returns it to zero, no filtering.
-    REQUIRE(a.reset(1,ArenaConfig{})==ResetStatus::Ready);
+    REQUIRE(a.reset(1,fixedDefault)==ResetStatus::Ready);
     a.step({{{6},{14}}});
     REQUIRE(!zero(a.state().robots[0].velocity));
     REQUIRE(zero(a.step({}).state.robots[0].velocity));
     // reset clears a nonzero velocity from the previous match.
     a.step({{{6},{14}}});
     REQUIRE(!zero(a.state().robots[0].velocity));
-    REQUIRE(a.reset(2,ArenaConfig{})==ResetStatus::Ready);
+    REQUIRE(a.reset(2,fixedDefault)==ResetStatus::Ready);
     REQUIRE(zero(a.state().robots[0].velocity) && zero(a.state().robots[1].velocity));
 
     const double comp=10/std::sqrt(2.0);
@@ -131,7 +132,7 @@ int main() {
     REQUIRE(same(m.robots[1].velocity,s.robots[0].velocity));
 
     // Rejected steps leave the snapshot, including velocity, unchanged.
-    REQUIRE(a.reset(1,ArenaConfig{})==ResetStatus::Ready);
+    REQUIRE(a.reset(1,fixedDefault)==ResetStatus::Ready);
     const auto moved=a.step({{{6},{14}}}).state;
     REQUIRE(!zero(moved.robots[0].velocity));
     auto bad=a.step({{{6},{18}}});
@@ -146,7 +147,7 @@ int main() {
     REQUIRE(terminal.status==StepStatus::Terminal);
     REQUIRE(same(terminal.state.robots[0].velocity,last.state.robots[0].velocity));
     // A rejected reset does not touch the current velocity either.
-    REQUIRE(a.reset(1,ArenaConfig{})==ResetStatus::Ready);
+    REQUIRE(a.reset(1,fixedDefault)==ResetStatus::Ready);
     a.step({{{6},{14}}});
     const auto beforeBad=a.state();
     auto badConfig=ArenaConfig{}; badConfig.tickRateHz=0;
@@ -159,7 +160,7 @@ int main() {
     // perturbation, so it does not depend on last-bit rounding. A limited step still reports
     // the displacement that was realized before the freeze, so velocity must NOT be zero.
     {
-        ArenaConfig c; c.tickRateHz=2; c.maxTicks=100;
+        ArenaConfig c; c.map.randomBoxCount=0; c.tickRateHz=2; c.maxTicks=100;
         c.map.width=70; c.map.height=120; c.boxSpeedCap=160; c.pushSpeedMultiplier=0.45;
         c.robotTypes[0].halfExtent=5; c.robotTypes[0].moveSpeed=110; // Tank
         c.robotTypes[1].halfExtent=5; c.robotTypes[1].moveSpeed=580; // Scout

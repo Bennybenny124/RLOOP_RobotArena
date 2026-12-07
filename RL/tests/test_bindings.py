@@ -18,6 +18,7 @@ ROLES = {"tank": rn.RobotType.Tank, "scout": rn.RobotType.Scout, "ranged": rn.Ro
 
 def load_episode(path):
     config = rn.ArenaConfig()
+    config.map.random_box_count = 0
     config.map.obstacles.clear()
     episode = {"config": config, "actions": [], "repeat": 1, "seed": 0, "checkpoint_every": 1}
     for line in open(path):
@@ -329,6 +330,7 @@ def test_config_containers_have_reference_semantics():
     with pytest.raises(ValueError, match="exactly 2"):
         config.map.robots = [rn.RobotConfig()]
     defaults = rn.ArenaConfig()
+    assert defaults.map.random_box_count == 1
     assert (defaults.tick_rate_hz, defaults.max_ticks, defaults.map.width) == (60, 3600, 1300.0)
     # Verify that Python sees all shared Core role defaults.
     expected = [(180, 25, 600, 300, 240, 10, 25),
@@ -351,3 +353,20 @@ def test_config_containers_have_reference_semantics():
         (4, rn.ObstacleType.Movable, -300, 0, 40, 40),
         (5, rn.ObstacleType.Movable, 300, 0, 40, 40),
     ]
+
+
+def test_random_boxes_are_additive_and_seeded():
+    config = rn.ArenaConfig()
+    config.map.random_box_count = 3
+    a, b = rn.Arena(), rn.Arena()
+    a.reset(123, config)
+    b.reset(123, config)
+    def layout(arena):
+        return [(o.id, o.center.x, o.center.y) for o in arena.state().obstacles]
+    assert len(layout(a)) == len(config.map.obstacles) + 3
+    assert layout(a) == layout(b)
+    b.reset(124, config)
+    assert layout(a) != layout(b)
+    config.map.random_box_count = 0
+    b.reset(123, config)
+    assert len(layout(b)) == len(config.map.obstacles)

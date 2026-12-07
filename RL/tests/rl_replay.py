@@ -6,6 +6,7 @@ import rloop_native as rn
 
 def empty_map_config(max_ticks=None):
     config = rn.ArenaConfig()
+    config.map.random_box_count = 0
     config.map.obstacles.clear()
     if max_ticks is not None:
         config.max_ticks = max_ticks
@@ -16,6 +17,7 @@ def historical_balance_config(config=None):
     """Pin the previously measured balance for tests with fixed matchup outcomes."""
     if config is None:
         config = rn.ArenaConfig()
+    config.map.random_box_count = 0
     for role, (hp, damage, cooldown, reach, speed, regen, extent) in zip(config.robot_types, [
             (200, 25, 600, 300, 240, 10, 25),
             (120, 35, 1800, 300, 420, 15, 25),

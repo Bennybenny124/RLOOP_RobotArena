@@ -199,6 +199,7 @@ PYBIND11_MODULE(rloop_native, m) {
     auto mapConfig = py::class_<MapConfig>(m, "MapConfig");
     mapConfig.def(py::init<>()).def(py::init<const MapConfig&>())
         .def_readwrite("width", &MapConfig::width).def_readwrite("height", &MapConfig::height)
+        .def_readwrite("random_box_count", &MapConfig::randomBoxCount)
         .def("__copy__", [](const MapConfig& c) { return c; })
         .def("__deepcopy__", [](const MapConfig& c, py::dict) { return c; }, py::arg("memo"));
     defArrayProperty(mapConfig, "robots", &MapConfig::robots);

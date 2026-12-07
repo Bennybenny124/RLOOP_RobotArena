@@ -154,7 +154,7 @@ int main() {
 
     // Purity, determinism and terminal state through CoreArena (obstacles move between ticks).
     {
-        ArenaConfig c; c.map.robots = {{{{-300, 0}, RobotType::Tank}, {{-100, 100}, RobotType::Scout}}};  // player 1 stays put while the box is pushed past
+        ArenaConfig c; c.map.randomBoxCount=0; c.map.robots = {{{{-300, 0}, RobotType::Tank}, {{-100, 100}, RobotType::Scout}}};  // player 1 stays put while the box is pushed past
         c.map.obstacles = {box(1, ObstacleType::Movable, -225, 0, 50, 50), box(2, ObstacleType::Fixed, 0, -300, 80, 50)};
         c.maxTicks = 40;
         CoreArena arena; REQUIRE(arena.reset(1, c) == ResetStatus::Ready);
@@ -186,7 +186,7 @@ int main() {
                               {-625, 0, 16, false, 0.0, 1.0}, {-300, 0, 6, true, 0.5, 0.0},
                               {-300, 0, 4, false, 0.0, 1.0, true}};  // free, blocked, outer/fixed sliding, pushing
         for (const Case& k : cases) {
-            ArenaConfig c; c.map.obstacles.clear(); c.map.robots[p] = {{k.x, k.y}, RobotType::Tank}; c.map.robots[1 - p] = {{400, 400}, RobotType::Scout};
+            ArenaConfig c; c.map.randomBoxCount=0; c.map.obstacles.clear(); c.map.robots[p] = {{k.x, k.y}, RobotType::Tank}; c.map.robots[1 - p] = {{400, 400}, RobotType::Scout};
             if (k.pushBox) c.map.obstacles = {box(1, ObstacleType::Movable, k.x + 75, k.y, 50, 50)};
             if (k.fixedWall) c.map.obstacles = {box(1, ObstacleType::Fixed, k.x + 75, k.y, 50, 50)};
             CoreArena arena; REQUIRE(arena.reset(1, c) == ResetStatus::Ready);
@@ -200,7 +200,7 @@ int main() {
 
     // Finite values and documented ranges over scripted games of all role pairs.
     for (RobotType ta : types) for (RobotType tb : types) {
-        ArenaConfig c; c.map.robots = {{{{-390, 0}, ta}, {{390, 0}, tb}}};
+        ArenaConfig c; c.map.randomBoxCount=0; c.map.robots = {{{{-390, 0}, ta}, {{390, 0}, tb}}};
         c.map.obstacles = {box(1, ObstacleType::Fixed, -150, 180, 80, 50), box(2, ObstacleType::Movable, 150, -180, 60, 60)};
         CoreArena arena; REQUIRE(arena.reset(7, c) == ResetStatus::Ready);
         std::uint64_t seed = 99;

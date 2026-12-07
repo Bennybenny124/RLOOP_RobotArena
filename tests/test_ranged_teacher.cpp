@@ -19,7 +19,7 @@ double separation(const WorldStateV3& s) {
                       s.robots[0].position.y-s.robots[1].position.y);
 }
 void openArena(std::size_t player) {
-    ArenaConfig c;
+    ArenaConfig c; c.map.randomBoxCount=0;
     c.map.obstacles.clear();
     c.map.robots[player]={{-390,0},RobotType::Ranged};
     c.map.robots[1-player]={{390,0},RobotType::Tank};
@@ -65,7 +65,7 @@ void openArena(std::size_t player) {
     REQUIRE(teacher.action(arena.state(),1-player).value==0);
 }
 void coverDetour(ObstacleType obstacleType) {
-    ArenaConfig c;
+    ArenaConfig c; c.map.randomBoxCount=0;
     c.map.robots[0]={{-150,0},RobotType::Ranged};
     c.map.robots[1]={{150,0},RobotType::Tank};
     c.map.obstacles={{1,obstacleType,{0,0},{40,110}}};
@@ -97,7 +97,7 @@ void coverDetour(ObstacleType obstacleType) {
     REQUIRE(clear && hit);
 }
 void danger(std::size_t player) {
-    ArenaConfig c;
+    ArenaConfig c; c.map.randomBoxCount=0;
     c.map.obstacles.clear();
     c.map.robots[player]={{-150,0},RobotType::Ranged};
     c.map.robots[1-player]={{150,0},RobotType::Tank};
@@ -174,7 +174,7 @@ int main() {
     coverDetour(ObstacleType::Movable);
     // A spanning box prevents a clear shot at every reachable position:
     // reduced damage still has priority over no shot; retreat and fire.
-    ArenaConfig c;
+    ArenaConfig c; c.map.randomBoxCount=0;
     c.map.width=800; c.map.height=400;
     c.map.robots[0]={{-120,0},RobotType::Ranged};
     c.map.robots[1]={{120,0},RobotType::Tank};

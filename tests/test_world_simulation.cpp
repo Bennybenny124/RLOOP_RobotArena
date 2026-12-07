@@ -1,4 +1,5 @@
 #include "CoreArena.h"
+#include "CoreKinematics.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -66,14 +67,69 @@ int main() {
             {4, ObstacleType::Movable, {-300, 0}, {40, 40}},
             {5, ObstacleType::Movable, {300, 0}, {40, 40}}
         };
-        REQUIRE(state.obstacles.size() == expected.size());
+        REQUIRE(state.obstacles.size() == expected.size() + 1);
+        REQUIRE(state.obstacles.back().type == ObstacleType::Movable);
+        REQUIRE(equal(state.obstacles.back().halfExtent, {40, 40}));
         for (std::size_t i = 0; i < expected.size(); ++i) {
             const auto& a = state.obstacles[i];
             const auto& b = expected[i];
             REQUIRE(a.id == b.id && a.type == b.type && equal(a.center, b.center) && equal(a.halfExtent, b.halfExtent));
         }
     }
+    // Random layouts are additive, seeded, collision-free, and transactional.
+    {
+        ArenaConfig c;
+        REQUIRE(c.map.randomBoxCount == 1);
+        c.map.randomBoxCount = 8;
+        CoreArena arena, replay;
+        for (std::uint64_t seed = 0; seed < 20; ++seed) {
+            REQUIRE(arena.reset(seed, c) == ResetStatus::Ready);
+            REQUIRE(replay.reset(seed, c) == ResetStatus::Ready);
+            const auto state = arena.state();
+            REQUIRE(equal(state, replay.state()));
+            REQUIRE(state.obstacles.size() == c.map.obstacles.size() + 8);
+            for (std::size_t i = 0; i < state.obstacles.size(); ++i) {
+                const auto& o = state.obstacles[i];
+                if (i < c.map.obstacles.size()) {
+                    const auto& authored = c.map.obstacles[i];
+                    REQUIRE(o.id == authored.id && o.type == authored.type &&
+                            equal(o.center, authored.center) && equal(o.halfExtent, authored.halfExtent));
+                } else {
+                    REQUIRE(o.type == ObstacleType::Movable && equal(o.halfExtent, {40, 40}));
+                    REQUIRE(std::abs(o.center.x) + 40 <= state.width / 2);
+                    REQUIRE(std::abs(o.center.y) + 40 <= state.height / 2);
+                    for (const auto& robot : state.robots)
+                        REQUIRE(!overlaps(o.center, o.halfExtent, robot.position,
+                                          {robot.halfExtent, robot.halfExtent}));
+                }
+                for (std::size_t j = 0; j < i; ++j) {
+                    REQUIRE(o.id != state.obstacles[j].id);
+                    REQUIRE(!overlaps(o.center, o.halfExtent, state.obstacles[j].center,
+                                      state.obstacles[j].halfExtent));
+                }
+            }
+        }
+        REQUIRE(c.map.obstacles.size() == 5);
+        const auto previous = arena.state();
+        REQUIRE(replay.reset(100, c) == ResetStatus::Ready);
+        REQUIRE(!equal(previous.obstacles.back().center, replay.state().obstacles.back().center));
+        auto invalid = c;
+        invalid.map.randomBoxCount = 252;
+        REQUIRE(arena.reset(1, invalid) == ResetStatus::InvalidConfig && equal(arena.state(), previous));
+        invalid.map.randomBoxCount = -1;
+        REQUIRE(arena.reset(1, invalid) == ResetStatus::InvalidConfig && equal(arena.state(), previous));
+        invalid = c;
+        invalid.map.width = 60;
+        invalid.map.height = 200;
+        invalid.map.obstacles.clear();
+        invalid.map.robots[0].spawn = {0, -60};
+        invalid.map.robots[1].spawn = {0, 60};
+        REQUIRE(arena.reset(1, invalid) == ResetStatus::InvalidConfig && equal(arena.state(), previous));
+        c.map.randomBoxCount = 0;
+        REQUIRE(arena.reset(1, c) == ResetStatus::Ready && arena.state().obstacles.size() == 5);
+    }
     ArenaConfig config;
+    config.map.randomBoxCount = 0;
     config.map.obstacles.clear();
     config.map.robots = {{{{-390, 0}, RobotType::Tank}, {{390, 0}, RobotType::Tank}}};
     for (int i = 0; i < 18; ++i) {
@@ -145,6 +201,7 @@ int main() {
     REQUIRE(a.state().tick == 1);
     // Layouts and role settings are copied per simulation instance.
     ArenaConfig other;
+    other.map.randomBoxCount=0;
     other.map.width=900; other.map.height=800;
     other.map.robots[0].spawn={-200,0}; other.map.robots[1].spawn={200,0};
     other.map.robots[0].type=RobotType::Ranged;

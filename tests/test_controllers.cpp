@@ -13,7 +13,7 @@ struct Scripted : Controller {
     }
 };
 int main() {
-    CoreArena arena; ArenaConfig c;
+    CoreArena arena; ArenaConfig c; c.map.randomBoxCount=0;
     c.map.obstacles.clear();
     c.map.robots={{{{-390,0},RobotType::Tank},{{390,0},RobotType::Tank}}};
     c.maxTicks=3;

@@ -6,6 +6,7 @@ FArenaMapConfig::FArenaMapConfig()
     const rloop::MapConfig Defaults;
     WidthCm = Defaults.width;
     HeightCm = Defaults.height;
+    RandomBoxCount = Defaults.randomBoxCount;
     Player0.RobotType = static_cast<ERloopRobotType>(Defaults.robots[0].type);
     Player0.Position = FVector2D(Defaults.robots[0].spawn.x, Defaults.robots[0].spawn.y);
     Player1.RobotType = static_cast<ERloopRobotType>(Defaults.robots[1].type);
@@ -50,12 +51,13 @@ bool FArenaMapConfig::ToCore(rloop::MapConfig& Out, FString& Error) const
             ? rloop::RobotType::Ranged : static_cast<rloop::RobotType>(Spawns[Index]->RobotType);
         Converted.robots[Index] = {{Spawns[Index]->Position.X, Spawns[Index]->Position.Y}, Role};
     }
-    if (Obstacles.Num() > 256)
+    if (RandomBoxCount < 0 || RandomBoxCount > 256 || Obstacles.Num() > 256 - RandomBoxCount)
     {
-        Error = TEXT("At most 256 obstacles are supported");
+        Error = TEXT("RandomBoxCount must be non-negative; at most 256 total obstacles are supported");
         return false;
     }
     // The editor array replaces the Core defaults, including an empty array.
+    Converted.randomBoxCount = RandomBoxCount;
     Converted.obstacles.clear();
     Converted.obstacles.reserve(Obstacles.Num());
     for (const FArenaMapObstacle& Obstacle : Obstacles)

@@ -25,7 +25,7 @@ bool hasClearShot(const WorldStateV3& s,const ArenaConfig& c,std::size_t player)
         ==AttackResult::Hit;
 }
 void detour(ObstacleType obstacleType,std::size_t player) {
-    ArenaConfig c;
+    ArenaConfig c; c.map.randomBoxCount=0;
     c.map.robots[0]={{-150,0},RobotType::Tank};
     c.map.robots[1]={{150,0},RobotType::Tank};
     c.map.obstacles={{1,obstacleType,{0,0},{40,110}}};
@@ -58,7 +58,7 @@ void detour(ObstacleType obstacleType,std::size_t player) {
     }
 }
 int main() {
-    ArenaConfig c;
+    ArenaConfig c; c.map.randomBoxCount=0;
     c.map.obstacles.clear();
     c.map.robots={{{{-390,0},RobotType::Tank},{{390,0},RobotType::Tank}}};
     // Explicit navigation fixture: preserve the 400 cm buffered target.

@@ -15,7 +15,7 @@ DecodedAction decide(ScoutTeacherController& t,const WorldStateV3& s,std::size_t
     return a;
 }
 void detour(ObstacleType type,std::size_t player) {
-    ArenaConfig c;
+    ArenaConfig c; c.map.randomBoxCount=0;
     c.map.robots[player]={{-150,0},RobotType::Scout};
     c.map.robots[1-player]={{150,0},RobotType::Tank};
     c.map.obstacles={{1,type,{0,0},{40,110}}};
@@ -34,7 +34,7 @@ void detour(ObstacleType type,std::size_t player) {
     REQUIRE(hit);
 }
 int main() {
-    ArenaConfig c;
+    ArenaConfig c; c.map.randomBoxCount=0;
     c.map.obstacles.clear();
     c.map.robots[0]={{-390,0},RobotType::Scout};
     c.map.robots[1]={{390,0},RobotType::Tank};
@@ -163,7 +163,7 @@ int main() {
     // A Scout already outside the old safety radius in an open arena
     // must still flee, for either player slot. The default shared
     // buffered retreat remains unchanged for other callers.
-    c=ArenaConfig{};
+    c=ArenaConfig{}; c.map.randomBoxCount=0;
     c.map.obstacles.clear();
     for(std::size_t player=0;player<2;++player) {
         c.map.robots[player]={{-300,0},RobotType::Scout};

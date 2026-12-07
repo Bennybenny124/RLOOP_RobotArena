@@ -1,5 +1,6 @@
 #include "Arena.h"
 #include "Engine/World.h"
+#include "Misc/Guid.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SceneComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -84,7 +85,11 @@ bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
                         const std::array<ERloopControllerType, 2>& Types)
 {
     rloop::CoreArena Candidate;
-    if (Candidate.reset(0, Config) != rloop::ResetStatus::Ready)
+    // A new seed for each start/restart; headless callers supply their own seed.
+    const FGuid MatchGuid = FGuid::NewGuid();
+    const std::uint64_t Seed = Config.map.randomBoxCount > 0
+        ? (static_cast<std::uint64_t>(MatchGuid.A) << 32) | MatchGuid.B : 0;
+    if (Candidate.reset(Seed, Config) != rloop::ResetStatus::Ready)
         return FailStart(FString(TEXT("Arena config: ")) + UTF8_TO_TCHAR(Candidate.lastError().c_str()));
 
     const bool bFirstValidMatch = !bHasSnapshot;
