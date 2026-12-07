@@ -1,6 +1,7 @@
 #include "ArenaVisualActor.h"
 #include "ArenaVisualLayout.h"
 #include "Components/BoxComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -150,11 +151,116 @@ bool AArenaVisualActor::PlaceVisual(FVector2D CenterCm, FVector2D ExpectedFootpr
     const FTransform Target(FRotator(0.0, Yaw, 0.0),
         FVector(CenterCm.X, CenterCm.Y, 0.0), FVector::OneVector);
     SetActorTransform(Target, false, nullptr, ETeleportType::TeleportPhysics);
-    if (!GetActorTransform().Equals(Target, ArenaVisualLayout::ToleranceCm))
+    return true;
+}
+
+int32 AArenaVisualActor::GetTileInstanceCount() const
+{
+    return TileInstances ? TileInstances->GetInstanceCount() : 0;
+}
+
+bool AArenaVisualActor::BuildTileInstances(const TArray<FTransform>& WorldTiles, FString& OutError)
+{
+    OutError.Reset();
+    if (TileInstances || WorldTiles.IsEmpty() ||
+        !MatchesFootprint(FVector2D(ArenaVisualLayout::TileSizeCm, ArenaVisualLayout::TileSizeCm)))
     {
-        OutError = FString::Printf(TEXT("%s: could not apply unit-scale visual placement; check root mobility and attachment."), *GetName());
+        OutError = TEXT("Tile actor requires a 100 x 100 cm authored footprint, a nonempty region, and no existing instance batch.");
         return false;
     }
+
+    // One authored mesh source, including its complete local transform and
+    // material overrides. A child may replace PlaceholderMesh or clear it and
+    // add its own static mesh component under VisualRoot.
+    UStaticMeshComponent* Source = nullptr;
+    TInlineComponentArray<UPrimitiveComponent*> Components;
+    GetComponents(Components);
+    for (UPrimitiveComponent* Component : Components)
+    {
+        if (auto* Mesh = Cast<UStaticMeshComponent>(Component))
+        {
+            if (!Mesh->GetStaticMesh()) continue;
+            if (Source || Mesh->IsA<UInstancedStaticMeshComponent>())
+            {
+                OutError = TEXT("Tiled visual BP must supply exactly one non-instanced static mesh component.");
+                return false;
+            }
+            Source = Mesh;
+        }
+        else if (auto* Skeletal = Cast<USkeletalMeshComponent>(Component))
+        {
+            if (Skeletal->GetSkeletalMeshAsset())
+            {
+                OutError = TEXT("Tiled visual BP cannot use a skeletal mesh; use an ordinary static mesh component.");
+                return false;
+            }
+        }
+    }
+    if (!Source)
+    {
+        OutError = TEXT("Tiled visual BP has no static mesh asset.");
+        return false;
+    }
+
+    const FTransform ActorWorld = GetActorTransform();
+    if (!ActorWorld.GetScale3D().Equals(FVector::OneVector) ||
+        !ActorWorld.GetRotation().Equals(FQuat::Identity) ||
+        !FMath::IsNearlyZero(ActorWorld.GetLocation().Z))
+    {
+        OutError = TEXT("Tile actor placement root must be at ground level, with unit scale and zero rotation.");
+        return false;
+    }
+    const FTransform Calibration = Source->GetComponentTransform().GetRelativeTransform(ActorWorld);
+    if (Calibration.ContainsNaN())
+    {
+        OutError = TEXT("Tile mesh calibration contains invalid transform values.");
+        return false;
+    }
+
+    TArray<FTransform> LocalInstances;
+    LocalInstances.Reserve(WorldTiles.Num());
+    for (const auto& Tile : WorldTiles)
+    {
+        const FRotator Rotation = Tile.Rotator();
+        const double Yaw = Rotation.Yaw;
+        if (Tile.ContainsNaN() || !Tile.GetScale3D().Equals(FVector::OneVector) ||
+            !FMath::IsNearlyZero(Tile.GetLocation().Z) || !FMath::IsNearlyZero(Rotation.Pitch) ||
+            !FMath::IsNearlyZero(Rotation.Roll) ||
+            (!bAllowQuarterTurn && !FMath::IsNearlyZero(Yaw)) ||
+            (bAllowQuarterTurn && !FMath::IsNearlyZero(std::remainder(Yaw, 90.0))))
+        {
+            OutError = TEXT("Tile placement must be ground-centered, unit scale, with only permitted quarter-turn yaw.");
+            return false;
+        }
+        // Unreal composes child * parent. Author calibration is applied
+        // before the tile's rotation/translation, preserving pivot offsets.
+        LocalInstances.Add(Calibration * Tile.GetRelativeTransform(ActorWorld));
+    }
+
+    TileInstances = NewObject<UInstancedStaticMeshComponent>(this);
+    AddInstanceComponent(TileInstances);
+    TileInstances->SetupAttachment(GetRootComponent());
+    TileInstances->SetMobility(EComponentMobility::Movable);
+    TileInstances->SetStaticMesh(Source->GetStaticMesh());
+    for (int32 Slot = 0; Slot < Source->GetNumMaterials(); ++Slot)
+        TileInstances->SetMaterial(Slot, Source->GetMaterial(Slot));
+    TileInstances->SetCastShadow(Source->CastShadow);
+    TileInstances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    TileInstances->SetGenerateOverlapEvents(false);
+    TileInstances->SetCanEverAffectNavigation(false);
+    TileInstances->RegisterComponent();
+    TileInstances->AddInstances(LocalInstances, false, false, false);
+    if (TileInstances->GetInstanceCount() != WorldTiles.Num())
+    {
+        TileInstances->DestroyComponent();
+        TileInstances = nullptr;
+        OutError = TEXT("Failed to create all static mesh instances.");
+        return false;
+    }
+
+    Source->SetVisibility(false);
+    Source->SetHiddenInGame(true);
+    DisableVisualPhysics();
     return true;
 }
 

@@ -24,7 +24,7 @@
 
 目前 headless Core 提供 `rloop::CoreArena::reset(seed, config)`、`step(ActionsV2)`、`state()`，由同一個 CoreArena 管理兩個 CoreRobot，以整數 tick 和固定 dt 推進。移除舊版向量式 Action 入口，離散動作為唯一公開 step 介面。離散控制器介面、`WorldStateV3`、`EventV2`、`StepResultV3` 及具體數值契約見 [Core simulation v2](core-simulation-v2.md)。`RobotStateV3` 帶有 `velocity`（cm/s），為上一 tick 的實際位移乘 tick 頻率，供 observation 作為狀態的純函式使用。
 
-Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界線為 ±width/2、±height/2。已提供三種角色配置、18 actions、swept AABB 碰撞與箱組推動、同步 hitscan 戰鬥、固定精度 HP／回血與勝負判定。每個 AArena 管理一場對戰，直接持有 CoreArena、雙方持久 Controller 與固定步長計時，提供開始／重啟／暫停／繼續／停止與狀態、結果、錯誤查詢。Debug presentation 讀取已提交的唯讀 snapshots 與逐 tick 有序事件，不驅動 Core；ARobot 提供鍵盤 action 轉換。未來重播可由 Controller 提供已記錄的逐 tick actions，序列化仍屬 #8。正式地圖格線與物件 footprint 見 §1.2.1；其餘暫定幾何及數值列於 v2 契約，並非正式角色平衡。跨模組 replay 序列化／驗證仍屬 #8。
+Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界線為 ±width/2、±height/2。已提供三種角色配置、18 actions、swept AABB 碰撞與箱組推動、同步 hitscan 戰鬥、固定精度 HP／回血與勝負判定。每個 AArena 管理一場對戰，直接持有 CoreArena、雙方持久 Controller 與固定步長計時，提供開始／重啟／暫停／繼續／停止與狀態、結果、錯誤查詢。Snapshot Presenter 由 AArena 持有，依成功 reset 後的唯讀 snapshot 生成視覺 Actor、以 render frame 單向同步機器人與可移動箱子的 XY 位置；可選擇純視覺插值。初始化後不再設定旋轉或縮放，不讀回 Transform 驗證；靜態拼接物件不更新，砲口與動畫由 Blueprint／Rig／視覺邏輯獨立控制。Debug presentation 讀取已提交的唯讀 snapshots 與逐 tick 有序事件，不驅動 Core；ARobot 提供鍵盤 action 轉換。未來重播可由 Controller 提供已記錄的逐 tick actions，序列化仍屬 #8。正式地圖格線與物件 footprint 見 §1.2.1；其餘暫定幾何及數值列於 v2 契約，並非正式角色平衡。跨模組 replay 序列化／驗證仍屬 #8。
 
 ### 1.2 競技場
 
@@ -40,7 +40,7 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 - 可移動掩體（箱子）的固定碰撞 footprint 為 80 × 80 cm（各軸 half-extent = 40 cm），只平移、不旋轉，位置不受 Map Grid 限制。
 - Tank、Scout、Ranged 的固定碰撞 footprint 皆為 50 × 50 cm（各軸 half-extent = 25 cm），位置不受 Map Grid 限制。外觀可以不同，視覺旋轉不改變 Core AABB。
 - Map Grid 只限制正式地圖的建構，不量化局內位置、移動、碰撞或攻擊；與 Observation v1 的 50 cm probe 格距無關。
-- 以上為正式地圖與資產製作的尺寸規格；現有 Core / Editor 設定仍允許其他合法尺寸供測試，尚未強制執行正式地圖格線及固定尺寸驗證。外牆與地板採 100 × 100 cm 視覺模組：地板在可遊玩範圍內，外牆位於範圍外側（內側貼齊 Core 邊界），四角以獨立轉角模組銜接。固定掩體、箱子、機器人及場地模組使用固定參考 footprint，不以 runtime scaling 配合非正式尺寸；UE 視覺介面回報不相容尺寸／格線。美術由共用 C++ Visual Actor／Robot 基底自行建立各資產的 Blueprint Child，於 Class Defaults 設定參考 footprint 與牆面旋轉選項，在 VisualRoot 下校準 mesh 的局部位置、旋轉、比例、高度及新增純視覺邏輯；不為各資產子型別建立 C++ 類別。視覺層不修改 Core 設定或碰撞。
+- 以上為正式地圖與資產製作的尺寸規格；現有 Core / Editor 設定仍允許其他合法尺寸供測試，尚未強制執行正式地圖格線及固定尺寸驗證。外牆與地板採 100 × 100 cm 視覺模組：地板在可遊玩範圍內，外牆位於範圍外側（內側貼齊 Core 邊界），四角以獨立轉角模組銜接。固定掩體、箱子、機器人及場地模組使用固定參考 footprint，不以 runtime scaling 配合非正式尺寸；UE 視覺介面回報不相容尺寸／格線。美術由共用 C++ Visual Actor／Robot 基底自行建立各資產的 Blueprint Child，於 Class Defaults 設定參考 footprint 與牆面旋轉選項，在 VisualRoot 下校準 mesh 的局部位置、旋轉、比例、高度及新增純視覺邏輯；不為各資產子型別建立 C++ 類別。重複地板、直牆、轉角與固定掩體由各 Blueprint 校準一個 Static Mesh Component，再由 ISM 於共用 Actor 內拼接（地板／直牆／轉角各一 Actor、每個固定掩體 ID 一 Actor）；箱子與雙方機器人各有獨立 Actor。視覺層不修改 Core 設定或碰撞，尺寸或素材不相容時回報獨立視覺初始化錯誤，不影響對戰；Debug Overlay 僅由 Draw Debug Arena 開關控制。
 
 ### 1.3 機器人
 

@@ -7,6 +7,7 @@
 #include "RobotAbilityConfig.h"
 #include "ArenaMapConfig.h"
 #include "ArenaDebugPresentation.h"
+#include "ArenaPresenter.h"
 #include <memory>
 #include "Arena.generated.h"
 
@@ -73,6 +74,17 @@ public:
     UFUNCTION(BlueprintPure, Category = "Arena|Match")
     bool HasValidSnapshot() const { return bHasSnapshot; }
 
+    UFUNCTION(BlueprintPure, Category = "Arena|Visual")
+    bool HasVisualScene() const { return Presenter.IsReady(); }
+
+    UFUNCTION(BlueprintPure, Category = "Arena|Visual")
+    FString GetVisualError() const { return Presenter.GetLastError(); }
+
+    UFUNCTION(BlueprintPure, Category = "Arena|Visual")
+    ARobotVisual* GetRobotVisual(int32 Slot) const { return Presenter.GetRobotVisual(Slot); }
+
+    AArenaVisualActor* GetObstacleVisual(uint32 Id) const { return Presenter.GetObstacleVisual(Id); }
+
     // Game-thread only. External callers must not also enable automatic
     // advancement for the same frame. Keyboard values are held for this call.
     void AdvanceMatch(double DeltaTime, const rloop::ActionsV2& LocalActions);
@@ -119,6 +131,17 @@ private:
     UPROPERTY(EditAnywhere, Category = "Robot Abilities")
     FRobotAbilitySet RobotAbilities;
 
+    UPROPERTY(EditAnywhere, Category = "Arena Visual")
+    bool bEnableVisualPresentation = true;
+
+    UPROPERTY(EditAnywhere, Category = "Arena Visual")
+    bool bInterpolateVisuals = true;
+
+    UPROPERTY(EditAnywhere, Category = "Arena Visual")
+    FArenaVisualTheme VisualTheme;
+
+    FArenaPresenter Presenter;
+
     rloop::ArenaConfig MatchConfig;
     std::array<ERloopControllerType, 2> ControllerTypes{};
     rloop::CoreArena Simulation;
@@ -144,4 +167,5 @@ private:
     bool FailStart(const FString& Error);
     void FailStep(rloop::StepStatus Status);
     bool RequiresKeyboard() const;
+    void UpdateVisualPresentation();
 };
