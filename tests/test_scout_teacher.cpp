@@ -58,9 +58,9 @@ int main() {
     // End cooldown while behind; then exact equality; then a one-unit lead.
     s.tick+=s.robots[0].cooldownTicks;
     s.robots[0].cooldownTicks=0;
-    s.robots[0].hp=60*hpScale; s.robots[1].hp=120*hpScale;
+    s.robots[0].hp=s.robots[0].maxHp/2; s.robots[1].hp=s.robots[1].maxHp*3/5;
     REQUIRE(!decide(teacher,s,0).attack);
-    ++s.tick; s.robots[1].hp=100*hpScale;
+    ++s.tick; s.robots[1].hp=s.robots[1].maxHp/2;
     REQUIRE(!decide(teacher,s,0).attack);
     ++s.tick; ++s.robots[0].hp;
     REQUIRE(decide(teacher,s,0).attack);

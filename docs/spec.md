@@ -46,7 +46,7 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 
 **屬性（依類型定義於獨立 config，UE Editor 可調整）**
 
-純 C++ 預設值在 CoreRobotConfig.h；UE 的 FRobotAbilitySet 提供三種角色 EditAnywhere 屬性。地圖只選擇角色，不複製能力數值。
+純 C++ 預設值在 CoreRobotConfig.h；目前三種角色的完整數值見 [Core simulation v2 — Configuration](core-simulation-v2.md#configuration)。這些是可調整的 Core 預設值，並非已定案的正式角色平衡。UE 的 FRobotAbilitySet 提供三種角色 EditAnywhere 屬性。地圖只選擇角色，不複製能力數值。
 
 - 最大生命值
 - 單下攻擊傷害

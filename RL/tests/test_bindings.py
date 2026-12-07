@@ -330,7 +330,15 @@ def test_config_containers_have_reference_semantics():
         config.map.robots = [rn.RobotConfig()]
     defaults = rn.ArenaConfig()
     assert (defaults.tick_rate_hz, defaults.max_ticks, defaults.map.width) == (60, 3600, 1300.0)
-    assert defaults.robot_types[2].attack_range == 650.0
+    # Verify that Python sees all shared Core role defaults.
+    expected = [(180, 25, 600, 300, 240, 10, 25),
+                (150, 40, 3000, 200, 360, 30, 25),
+                (120, 10, 320, 650, 200, 5, 25)]
+    for role, (hp, damage, cooldown, reach, speed, regen, extent) in zip(defaults.robot_types, expected):
+        assert (role.max_hp, role.attack_damage, role.cooldown_ms, role.attack_range,
+                role.move_speed, role.regen_per_second, role.half_extent) == (
+                    hp * rn.HP_SCALE, damage * rn.HP_SCALE, cooldown, reach, speed,
+                    regen * rn.HP_SCALE, extent)
     assert defaults.map.robots[0].spawn.x == -400.0
     assert defaults.map.robots[0].type == rn.RobotType.Ranged
     assert defaults.map.robots[1].spawn.x == 400.0

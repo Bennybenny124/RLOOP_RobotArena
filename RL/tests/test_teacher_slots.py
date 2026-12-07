@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 import rloop_native as rn
 
-from rl_replay import empty_map_config
+from rl_replay import empty_map_config, historical_balance_config
 from rloop_rl import ChaseFireOpponent
 
 ATTACK = int(rn.EventKind.Attack)
@@ -111,9 +111,10 @@ def test_teacher_matches_equal_an_arena_replay(roles, kinds, empty):
     assert ends <= {int(rn.MatchResult.Player0Win), int(rn.MatchResult.Player1Win), int(rn.MatchResult.Draw)}
 
 
-def test_ranged_teacher_loses_to_tank_teacher_on_the_default_map():
-    # Measured baseline recorded in the Issue; a change here means the teachers or Core changed.
-    history = run_vec([config(R, T), config(T, R)], [["teacher", "teacher"]] * 2)
+def test_ranged_teacher_loses_to_tank_teacher_on_historical_balance():
+    # Preserve the measured baseline from the Issue without assuming the new balance has the same winner.
+    configs = [historical_balance_config(config(R, T)), historical_balance_config(config(T, R))]
+    history = run_vec(configs, [["teacher", "teacher"]] * 2)
     assert history[0][-1]["result"] == int(rn.MatchResult.Player1Win)
     assert history[1][-1]["result"] == int(rn.MatchResult.Player0Win)
 

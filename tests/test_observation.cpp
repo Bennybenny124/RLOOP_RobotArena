@@ -84,12 +84,12 @@ int main() {
     // Literal values (Tank self, Scout opponent).
     {
         RobotStateV3 a = robot(RobotType::Tank, 0, 0), b = robot(RobotType::Scout, 150, 0);
-        a.hp = 100 * hpScale; a.cooldownTicks = 18; a.quietTicks = 90; a.velocity = {120, -60};
-        b.hp = 30 * hpScale; b.cooldownTicks = 54; b.quietTicks = 180; b.velocity = {-210, 0};
+        a.hp = 90 * hpScale; a.cooldownTicks = 18; a.quietTicks = 90; a.velocity = {120, -60};
+        b.hp = 37500000; b.cooldownTicks = 90; b.quietTicks = 180; b.velocity = {-180, 0};
         WorldStateV3 s = baseState(a, b); s.tick = 900;
         const auto v = observe(s, 0).vec;
         const float want[16] = {0.5f, 0.5f, 0.5f, 0.5f, -0.25f, 0.25f, 0.5f, 0.0f, -0.5f, 0.0f,
-                                0.5f, 0.0f, 0.5f, 0.5f, 1.0f, 0.75f};
+                                0.5f, 0.0f, 0.5f, 0.75f, 1.0f, 0.75f};
         for (int k = 0; k < 16; ++k) REQUIRE(near(v[k], want[k]));
     }
 

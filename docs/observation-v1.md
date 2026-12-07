@@ -43,7 +43,7 @@ Expected ranges with the default configuration:
 
 - Fields 0, 1, 2, 5, 6, 7, 14 and 15 are in [0, 1].
 - Velocity fields are in about [-1, 1] (up to floating-point rounding). They are the realized velocity of the last tick (State V3): 0 when fully blocked, full intended tangent speed when sliding directly against an outer wall or fixed cover (before any push slowdown or dynamic contact limits), the constrained tangent at dynamic contacts, and the post-slowdown value when pushing a box.
-- `dist_over_own_range` is at most about 3.8 (Tank), 5.7 (Scout) and 2.3 (Ranged), from the arena diagonal of about 1700 cm; `dist_over_opp_range` follows the same bound with the opponent's range. These bounds depend on the arena size and ranges in `ArenaConfig`.
+- `dist_over_own_range` is at most about 5.7 (Tank), 8.5 (Scout) and 2.6 (Ranged), from the arena diagonal of about 1700 cm; `dist_over_opp_range` follows the same bound with the opponent's range. These bounds depend on the arena size and ranges in `ArenaConfig`.
 - `rel_x`, `rel_y` are signed and bounded by the same distances.
 
 ## Line of sight

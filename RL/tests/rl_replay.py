@@ -12,6 +12,24 @@ def empty_map_config(max_ticks=None):
     return config
 
 
+def historical_balance_config(config=None):
+    """Pin the previously measured balance for tests with fixed matchup outcomes."""
+    if config is None:
+        config = rn.ArenaConfig()
+    for role, (hp, damage, cooldown, reach, speed, regen, extent) in zip(config.robot_types, [
+            (200, 25, 600, 300, 240, 10, 25),
+            (120, 35, 1800, 300, 420, 15, 25),
+            (120, 10, 350, 650, 200, 5, 25)]):
+        role.max_hp = hp * rn.HP_SCALE
+        role.attack_damage = damage * rn.HP_SCALE
+        role.cooldown_ms = cooldown
+        role.attack_range = reach
+        role.move_speed = speed
+        role.regen_per_second = regen * rn.HP_SCALE
+        role.half_extent = extent
+    return config
+
+
 def run_recorded(env, learner, n_episodes):
     """Steps env with `learner` until n_episodes finished. Returns per-env lists of finished
     episodes: dict(record, joint_actions [T,2], rewards [T], terminal_probe/vec [T,...],

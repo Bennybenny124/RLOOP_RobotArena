@@ -36,12 +36,12 @@ bool equal(const EventV2& a, const EventV2& b) {
 }
 
 int main() {
-    // Check all role defaults, including the unchanged Scout.
+    // Check all role defaults.
     const auto roles = defaultRobotTypes();
     const std::array<RobotTypeConfig, 3> expectedRoles{{
-        {200*hpScale, 25*hpScale, 600, 300, 240, 10*hpScale, 25},
-        {120*hpScale, 35*hpScale, 1800, 300, 420, 15*hpScale, 25},
-        {120*hpScale, 10*hpScale, 350, 650, 200, 5*hpScale, 25}
+        {180*hpScale, 25*hpScale, 600, 300, 240, 10*hpScale, 25},
+        {150*hpScale, 40*hpScale, 3000, 200, 360, 30*hpScale, 25},
+        {120*hpScale, 10*hpScale, 320, 650, 200, 5*hpScale, 25}
     }};
     for (std::size_t i = 0; i < roles.size(); ++i) {
         const auto& a = roles[i];

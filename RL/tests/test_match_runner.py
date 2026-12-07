@@ -10,7 +10,7 @@ import rloop_native as rn
 from rloop_rl import (ChaseFireOpponent, ConstantOpponent, NativeTeacher, ScenarioSampler, make_policy, run_matches,
                       summarize)
 from rloop_rl.match_runner import ATTACK_RESULTS, wilson_interval
-from rl_replay import empty_map_config
+from rl_replay import empty_map_config, historical_balance_config
 
 RL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -80,7 +80,7 @@ def _policy(spec):
     ("tank_vs_ranged", "teacher", "constant:17", True, {"win"}),
 ])
 def test_records_match_an_arena_replay(matchup, a, b, empty, expected):
-    base = empty_map_config(max_ticks=900) if empty else None
+    base = historical_balance_config(empty_map_config(max_ticks=900) if empty else None)
     report = run_matches(_policy(a), _policy(b), matchup, seeds=[0, 5, 9], repeat=6, base_config=base)
     assert len(report.records) == 6
     assert {r["result"] for r in report.records} == expected
@@ -208,4 +208,13 @@ def test_cli_runs_teachers(tmp_path):
          "--b", "teacher", "--games", "2", "--json", str(path)],
         capture_output=True, text=True, env=os.environ.copy(), check=True)
     data = json.loads(path.read_text())
-    assert data["summary"]["matches"] == 4 and data["summary"]["loss"] == 4
+    assert data["summary"]["matches"] == 4
+    # The CLI uses current Core defaults, so verify outcomes against single-arena replay
+    # instead of assuming a particular balance-dependent winner.
+    for record in data["records"]:
+        state, _ = replay_match(record, NativeTeacher(), NativeTeacher(), "ranged_vs_tank", 30.0, 6)
+        side = record["a_side"]
+        expected = {int(rn.MatchResult.Draw): "draw",
+                    int(rn.MatchResult.Player0Win): "win" if side == 0 else "loss",
+                    int(rn.MatchResult.Player1Win): "win" if side == 1 else "loss"}[int(state.result)]
+        assert record["result"] == expected

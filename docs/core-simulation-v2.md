@@ -16,9 +16,9 @@ All lengths are cm, velocities cm/s, world XY centered at (0,0); UE floor Z=0. R
 
 | Type | HP | Damage/shot | Cooldown (ms) | Range (cm) | Speed (cm/s) | Regen (HP/s) | Square half-extent (cm) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Tank | 200 | 25 | 600 | 300 | 240 | 10 | 25 |
-| Scout | 120 | 35 | 1800 | 300 | 420 | 15 | 25 |
-| Ranged | 120 | 10 | 350 | 650 | 200 | 5 | 25 |
+| Tank | 180 | 25 | 600 | 300 | 240 | 10 | 25 |
+| Scout | 150 | 40 | 3000 | 200 | 360 | 30 | 25 |
+| Ranged | 120 | 10 | 320 | 650 | 200 | 5 | 25 |
 
 `ArenaConfig.map` (MapConfig) defaults: width 1300, height 1100, spawns (-400,0) Ranged and (400,0) Scout, and five obstacles (coordinates and half extents in cm): fixed #1 at (0,400) with (450,50); movable #2 at (0,200) with (40,40); fixed #3 at (0,-200) with (50,250); movable #4 at (-300,0) and #5 at (300,0), both with (40,40). ArenaConfig match defaults: 60 Hz, maxTicks 3600, pushSpeedMultiplier 0.5, boxSpeedCap 150 cm/s, outOfCombatDelayMs 3000. Same-role debug/test matches are permitted; the six distinct-role training combinations are unchanged.
 

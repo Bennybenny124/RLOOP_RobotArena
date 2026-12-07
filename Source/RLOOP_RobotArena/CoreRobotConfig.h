@@ -22,9 +22,9 @@ struct RobotTypeConfig {
 // Single source for provisional archetype defaults; editor settings may override.
 inline constexpr std::array<RobotTypeConfig,3> defaultRobotTypes() noexcept {
     return {{
-        {200*hpScale, 25*hpScale, 600, 300, 240, 10*hpScale, 25},
-        {120*hpScale, 35*hpScale, 1800, 300, 420, 15*hpScale, 25},
-        {120*hpScale, 10*hpScale, 350, 650, 200, 5*hpScale, 25}
+        {180*hpScale, 25*hpScale, 600, 300, 240, 10*hpScale, 25},
+        {150*hpScale, 40*hpScale, 3000, 200, 360, 30*hpScale, 25},
+        {120*hpScale, 10*hpScale, 320, 650, 200, 5*hpScale, 25}
     }};
 }
 } // namespace rloop
