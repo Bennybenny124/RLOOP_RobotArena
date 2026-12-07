@@ -1,4 +1,7 @@
 #include "vec_arena.h"
+#include "CoreRangedTeacher.h"
+#include "CoreScoutTeacher.h"
+#include "CoreTankTeacher.h"
 #include <algorithm>
 #include <cstring>
 #include <exception>
@@ -55,6 +58,16 @@ void PartitionPool::run(const std::function<void(std::size_t, std::size_t)>& fn)
     if (!error.empty()) throw std::runtime_error(error);
 }
 
+std::unique_ptr<Controller> makeTeacher(const ArenaConfig& config, std::size_t player) {
+    if (player > 1) throw std::invalid_argument("player must be 0 or 1, got " + std::to_string(player));
+    switch (config.map.robots[player].type) {
+    case RobotType::Tank: return std::make_unique<TankTeacherController>(config);
+    case RobotType::Scout: return std::make_unique<ScoutTeacherController>(config);
+    case RobotType::Ranged: return std::make_unique<RangedTeacherController>(config);
+    }
+    throw std::invalid_argument("player " + std::to_string(player) + " has an unknown robot type");
+}
+
 VecArena::VecArena(std::size_t envCount, std::size_t numThreads) : buffers_(std::make_shared<VecBuffers>()), pool_(numThreads) {
     if (envCount == 0) throw std::invalid_argument("n_envs must be at least 1");
     if (numThreads == 0) throw std::invalid_argument("num_threads must be at least 1");
@@ -86,9 +99,11 @@ void VecArena::fillObservation(std::size_t index, const WorldStateV3& state) {
 }
 
 void VecArena::resetEnvs(const std::vector<std::size_t>& indices, const std::vector<std::uint64_t>& seeds,
-                         const std::vector<ArenaConfig>& configs) {
+                         const std::vector<ArenaConfig>& configs, const std::vector<EnvControllers>& controllers) {
     if (seeds.size() != indices.size() || configs.size() != indices.size())
         throw std::invalid_argument("indices, seeds and configs must have the same length");
+    if (!controllers.empty() && controllers.size() != indices.size())
+        throw std::invalid_argument("controllers must be empty or have one entry per index");
     std::vector<bool> seen(envs_.size(), false);
     for (std::size_t k = 0; k < indices.size(); ++k) {
         if (indices[k] >= envs_.size())
@@ -101,12 +116,19 @@ void VecArena::resetEnvs(const std::vector<std::size_t>& indices, const std::vec
         if (scratch[k].reset(seeds[k], configs[k]) != ResetStatus::Ready)
             throw std::invalid_argument("invalid config for env " + std::to_string(indices[k]) + ": " + scratch[k].lastError());
     }
+    std::vector<std::array<std::unique_ptr<Controller>, 2>> slots(indices.size());
+    for (std::size_t k = 0; k < controllers.size(); ++k)
+        for (std::size_t p = 0; p < 2; ++p)
+            if (controllers[k][p] == ControllerKind::Teacher) slots[k][p] = makeTeacher(configs[k], p);
+            else if (controllers[k][p] != ControllerKind::External)
+                throw std::invalid_argument("unknown controller kind for env " + std::to_string(indices[k]));
     // Nothing below can fail for a valid config, so the batch is applied as a whole.
     for (std::size_t k = 0; k < indices.size(); ++k) {
         const std::size_t index = indices[k];
         Env& env = envs_[index];
         env.arena = std::move(scratch[k]);
         env.config = configs[k];
+        env.controllers = std::move(slots[k]);
         env.started = true;
         const WorldStateV3 state = env.arena.state();
         fillObservation(index, state);
@@ -127,9 +149,15 @@ void VecArena::stepEnv(std::size_t index, const std::int64_t* actions, int repea
         buffers_->damageDealt[index * 2 + p] = buffers_->damageTaken[index * 2 + p] = buffers_->healed[index * 2 + p] = 0;
         std::fill_n(&buffers_->attackCounts[(index * 2 + p) * attackResultCount], attackResultCount, 0);
     }
-    const ActionsV2 pair{{{static_cast<int>(actions[index * 2])}, {static_cast<int>(actions[index * 2 + 1])}}};
+    ActionsV2 pair{{{static_cast<int>(actions[index * 2])}, {static_cast<int>(actions[index * 2 + 1])}}};
+    const bool native = env.controllers[0] || env.controllers[1];
     StepResultV3 last;
     for (int tick = 0; tick < repeat; ++tick) {
+        if (native && !env.arena.isTerminal()) {
+            const WorldStateV3 snapshot = env.arena.state(); // the same snapshot for both players
+            for (std::size_t p = 0; p < 2; ++p)
+                if (env.controllers[p]) pair[p] = env.controllers[p]->action(snapshot, p);
+        }
         last = env.arena.step(pair);
         if (last.status != StepStatus::Advanced) break; // Terminal on entry (actions were validated)
         for (const EventV2& e : last.events) {
@@ -158,7 +186,7 @@ void VecArena::step(const std::int64_t* actions, std::size_t actionCount, int re
         throw std::invalid_argument("actions must contain " + std::to_string(envs_.size() * 2) + " values (n_envs x 2), got " + std::to_string(actionCount));
     // Validate everything before any env is stepped.
     for (std::size_t i = 0; i < actionCount; ++i)
-        if (actions[i] < 0 || actions[i] > 17)
+        if (!envs_[i / 2].controllers[i % 2] && (actions[i] < 0 || actions[i] > 17))
             throw std::invalid_argument("invalid action " + std::to_string(actions[i]) + " for env " + std::to_string(i / 2) +
                                         " player " + std::to_string(i % 2) + " (must be 0-17)");
     for (std::size_t i = 0; i < envs_.size(); ++i)

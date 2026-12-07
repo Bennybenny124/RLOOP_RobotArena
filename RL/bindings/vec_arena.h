@@ -3,6 +3,8 @@
 // tested and sanitized without the Python module. Uses only the public Core API; every
 // observation comes from buildObservation.
 #include "CoreArena.h"
+#include "CoreController.h"
+#include <array>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -57,6 +59,16 @@ struct VecBuffers {
     std::vector<std::int64_t> attackCounts;                     // this call only
 };
 
+// Who chooses the actions of one player of an env.
+// External: the `step` actions array. Teacher: the rule-based teacher of the player's role,
+// asked every tick inside the native loop.
+enum class ControllerKind : std::uint8_t { External, Teacher };
+using EnvControllers = std::array<ControllerKind, 2>; // player 0, player 1
+
+// The rule-based teacher (Tank, Scout or Ranged) of the role of `player` in `config`.
+// Throws std::invalid_argument for a player other than 0 or 1 or an unknown role.
+std::unique_ptr<Controller> makeTeacher(const ArenaConfig& config, std::size_t player);
+
 class VecArena {
 public:
     VecArena(std::size_t envCount, std::size_t numThreads);
@@ -69,13 +81,17 @@ public:
     // Atomic: validates everything and resets every listed env on a scratch arena first;
     // on any error (std::invalid_argument naming the env) no env and no buffer changes.
     // Fills the observation/result/ticks buffers of the reset envs and zeroes their stats.
+    // controllers: empty (every player External) or one entry per listed env. Controllers are
+    // built from each env's config and replace the previous ones; they stay until the next reset.
     void resetEnvs(const std::vector<std::size_t>& indices, const std::vector<std::uint64_t>& seeds,
-                   const std::vector<ArenaConfig>& configs);
+                   const std::vector<ArenaConfig>& configs, const std::vector<EnvControllers>& controllers = {});
 
     // actions: envCount*2 ints (env-major, player 0 then 1). Validates every action (0-17)
     // and that every env was reset before stepping any env (std::invalid_argument /
     // std::logic_error). Holds each action for up to `repeat` ticks, stopping early at a
     // terminal result; stepping an already terminal env changes nothing (status Terminal).
+    // A Teacher player ignores its entry (not validated) and chooses a new action from the
+    // pre-tick snapshot before every tick, like stepControllers.
     // No auto-reset. Observations are built once, after the last tick.
     void step(const std::int64_t* actions, std::size_t actionCount, int repeat);
 
@@ -83,6 +99,7 @@ private:
     struct Env {
         CoreArena arena;
         ArenaConfig config;
+        std::array<std::unique_ptr<Controller>, 2> controllers; // null = External
         bool started = false;
     };
     void stepEnv(std::size_t index, const std::int64_t* actions, int repeat);
