@@ -29,7 +29,7 @@ CTest: world_simulation, kinematics, combat, controllers, velocity, line_of_sigh
 
 ## Python module (optional)
 
-`-DRLOOP_BUILD_PYTHON=ON` additionally builds the pybind11 module `rloop_native` (batched `VecArena` for training, with optional native teacher control). It is off by default and is not part of CI. The pure-Python training environment `RL/rloop_rl` (reward v0, baseline opponents, opponent pool, match runner) runs on top of it, and `RL/tools/train_dqn.py` trains a DQN agent with PyTorch. Build, install, training and usage are in [RL/README.md](RL/README.md).
+`-DRLOOP_BUILD_PYTHON=ON` additionally builds the pybind11 module `rloop_native` (batched `VecArena` for training, with optional native teacher control). It is off by default and not part of the Headless Core workflow; a separate workflow (`.github/workflows/python-rl.yml`) builds it on Ubuntu and runs `RL/tests` without PyTorch, so the DQN tests are skipped there. The pure-Python training environment `RL/rloop_rl` (reward v0, baseline opponents, opponent pool, match runner) runs on top of it, and `RL/tools/train_dqn.py` trains a DQN agent with PyTorch. Build, install, training and usage are in [RL/README.md](RL/README.md).
 
 ## Editor configuration (UE5.6)
 
