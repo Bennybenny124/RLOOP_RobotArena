@@ -218,3 +218,17 @@ def test_cli_runs_teachers(tmp_path):
                     int(rn.MatchResult.Player0Win): "win" if side == 0 else "loss",
                     int(rn.MatchResult.Player1Win): "win" if side == 1 else "loss"}[int(state.result)]
         assert record["result"] == expected
+
+
+def test_both_matches_of_a_seed_share_the_random_box_layout():
+    config = rn.ArenaConfig()
+    assert config.map.random_box_count > 0
+    layouts = {}
+    for seed in (0, 1):
+        for side in (0, 1):
+            sampled = ScenarioSampler("ranged_vs_tank", 30.0, learner_side=side).sample(seed).config
+            arena = rn.Arena()
+            arena.reset(seed, sampled)
+            layouts[seed, side] = [(o.id, o.center.x, o.center.y) for o in arena.state().obstacles]
+    assert layouts[0, 0] == layouts[0, 1] and layouts[1, 0] == layouts[1, 1]
+    assert layouts[0, 0] != layouts[1, 0]

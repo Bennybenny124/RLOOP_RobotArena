@@ -1,7 +1,8 @@
 """Per-episode arena configurations: matchup roles, learner side and spawn jitter.
 
-All randomness is drawn here from a numpy Generator seeded with the episode seed; the Core
-only receives the resulting seed and ArenaConfig.
+Python-side randomness (learner side, spawn jitter) is drawn here from a numpy Generator
+seeded with the episode seed. The Core receives the same seed with the ArenaConfig and derives
+only its random box layout from it.
 """
 import copy
 from dataclasses import dataclass

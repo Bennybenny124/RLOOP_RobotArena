@@ -1,8 +1,8 @@
 """Python training environment and match runner over the rloop_native bindings.
 
 The package adds no gameplay rules and no observation code: observations come only from the
-C++ buildObservation through rloop_native. Randomness (episode seeds, learner side, spawn
-jitter) and the reward live here, never in the Core.
+C++ buildObservation through rloop_native. Episode seeds, learner side, spawn jitter and the
+reward live here; the Core only derives its random box layout from the seed it is given.
 """
 from .env import TrainEnv
 from .match_runner import MatchReport, run_matches, summarize

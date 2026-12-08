@@ -182,7 +182,7 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 
 ### 1.12 Agent 對戰比較（基礎版需於 DQN 前可用）
 
-基礎 Match runner 實作於 `RL/rloop_rl/match_runner.py` 與 `RL/tools/match.py`，細節見 [RL/README.md](../RL/README.md#match-runner)。目前提供勝／敗／平與 95% 區間、依出生側拆分的戰績、KO／超時、存活 tick、剩餘 HP%、`phi_end`、傷害、回血、命中率與空擊率，以及箱子減傷命中次數（`Reduced`）。掩體吸收的傷害量、round-robin、Elo 與 model registry 尚未實作。評測沿用訓練的鏡像出生點擾動（±30 cm），以固定 seeds 每個 seed 交換出生側各打一場；Core 目前不使用 seed，所以精確出生點下確定性策略只會產生兩場不同的對戰，這兩場另列為標準局。
+基礎 Match runner 實作於 `RL/rloop_rl/match_runner.py` 與 `RL/tools/match.py`，細節見 [RL/README.md](../RL/README.md#match-runner)。目前提供勝／敗／平與 95% 區間、依出生側拆分的戰績、KO／超時、存活 tick、剩餘 HP%、`phi_end`、傷害、回血、命中率與空擊率，以及箱子減傷命中次數（`Reduced`）。掩體吸收的傷害量、round-robin、Elo 與 model registry 尚未實作。評測沿用訓練的鏡像出生點擾動（±30 cm），以固定 seeds 每個 seed 交換出生側各打一場。seed 也決定 Core 的隨機箱子配置（`randomBoxCount`），所以每個 seed 的出生點擾動與箱子位置都不同，同一 seed 的兩場配置相同。seed 0 的兩場精確出生點對戰（含 seed 0 的隨機箱子）另列為標準局。
 
 - Match runner：輸入（A, B, 場景, 場數, seeds），輸出對戰統計
 - 指標：勝率、平均存活時間、剩餘生命、傷害輸出、命中率與空擊率、掩體吸收傷害

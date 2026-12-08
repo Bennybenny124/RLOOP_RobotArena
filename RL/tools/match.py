@@ -1,8 +1,9 @@
 """Plays one policy against another and prints win/loss/draw and match statistics.
 
 Each seed 0..games-1 (shifted by --seed-offset) is played once from each side with mirrored
-spawn jitter. Unless --jitter-cm is 0, the two exact-spawn matches are also played and reported
-separately as canonical games. Run with the module on the path, e.g.
+spawn jitter; the seed also sets the Core's random box layout. Unless --jitter-cm is 0, the two
+exact-spawn matches of seed 0 (with its random boxes) are also played and reported separately as
+canonical games. Run with the module on the path, e.g.
 
   RLOOP_NATIVE_DIR=<build>/python python RL/tools/match.py --matchup ranged_vs_tank \
       --a chase_fire --b random --games 100 --json match.json
