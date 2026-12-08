@@ -22,7 +22,7 @@ import rloop_native as rn
 import torch
 
 from rloop_rl import OpponentPool, RewardWeights, ScenarioSampler, TrainEnv, config_to_dict, make_policy, run_matches
-from rloop_rl.policy_specs import checkpoint_info
+from rloop_rl.policy_specs import checkpoint_info, checkpoint_warnings
 from rloop_rl.dqn import (DQNLearner, LearnerConfig, NetworkConfig, QNetwork, QPolicy, ReplayBuffer, build_metadata,
                           epsilon_greedy, git_commit, linear_epsilon, save_checkpoint)
 
@@ -153,14 +153,17 @@ class EpisodeStats:
         return out
 
 
-def opponent_checkpoints(specs):
+def opponent_checkpoints(specs, opponent_role, arena):
     """Provenance of every DQN (dqn:) or registered (model:) opponent: {name: {"spec", "sha256",
-    "matchup", "decisions", "git_commit"}, plus "path" for dqn: or the registry "model" fields}."""
+    "matchup", "decisions", "git_commit"}, plus "path" for dqn: or the registry "model" fields}.
+    Prints a warning for one trained for another role or in another arena."""
     out = {}
     for name, spec in specs.items():
         info = checkpoint_info(spec)
         if info is None:
             continue
+        for warning in checkpoint_warnings(info, opponent_role, arena):
+            print(f"warning: opponent {name}: {warning}", file=sys.stderr, flush=True)
         meta = info["metadata"]
         record = {"spec": spec, "sha256": info["sha256"], "matchup": meta["matchup"], "decisions": meta["decisions"],
                   "git_commit": meta["git_commit"]}
@@ -206,7 +209,7 @@ def main(argv=None):
     if args.random_box_count is not None:
         base_config.map.random_box_count = args.random_box_count
     sampler = ScenarioSampler(args.matchup, jitter_cm=args.jitter_cm, base_config=base_config)
-    checkpoints = opponent_checkpoints(args.opponent_specs)
+    checkpoints = opponent_checkpoints(args.opponent_specs, args.matchup.split("_vs_")[1], config_to_dict(base_config))
     pool = OpponentPool({name: make_policy(spec, args.repeat, device) for name, spec in args.opponent_specs.items()},
                         args.phases)
     weights = RewardWeights(hp=args.w_hp, terminal=args.w_terminal, wasted_shot=args.w_wasted_shot, time=args.w_time)

@@ -79,3 +79,32 @@ def test_config_to_dict_records_every_setting():
     changed = config_to_dict(config)
     assert changed["map"]["random_box_count"] == 0 and changed["robot_types"][2]["cooldown_ms"] == 999
     assert changed != d
+
+
+def test_arena_differences():
+    from rloop_rl import arena_differences
+    base = rn.ArenaConfig()
+    current = config_to_dict(base)
+    assert arena_differences(current, config_to_dict(rn.ArenaConfig())) == []
+    other = rn.ArenaConfig()
+    other.max_ticks = 600
+    other.map.random_box_count = 0
+    types = other.robot_types
+    types[2].move_speed = types[2].move_speed + 10
+    other.robot_types = types
+    recorded = config_to_dict(other)
+    speed = current["robot_types"][2]["move_speed"]
+    assert arena_differences(recorded, current) == [
+        "max_ticks: 600 != 3600",
+        f"robot_types[2].move_speed: {speed + 10!r} != {speed!r}",
+        "map.random_box_count: 0 != 3",
+    ]
+    recorded = config_to_dict(base)
+    recorded["map"]["obstacles"] = recorded["map"]["obstacles"][:1]
+    del recorded["box_speed_cap"]
+    recorded["old_field"] = 1
+    assert arena_differences(recorded, current) == [
+        f"box_speed_cap: missing != {current['box_speed_cap']!r}",
+        f"map.obstacles: 1 entries != {len(current['map']['obstacles'])} entries",
+        "old_field: 1 != missing",
+    ]

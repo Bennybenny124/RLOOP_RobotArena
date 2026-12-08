@@ -1,8 +1,9 @@
 """Builds policies from short text specs, for command-line tools."""
-from typing import Any, Dict, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 
 from .opponents import ChaseFireOpponent, ConstantOpponent, NativeTeacher, RandomOpponent
 from .policy import Policy
+from .scenarios import arena_differences
 
 SPEC_HELP = "random[:<seed>], constant:<action 0-17>, chase_fire, teacher, dqn:<checkpoint.pt>, model:<registered name>"
 
@@ -56,3 +57,23 @@ def checkpoint_info(spec: str) -> Optional[Dict[str, Any]]:
     from .model_registry import sha256_file
     _, metadata = load_checkpoint(path)
     return {"spec": spec, "path": path, "sha256": sha256_file(path), "metadata": metadata, **extra}
+
+
+def checkpoint_warnings(info: Dict[str, Any], role: str, arena: Dict[str, Any], max_fields: int = 8) -> List[str]:
+    """Warnings for a checkpoint (checkpoint_info) about to play ``role`` ('tank', 'scout' or
+    'ranged') in the arena ``arena`` (config_to_dict): trained for another role, no recorded
+    arena, or a recorded arena that differs. The arena is only recorded, never checked on load."""
+    meta, spec = info["metadata"], info["spec"]
+    out = []
+    trained_role = str(meta.get("matchup", "")).split("_vs_")[0]
+    if trained_role != role:
+        out.append(f"{spec} was trained as {trained_role} ({meta.get('matchup')}) but plays {role}")
+    recorded = meta.get("arena")
+    if recorded is None:
+        out.append(f"{spec} records no arena config; it may have been trained with other role stats or map")
+    else:
+        diffs = arena_differences(recorded, arena)
+        if diffs:
+            more = f"; ... ({len(diffs) - max_fields} more)" if len(diffs) > max_fields else ""
+            out.append(f"{spec} was trained in another arena (checkpoint != now): " + "; ".join(diffs[:max_fields]) + more)
+    return out
