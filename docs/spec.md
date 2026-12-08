@@ -182,12 +182,12 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 
 ### 1.12 Agent 對戰比較（基礎版需於 DQN 前可用）
 
-基礎 Match runner 實作於 `RL/rloop_rl/match_runner.py` 與 `RL/tools/match.py`，細節見 [RL/README.md](../RL/README.md#match-runner)。目前提供勝／敗／平與 95% 區間、依出生側拆分的戰績、KO／超時、存活 tick、剩餘 HP%、`phi_end`、傷害、回血、命中率與空擊率，以及箱子減傷命中次數（`Reduced`）。掩體吸收的傷害量、round-robin、Elo 與 model registry 尚未實作。評測沿用訓練的鏡像出生點擾動（±30 cm），以固定 seeds 每個 seed 交換出生側各打一場。seed 也決定 Core 的隨機箱子配置（`randomBoxCount`），所以每個 seed 的出生點擾動與箱子位置都不同，同一 seed 的兩場配置相同。seed 0 的兩場精確出生點對戰（含 seed 0 的隨機箱子）另列為標準局。
+基礎 Match runner 實作於 `RL/rloop_rl/match_runner.py` 與 `RL/tools/match.py`，細節見 [RL/README.md](../RL/README.md#match-runner)。目前提供勝／敗／平與 95% 區間、依出生側拆分的戰績、KO／超時、存活 tick、剩餘 HP%、`phi_end`、傷害、回血、命中率與空擊率，以及箱子減傷命中次數（`Reduced`）。掩體吸收的傷害量、round-robin 與 Elo 尚未實作。評測沿用訓練的鏡像出生點擾動（±30 cm），以固定 seeds 每個 seed 交換出生側各打一場。seed 也決定 Core 的隨機箱子配置（`randomBoxCount`），所以每個 seed 的出生點擾動與箱子位置都不同，同一 seed 的兩場配置相同。seed 0 的兩場精確出生點對戰（含 seed 0 的隨機箱子）另列為標準局。
 
 - Match runner：輸入（A, B, 場景, 場數, seeds），輸出對戰統計
 - 指標：勝率、平均存活時間、剩餘生命、傷害輸出、命中率與空擊率、掩體吸收傷害
 - 交叉對戰矩陣（round-robin）與 Elo
-- Model registry：版本、訓練設定、observation 版本
+- Model registry：版本、訓練設定、observation 版本。基礎版已實作：發布的模型存於私有 Hugging Face model repo，`RL/models.json` 以名稱 `<learner>_vs_<opponent>_v<N>` 記錄 repo commit 與 sha256，`model:<name>` 下載後驗證再載入，`RL/tools/upload_model.py` 負責上傳與登記；checkpoint metadata 帶 observation／action 版本與訓練設定。細節見 [RL/README.md](../RL/README.md#sharing-models)。
 - 基礎 Match runner 應在第一組 DQN 訓練前可用；以固定 seed、交換出生側比較，並區分角色本身的平衡與 agent 學習能力。
 
 ### 1.13 Replay 與模型交付
