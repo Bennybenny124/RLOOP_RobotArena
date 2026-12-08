@@ -155,7 +155,7 @@ report.summary["win_rate"], report.summary["win_rate_ci95"]
 
 Either player may be `NativeTeacher()`, so `run_matches(NativeTeacher(), NativeTeacher(), "ranged_vs_tank", ...)` measures the Ranged teacher against the Tank teacher.
 
-Command line (policy specs `random[:seed]`, `constant:<action>`, `chase_fire`, `teacher`, `dqn:<checkpoint.pt>`; see [Checkpoints](#checkpoints)):
+Command line (policy specs `random[:seed]`, `constant:<action>`, `chase_fire`, `teacher`, `dqn:<checkpoint.pt>`, `model:<registered name>`; see [Checkpoints](#checkpoints) and [Sharing models](#sharing-models)):
 
 ```sh
 RLOOP_NATIVE_DIR=$PWD/build-python/python python RL/tools/match.py --matchup ranged_vs_tank \
@@ -179,7 +179,7 @@ python3 -m venv .venv
 .venv/bin/python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
 ```
 
-`RL/requirements.txt` lists `numpy`, `pytest` and `torch` without a CUDA variant. On WSL2 the GPU driver is the Windows one; after updating it, restart WSL (`wsl --shutdown`) before using CUDA. `.venv/` and `runs/` are ignored by Git; keep checkpoints out of the repository.
+`RL/requirements.txt` lists `numpy`, `pytest`, `torch` without a CUDA variant, and `huggingface_hub` (needed only to download or upload [shared models](#sharing-models)). On WSL2 the GPU driver is the Windows one; after updating it, restart WSL (`wsl --shutdown`) before using CUDA. `.venv/` and `runs/` are ignored by Git; keep checkpoints out of the repository.
 
 ### Algorithm and defaults
 
@@ -247,6 +247,50 @@ The match CLI accepts `dqn:<checkpoint.pt>` and rejects a checkpoint trained wit
 
 A checkpoint plays the role it was trained for; pass it as the player of that role (`--a` for the first role of `--matchup`).
 
+## Sharing models
+
+Released agents are stored in the private Hugging Face model repo `ycchiu226/rloop-robotarena-agents` and listed in `RL/models.json`, which is in Git. Weights never enter the Git repository.
+
+### Names and layout
+
+- A released model is named `<learner>_vs_<opponent>_v<N>` with roles `tank`, `scout` or `ranged` (regex `^(tank|scout|ranged)_vs_(tank|scout|ranged)_v[1-9][0-9]*$`), for example `ranged_vs_tank_v1`. The matchup in the name must equal the checkpoint's `matchup`. `N` counts the released generations of that matchup; names are immutable, so new weights always get a new `N`.
+- A training run meant for release uses the release name as its `--name` (`runs/<name>/`). Experiments use `exp_<anything>` and cannot be uploaded.
+- In the Hugging Face repo, a model lives in `<matchup>/<name>/`: `best.pt`, `config.json`, `metrics.jsonl`, `eval/*.json` (held-out `match.py --json` results) and a generated model card `README.md`. The upload commit is tagged `<name>`.
+- Each registry entry holds `repo`, `revision` (the 40-hex upload commit; tags can move, commits cannot), `path` (`<matchup>/<name>/best.pt`), `sha256` of `best.pt`, `matchup`, `decisions` and `git_commit` (the clean commit the agent was trained from). `RL/models.json` has `schema_version` 1.
+
+### Setup
+
+The repo is private: downloading and uploading need a Hugging Face account with access to it. Log in once per machine; the token is stored in `~/.cache/huggingface/token`, outside the repository (the `HF_TOKEN` environment variable also works). Never put a token in the repository.
+
+```sh
+.venv/bin/pip install -r RL/requirements.txt    # includes huggingface_hub
+.venv/bin/hf auth login                          # paste a fine-grained token; answer n to the git credential question
+.venv/bin/hf auth whoami
+```
+
+### Using a registered model
+
+`model:<name>` works wherever a policy spec is accepted (`match.py --a/--b`, `train_dqn.py --opponents`, `make_policy`). It downloads `best.pt` at the pinned revision into the Hugging Face cache (`~/.cache/huggingface/hub`, reused afterwards), checks its sha256 against the registry and then loads it like `dqn:<path>`, with the same metadata checks:
+
+```sh
+.venv/bin/python RL/tools/match.py --matchup ranged_vs_tank --a model:ranged_vs_tank_v1 --b teacher --games 50
+```
+
+`rloop_rl.model_registry` also offers `load_registry()`, `resolve(name)` (local path of the verified file) and the naming helpers; it needs no torch, and `huggingface_hub` only when a file is downloaded.
+
+### Uploading a run
+
+```sh
+.venv/bin/python RL/tools/match.py --matchup ranged_vs_tank --a dqn:runs/ranged_vs_tank_v1/best.pt --b teacher \
+    --games 100 --seed-offset 1000 --threads 4 --json runs/ranged_vs_tank_v1/heldout_best_vs_teacher.json
+.venv/bin/python RL/tools/upload_model.py --run runs/ranged_vs_tank_v1 \
+    --eval runs/ranged_vs_tank_v1/heldout_best_vs_teacher.json --dry-run      # check and list the files
+.venv/bin/python RL/tools/upload_model.py --run runs/ranged_vs_tank_v1 \
+    --eval runs/ranged_vs_tank_v1/heldout_best_vs_teacher.json
+```
+
+`upload_model.py` refuses a run whose directory name breaks the naming rule, is already in the registry or already in the repo (file or tag), lacks `best.pt`, `config.json` or `metrics.jsonl`, whose checkpoint does not load or has another matchup, or whose `git_commit` is `-dirty` or `unknown`. It then creates the repo if needed (private), uploads the files in one commit, writes the registry entry and tags the commit. Commit the `RL/models.json` change in a PR.
+
 ## Verification
 
 - `RL/tests/test_bindings.py` (pytest): spec/shape/dtype checks, invalid config and action rejection without partial stepping, atomic reset, determinism for `N=1` vs `N=8` and `num_threads` 1/3/4, equality with the single `Arena`, early stop at terminal, view semantics, and the golden values below.
@@ -256,6 +300,7 @@ A checkpoint plays the role it was trained for; pass it as the player of that ro
 - `RL/tests/test_teacher_slots.py` and the teacher cases in `test_env.py` / `test_match_runner.py` (pytest): `VecArena` matches with Tank and Ranged teachers (teacher vs teacher, teacher vs external on either side, default and empty map) equal a tick-by-tick `rn.Arena` + `rn.Teacher` replay in observations, results, ticks and per-call statistics; mixed teacher/external batches are identical for `num_threads` 1 and 3; re-resetting replaces controllers; invalid controller entries are rejected without changing any env; `TrainEnv` and `run_matches` with `NativeTeacher` match the same replays.
 - `RL/tests/test_opponent_pool.py` (pytest): largest-remainder counts and tie-breaking, interleaving keeps every prefix proportional, default-schedule slots, invalid pools rejected; a phase switch takes effect at each env's next reset; a mixed Tank teacher / ChaseFire / Random / idle pool with a phase switch equals an `rn.Arena` (+ `rn.Teacher`) replay and is identical for `num_threads` 1 and 3; episode records and `info` name the opponent; a single opponent equals a one-entry pool.
 - `RL/tests/test_dqn_buffer.py`, `test_dqn_learner.py`, `test_dqn_checkpoint.py`, `test_train_dqn.py` (pytest, skipped without torch): exact packbits round trip; hand-computed n-step returns and bootstrap masks (full window, episode ending inside the window, timeout, auto-reset boundary) and a multi-env per-episode reference; ring wrap-around; Double DQN and vanilla targets and the Huber loss against hand-computed values on a toy network; gradient clipping; target sync schedule; ε schedule; save → load gives identical Q-values (with and without dueling) and every mismatched metadata field is rejected; a CPU smoke run of 1,024 decisions writes `config.json`, `metrics.jsonl`, `last.pt` and `best.pt`, evaluates, and its checkpoint plays through `match.py --a dqn:<path> --b teacher`.
+- `RL/tests/test_model_registry.py` (pytest, no network): name rules, registry validation (bad names, revisions, hashes, paths, missing and unknown fields), `resolve` with a fake downloader (pinned revision, sha256 mismatch, unknown name, download errors), `model:<name>` end to end with a fake download (skipped without torch), and `upload_model.py` against a fake Hugging Face API: upload set, model card, tag and registry entry, `--dry-run`, and every refusal.
 - `RL/tools/bench_throughput.py`: ticks per second with `repeat=6`, all six role combinations, 10 movable + 10 fixed obstacles.
 
 ## Core reference

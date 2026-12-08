@@ -7,7 +7,7 @@ Two-robot arena with PvP, PvC, CvC; headless C++ gameplay core, Python DQN train
 - [Gameplay and technical specification (v1.2)](docs/spec.md)
 - [Core simulation v2: API, provisional geometry, combat and local PvP](docs/core-simulation-v2.md)
 - [Observation v1: what an agent sees](docs/observation-v1.md)
-- [Python bindings, VecArena, training environment, match runner and DQN training (RL/)](RL/README.md)
+- [Python bindings, VecArena, training environment, match runner, DQN training and model sharing (RL/)](RL/README.md)
 - [Contributing / Git conventions](CONTRIBUTING.md)
 - [Historical specification v1.0](docs/archive/RLOOP_spec_v1.0.md)
 
@@ -29,7 +29,7 @@ CTest: world_simulation, kinematics, combat, controllers, velocity, line_of_sigh
 
 ## Python module (optional)
 
-`-DRLOOP_BUILD_PYTHON=ON` additionally builds the pybind11 module `rloop_native` (batched `VecArena` for training, with optional native teacher control). It is off by default and not part of the Headless Core workflow; a separate workflow (`.github/workflows/python-rl.yml`) builds it on Ubuntu and runs `RL/tests` without PyTorch, so the DQN tests are skipped there. The pure-Python training environment `RL/rloop_rl` (reward v0, baseline opponents, opponent pool, match runner) runs on top of it, and `RL/tools/train_dqn.py` trains a DQN agent with PyTorch. Build, install, training and usage are in [RL/README.md](RL/README.md).
+`-DRLOOP_BUILD_PYTHON=ON` additionally builds the pybind11 module `rloop_native` (batched `VecArena` for training, with optional native teacher control). It is off by default and not part of the Headless Core workflow; a separate workflow (`.github/workflows/python-rl.yml`) builds it on Ubuntu and runs `RL/tests` without PyTorch, so the DQN tests are skipped there. The pure-Python training environment `RL/rloop_rl` (reward v0, baseline opponents, opponent pool, match runner) runs on top of it, and `RL/tools/train_dqn.py` trains a DQN agent with PyTorch. Released agents are shared through a private Hugging Face repo and referenced by name from `RL/models.json`. Build, install, training and usage are in [RL/README.md](RL/README.md).
 
 ## Editor configuration (UE5.6)
 
