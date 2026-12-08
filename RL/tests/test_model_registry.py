@@ -165,3 +165,130 @@ def test_model_spec_loads_the_checked_checkpoint(tmp_path, monkeypatch):
     hub.files = tampered
     with pytest.raises(ValueError, match="sha256"):
         make_policy("model:ranged_vs_tank_v1")
+
+
+# --- upload tool --------------------------------------------------------------------------------
+
+def load_upload_module():
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "upload_model.py")
+    spec = importlib.util.spec_from_file_location("upload_model", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class Ref:
+    def __init__(self, name):
+        self.name = name
+
+
+class FakeApi:
+    """HfApi stand-in that records calls; upload_folder keeps a copy of the uploaded files."""
+
+    def __init__(self, tags=(), files=()):
+        self.tags, self.remote_files, self.calls, self.uploaded = list(tags), set(files), [], {}
+
+    def create_repo(self, repo_id, private=None, exist_ok=False):
+        self.calls.append(("create_repo", repo_id, private, exist_ok))
+
+    def list_repo_refs(self, repo_id):
+        return type("Refs", (), {"tags": [Ref(t) for t in self.tags]})()
+
+    def file_exists(self, repo_id, filename):
+        return filename in self.remote_files
+
+    def upload_folder(self, repo_id, folder_path, path_in_repo, commit_message):
+        self.calls.append(("upload_folder", repo_id, path_in_repo, commit_message))
+        for d, _, files in os.walk(folder_path):
+            for f in files:
+                full = os.path.join(d, f)
+                self.uploaded[os.path.relpath(full, folder_path)] = open(full, "rb").read()
+        return type("CommitInfo", (), {"oid": REVISION})()
+
+    def create_tag(self, repo_id, tag, revision):
+        self.calls.append(("create_tag", repo_id, tag, revision))
+
+
+def make_run(root, name="ranged_vs_tank_v1", matchup="ranged_vs_tank", commit=COMMIT):
+    torch = pytest.importorskip("torch")
+    from rloop_rl.dqn import NetworkConfig, QNetwork, build_metadata, save_checkpoint
+    torch.manual_seed(0)
+    run = root / name
+    run.mkdir()
+    meta = build_metadata(NetworkConfig(), matchup=matchup, repeat=6, reward_weights={"hp": 0.5}, gamma=0.99,
+                          n_step=3, decisions=4096, commit=commit, updates=12,
+                          opponent_pool={"names": ["teacher"], "schedule": [[0, {"teacher": 1.0}]]})
+    save_checkpoint(str(run / "best.pt"), QNetwork(NetworkConfig()), meta)
+    (run / "config.json").write_text('{"name": "%s"}' % name, encoding="utf-8")
+    result = {"matches": 4, "win": 3, "loss": 1, "draw": 0, "win_rate": 0.75, "phi_end_mean": 0.25}
+    (run / "metrics.jsonl").write_text(
+        json.dumps({"kind": "train", "decisions": 2048}) + "\n" +
+        json.dumps({"kind": "eval", "decisions": 4096, "best": True, "opponents": {"teacher": result}}) + "\n",
+        encoding="utf-8")
+    return run
+
+
+def eval_file(root, name="heldout.json"):
+    path = root / name
+    summary = {"matches": 200, "win": 130, "loss": 69, "draw": 1, "win_rate": 0.65, "phi_end": {"mean": 0.06}}
+    path.write_text(json.dumps({"args": {"matchup": "ranged_vs_tank", "a": "dqn:x.pt", "b": "teacher",
+                                         "games": 100, "seed_offset": 1000}, "summary": summary}), encoding="utf-8")
+    return str(path)
+
+
+def test_upload_uploads_the_run_tags_it_and_registers_it(tmp_path, capsys):
+    upload = load_upload_module()
+    run = make_run(tmp_path)
+    registry = write_registry(tmp_path / "models.json", {"tank_vs_ranged_v1": entry("tank_vs_ranged_v1")})
+    api = FakeApi(tags=["tank_vs_ranged_v1"])
+    assert upload.main(["--run", str(run), "--eval", eval_file(tmp_path), "--repo", "owner/agents",
+                        "--registry", registry], api=api) == 0
+    folder = "ranged_vs_tank/ranged_vs_tank_v1"
+    assert api.calls == [("create_repo", "owner/agents", True, True),
+                         ("upload_folder", "owner/agents", folder, "Add ranged_vs_tank_v1"),
+                         ("create_tag", "owner/agents", "ranged_vs_tank_v1", REVISION)]
+    assert sorted(api.uploaded) == ["README.md", "best.pt", "config.json", "eval/heldout.json", "metrics.jsonl"]
+    assert api.uploaded["best.pt"] == (run / "best.pt").read_bytes()
+    card = api.uploaded["README.md"].decode()
+    assert "# ranged_vs_tank_v1" in card and COMMIT in card and "| teacher | 4 | 3 / 1 / 0 | 0.750 | +0.250 |" in card
+    assert "seeds 1000-1099" in card and "| 200 | 130 / 69 / 1 | 0.650 | +0.060 |" in card
+    models = load_registry(registry)
+    assert models["ranged_vs_tank_v1"] == {
+        "repo": "owner/agents", "revision": REVISION, "path": f"{folder}/best.pt",
+        "sha256": hashlib.sha256((run / "best.pt").read_bytes()).hexdigest(), "matchup": "ranged_vs_tank",
+        "decisions": 4096, "git_commit": COMMIT}
+    assert models["tank_vs_ranged_v1"] == entry("tank_vs_ranged_v1")  # other entries kept
+
+
+def test_dry_run_uploads_nothing(tmp_path, capsys):
+    upload = load_upload_module()
+    run = make_run(tmp_path)
+    registry = write_registry(tmp_path / "models.json", {})
+    api = FakeApi()
+    assert upload.main(["--run", str(run), "--registry", registry, "--dry-run"], api=api) == 0
+    assert api.calls == [] and load_registry(registry) == {}
+    assert "best.pt" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("case", ["bad_name", "experiment", "matchup", "dirty", "unknown_commit", "registered",
+                                  "remote_tag", "remote_file", "missing_file", "bad_eval"])
+def test_upload_refusals(tmp_path, capsys, case):
+    upload = load_upload_module()
+    name = {"bad_name": "ranged_vs_tank", "experiment": "exp_ranged_vs_tank_v1"}.get(case, "ranged_vs_tank_v1")
+    run = make_run(tmp_path, name=name, matchup="tank_vs_ranged" if case == "matchup" else "ranged_vs_tank",
+                   commit={"dirty": COMMIT + "-dirty", "unknown_commit": "unknown"}.get(case, COMMIT))
+    models = {"ranged_vs_tank_v1": entry()} if case == "registered" else {}
+    registry = write_registry(tmp_path / "models.json", models)
+    api = FakeApi(tags=["ranged_vs_tank_v1"] if case == "remote_tag" else (),
+                  files=["ranged_vs_tank/ranged_vs_tank_v1/best.pt"] if case == "remote_file" else ())
+    if case == "missing_file":
+        (run / "metrics.jsonl").unlink()
+    argv = ["--run", str(run), "--registry", registry]
+    if case == "bad_eval":
+        (tmp_path / "bad.json").write_text("{}", encoding="utf-8")
+        argv += ["--eval", str(tmp_path / "bad.json")]
+    assert upload.main(argv, api=api) == 1
+    assert "error:" in capsys.readouterr().err
+    assert not any(call[0] in ("upload_folder", "create_tag") for call in api.calls)
+    assert load_registry(registry) == models
