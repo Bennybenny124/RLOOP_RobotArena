@@ -4,7 +4,7 @@
 
 ## Build
 
-The module is optional (`RLOOP_BUILD_PYTHON`, default OFF), so the default headless build and CI stay free of third-party libraries. It needs CMake 3.16+, a C++17 compiler, Python 3.8+ with NumPy (for the tests) and pybind11 2.13+. pybind11 is taken from an installed copy (`find_package`) or, if none is found, downloaded at the pinned tag v2.13.6 with FetchContent. Offline, pass `-DFETCHCONTENT_SOURCE_DIR_PYBIND11=<path to a pybind11 checkout>`.
+The module is optional (`RLOOP_BUILD_PYTHON`, default OFF), so the default headless build and the Headless Core workflow stay free of third-party libraries. It needs CMake 3.16+, a C++17 compiler, Python 3.8+ with NumPy (for the tests) and pybind11 2.13+. pybind11 is taken from an installed copy (`find_package`) or, if none is found, downloaded at the pinned tag v2.13.6 with FetchContent. Offline, pass `-DFETCHCONTENT_SOURCE_DIR_PYBIND11=<path to a pybind11 checkout>`.
 
 Linux:
 
@@ -28,6 +28,8 @@ Put that directory on `PYTHONPATH` (or `sys.path`) and `import rloop_native`. Th
 python -m pytest RL/tests
 python RL/tools/bench_throughput.py --envs 48 --threads 1
 ```
+
+CI: the "Python RL tests" workflow (`.github/workflows/python-rl.yml`) runs on pull requests and pushes to `main`. On Ubuntu with Python 3.12 it installs only NumPy and pytest, builds `rloop_native` (pybind11 from the pinned FetchContent tag), and runs `python -m pytest RL/tests -rs`; the torch-dependent DQN test files are reported as skipped. Windows is not covered.
 
 ## Usage
 
