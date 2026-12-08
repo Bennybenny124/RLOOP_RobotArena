@@ -34,7 +34,7 @@ All lengths are cm, velocities cm/s, world XY centered at (0,0); UE floor Z=0. R
 - `EventV2`: Moved, ObstacleMoved (stable obstacleId), MovementLimited, Attack (player/resultCode/actualDamage/from/to), Healed (healed), MatchEnded. noPlayer=2. Attack codes are None/OnCooldown/OutOfRange/Blocked/Reduced/Hit; no ray on cooldown. Events ordered robot movement, obstacle movement in config order, movement limit, attacks by player, heals by player, terminal result. Display order is not gameplay priority.
 - `StepResultV3` (schemaVersion 3): step status, complete post-step state, events. The v2 world-state and step-result layouts are superseded by V3 (adds `RobotStateV3::velocity`); `EventV2`, `ActionV2` and `ObstacleStateV1` are unchanged. Schema IDs are compile-time; serialized replay compatibility checking belongs to #8.
 - `ObservationV1` (schemaVersion 1, `CoreObservation.h`): what an agent sees, built only by `buildObservation(WorldStateV3, ArenaConfig, player, out)` or `CoreArena::observe(player, out)`; full specification in [observation-v1.md](observation-v1.md). It is derived from State V3 and adds no state to the Core.
-- Before reset, step returns NotInitialized. Invalid actions and terminal steps return unchanged snapshot and no events. Seed is stored; fixed spawn layouts use no RNG yet.
+- Before reset, step returns NotInitialized. Invalid actions and terminal steps return unchanged snapshot and no events. Seed is stored and is the Core's only source of randomness: it seeds the random box layout (`MapConfig.randomBoxCount`); spawns and authored obstacles use no RNG.
 
 ```cpp
 rloop::CoreArena arena;

@@ -213,9 +213,10 @@ def random_configs(n, rng):
     return configs
 
 
-def run_trajectory(n_envs, threads, configs, actions, repeat):
+def run_trajectory(n_envs, threads, configs, actions, repeat, seeds=None):
     vec = rn.VecArena(n_envs, threads)
-    out = vec.reset_envs(range(n_envs), list(range(100, 100 + n_envs)), configs)
+    seeds = list(range(100, 100 + n_envs)) if seeds is None else seeds
+    out = vec.reset_envs(range(n_envs), seeds, configs)
     frames = [snapshot(out)]
     for step_actions in actions:
         frames.append(snapshot(vec.step(step_actions, repeat=repeat)))
@@ -235,8 +236,9 @@ def test_determinism_across_batch_size_and_threads():
     rng = np.random.default_rng(5)
     config = random_configs(1, rng)[0]
     actions1 = [rng.integers(0, 18, size=(1, 2)) for _ in range(25)]
-    solo = run_trajectory(1, 1, [config], actions1, 6)
-    batch = run_trajectory(8, 1, [config] * 8, [np.repeat(a, 8, axis=0) for a in actions1], 6)
+    # Equal seeds: the seed also sets the Core's random box layout.
+    solo = run_trajectory(1, 1, [config], actions1, 6, seeds=[100])
+    batch = run_trajectory(8, 1, [config] * 8, [np.repeat(a, 8, axis=0) for a in actions1], 6, seeds=[100] * 8)
     for env in range(8):
         for s, b in zip(solo, batch):
             for key in s:

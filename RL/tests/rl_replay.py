@@ -35,9 +35,9 @@ def historical_balance_config(config=None):
 def run_recorded(env, learner, n_episodes):
     """Steps env with `learner` until n_episodes finished. Returns per-env lists of finished
     episodes: dict(record, joint_actions [T,2], rewards [T], terminal_probe/vec [T,...],
-    initial probe/vec, learner_side)."""
+    initial probe/vec, learner_side [T], opponent [T], start_decisions)."""
     probe, vec = env.reset()
-    current = [_fresh(probe[i], vec[i]) for i in range(env.n_envs)]
+    current = [_fresh(probe[i], vec[i], env.decisions) for i in range(env.n_envs)]
     finished = []
     while len(finished) < n_episodes:
         probe, vec, reward, done, info = env.step(learner.act(probe, vec))
@@ -48,17 +48,19 @@ def run_recorded(env, learner, n_episodes):
             c["terminal_probe"].append(info["terminal_probe"][i].copy())
             c["terminal_vec"].append(info["terminal_vec"][i].copy())
             c["learner_side"].append(int(info["learner_side"][i]))
+            c["opponent"].append(str(info["opponent"][i]))
         for record in info["episodes"]:
             i = record["env"]
             current[i]["record"] = record
             finished.append(current[i])
-            current[i] = _fresh(probe[i], vec[i])
+            current[i] = _fresh(probe[i], vec[i], env.decisions)
     return finished
 
 
-def _fresh(probe, vec):
+def _fresh(probe, vec, decisions):
     return {"joint_actions": [], "rewards": [], "terminal_probe": [], "terminal_vec": [],
-            "learner_side": [], "initial_probe": probe.copy(), "initial_vec": vec.copy()}
+            "learner_side": [], "opponent": [], "initial_probe": probe.copy(), "initial_vec": vec.copy(),
+            "start_decisions": decisions}
 
 
 def replay(episode, sampler, repeat, native_opponent=False):

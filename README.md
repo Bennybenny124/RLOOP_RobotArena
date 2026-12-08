@@ -7,13 +7,13 @@ Two-robot arena with PvP, PvC, CvC; headless C++ gameplay core, Python DQN train
 - [Gameplay and technical specification (v1.2)](docs/spec.md)
 - [Core simulation v2: API, provisional geometry, combat and local PvP](docs/core-simulation-v2.md)
 - [Observation v1: what an agent sees](docs/observation-v1.md)
-- [Python bindings, VecArena, training environment and match runner (RL/)](RL/README.md)
+- [Python bindings, VecArena, training environment, match runner and DQN training (RL/)](RL/README.md)
 - [Contributing / Git conventions](CONTRIBUTING.md)
 - [Historical specification v1.0](docs/archive/RLOOP_spec_v1.0.md)
 
 ## Development stage
 
-The C++ Core provides fixed-step two-player simulation, three configurable robot archetypes, 18 discrete actions, kinematic box pushing/collision, simultaneous combat, cooldown/regen and exact HP-ratio timeout results. UE5's AArena owns one active match, persistent per-slot controllers, fixed-step execution and lifecycle; the snapshot presenter generates Blueprint-authored visuals with instanced static mesh tiles, while the optional debug overlay consumes authoritative snapshots and ordered tick events. UE5 supplies a keyboard adapter and rule-based Tank, Scout and Ranged teachers. Scout continues fleeing toward the farthest reachable protected position during recovery rather than stopping at the old safety distance. Fixture values and collision details are provisional, not final gameplay balance. Observation v1 is implemented in the Core. The Core also provides a `Policy` interface, and an optional pybind11 module with batched `VecArena` plus the Python training environment `rloop_rl` (reward v0, baseline opponents) live in `RL/` (see below). Replay serialization/regression integration (#8) and DQN training are separate work.
+The C++ Core provides fixed-step two-player simulation, three configurable robot archetypes, 18 discrete actions, kinematic box pushing/collision, simultaneous combat, cooldown/regen and exact HP-ratio timeout results. UE5's AArena owns one active match, persistent per-slot controllers, fixed-step execution and lifecycle; the snapshot presenter generates Blueprint-authored visuals with instanced static mesh tiles, while the optional debug overlay consumes authoritative snapshots and ordered tick events. UE5 supplies a keyboard adapter and rule-based Tank, Scout and Ranged teachers. Scout continues fleeing toward the farthest reachable protected position during recovery rather than stopping at the old safety distance. Fixture values and collision details are provisional, not final gameplay balance. Observation v1 is implemented in the Core. The Core also provides a `Policy` interface, and an optional pybind11 module with batched `VecArena` plus the Python training environment `rloop_rl` (reward v0, baseline opponents, opponent pool, match runner) and a PyTorch DQN trainer live in `RL/`; `VecArena` can also let the native teachers control either player (see below). Replay serialization/regression integration (#8) is separate work.
 
 ## Headless build and test
 
@@ -29,7 +29,7 @@ CTest: world_simulation, kinematics, combat, controllers, velocity, line_of_sigh
 
 ## Python module (optional)
 
-`-DRLOOP_BUILD_PYTHON=ON` additionally builds the pybind11 module `rloop_native` (batched `VecArena` for training, with optional native teacher control). It is off by default and is not part of CI. The pure-Python training environment `RL/rloop_rl` (reward v0, baseline opponents, match runner) runs on top of it. Build, install and usage are in [RL/README.md](RL/README.md).
+`-DRLOOP_BUILD_PYTHON=ON` additionally builds the pybind11 module `rloop_native` (batched `VecArena` for training, with optional native teacher control). It is off by default and is not part of CI. The pure-Python training environment `RL/rloop_rl` (reward v0, baseline opponents, opponent pool, match runner) runs on top of it, and `RL/tools/train_dqn.py` trains a DQN agent with PyTorch. Build, install, training and usage are in [RL/README.md](RL/README.md).
 
 ## Editor configuration (UE5.6)
 

@@ -1,11 +1,12 @@
 """Per-episode arena configurations: matchup roles, learner side and spawn jitter.
 
-All randomness is drawn here from a numpy Generator seeded with the episode seed; the Core
-only receives the resulting seed and ArenaConfig.
+Python-side randomness (learner side, spawn jitter) is drawn here from a numpy Generator
+seeded with the episode seed. The Core receives the same seed with the ArenaConfig and derives
+only its random box layout from it.
 """
 import copy
 from dataclasses import dataclass
-from typing import Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 import rloop_native as rn
@@ -21,6 +22,32 @@ def parse_matchup(matchup: str) -> Tuple["rn.RobotType", "rn.RobotType"]:
     if parts[0] == parts[1]:
         raise ValueError(f"matchup {matchup!r} pits a role against itself")
     return ROLES[parts[0]], ROLES[parts[1]]
+
+
+def config_to_dict(config: "rn.ArenaConfig") -> Dict[str, Any]:
+    """JSON-friendly copy of every ArenaConfig field (role stats in micro-HP / ms / cm, map,
+    random box count), for run configs and model metadata."""
+    def vec2(v):
+        return [float(v.x), float(v.y)]
+    m = config.map
+    return {
+        "tick_rate_hz": int(config.tick_rate_hz),
+        "max_ticks": int(config.max_ticks),
+        "push_speed_multiplier": float(config.push_speed_multiplier),
+        "box_speed_cap": float(config.box_speed_cap),
+        "out_of_combat_delay_ms": int(config.out_of_combat_delay_ms),
+        "robot_types": [{
+            "max_hp": int(t.max_hp), "attack_damage": int(t.attack_damage), "cooldown_ms": int(t.cooldown_ms),
+            "attack_range": float(t.attack_range), "move_speed": float(t.move_speed),
+            "regen_per_second": int(t.regen_per_second), "half_extent": float(t.half_extent),
+        } for t in config.robot_types],
+        "map": {
+            "width": float(m.width), "height": float(m.height), "random_box_count": int(m.random_box_count),
+            "robots": [{"type": int(r.type), "spawn": vec2(r.spawn)} for r in m.robots],
+            "obstacles": [{"id": int(o.id), "type": int(o.type), "center": vec2(o.center),
+                           "half_extent": vec2(o.half_extent)} for o in m.obstacles],
+        },
+    }
 
 
 @dataclass

@@ -172,11 +172,17 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 5. Curriculum learning：逐步增加戰場複雜度
 6. 若難以訓練，再於 observation 加入高階戰場指標
 
-- 演算法：DQN（建議先以基本版跑通，再視需要加 Double / Dueling / PER）
+- 演算法：手寫 PyTorch DQN（`RL/rloop_rl/dqn/`、`RL/tools/train_dqn.py`，細節見 [RL/README.md](../RL/README.md#dqn-training)）。Double DQN 與 n-step（n = 3）預設開啟，各為一個開關；Dueling 預設關閉；不實作 PER 與 ONNX 匯出（留待 UE 推論工作，見 §1.13）。
+  - 網路：probe CNN（Conv 32 → Conv 64 stride 2 → Conv 64 stride 2 → 256）＋ vec MLP（128 → 128），串接後 → 256 → 18 個 Q 值。
+  - 超參數：γ 0.99、Adam lr 1e-4、Huber loss、梯度範數上限 10、batch 256、replay buffer 50 萬筆（probe 以 packbits 壓縮）、儲存 5 萬筆後開始學習、每 2,000 次梯度更新硬同步 target 網路。64 個 env，每次 env step 更新 1 次；ε 在前 100 萬個 learner 決策步由 1.0 線性降到 0.05。
+  - 超時為真正終局，不 bootstrap；n-step 回報在 done 處截斷，不跨越 auto-reset。Observation v1 已含雙方速度，不疊多幀。
+  - 對手池：按 env slot 分配而非按局數抽，權重即收集到的 transition 比例；以最大餘數法換算 env 數並交錯排列，讓教官 env 平均分散到各執行緒；換階段時每個 env 在下一次 reset 才生效。`ranged_vs_tank` 預設：第 1 階段（第 0 步起）Tank 教官、ChaseFire、Random、站樁各 25%；第 2 階段（第 1,000,000 步起）50%／20%／15%／15%。目前池中為教官與基準對手，歷史版本 agent 尚未加入。
+  - 評測：每 10 萬個決策步以貪婪策略（ε = 0）透過 match runner 對 Tank 教官打 50 seeds × 兩側＋2 場標準局（seed 0 的精確出生點，含 seed 0 的隨機箱子），對其他池內對手各打 20 seeds × 兩側；`best.pt` 依對教官勝率、再依 `phi_end` 平均挑選。
+  - Checkpoint metadata：observation schema 版本與 fingerprint、action schema 版本、`repeat`、matchup、reward 權重、γ、n、網路結構、已訓練決策步數、git commit，以及訓練用的 arena 設定（角色數值、地圖、隨機箱子數，只記錄不檢查）；載入時 observation、action、`repeat` 或網路結構不符即拒絕。
 
 ### 1.12 Agent 對戰比較（基礎版需於 DQN 前可用）
 
-基礎 Match runner 實作於 `RL/rloop_rl/match_runner.py` 與 `RL/tools/match.py`，細節見 [RL/README.md](../RL/README.md#match-runner)。目前提供勝／敗／平與 95% 區間、依出生側拆分的戰績、KO／超時、存活 tick、剩餘 HP%、`phi_end`、傷害、回血、命中率與空擊率，以及箱子減傷命中次數（`Reduced`）。掩體吸收的傷害量、round-robin、Elo 與 model registry 尚未實作。評測沿用訓練的鏡像出生點擾動（±30 cm），以固定 seeds 每個 seed 交換出生側各打一場；Core 目前不使用 seed，所以精確出生點下確定性策略只會產生兩場不同的對戰，這兩場另列為標準局。
+基礎 Match runner 實作於 `RL/rloop_rl/match_runner.py` 與 `RL/tools/match.py`，細節見 [RL/README.md](../RL/README.md#match-runner)。目前提供勝／敗／平與 95% 區間、依出生側拆分的戰績、KO／超時、存活 tick、剩餘 HP%、`phi_end`、傷害、回血、命中率與空擊率，以及箱子減傷命中次數（`Reduced`）。掩體吸收的傷害量、round-robin、Elo 與 model registry 尚未實作。評測沿用訓練的鏡像出生點擾動（±30 cm），以固定 seeds 每個 seed 交換出生側各打一場。seed 也決定 Core 的隨機箱子配置（`randomBoxCount`），所以每個 seed 的出生點擾動與箱子位置都不同，同一 seed 的兩場配置相同。seed 0 的兩場精確出生點對戰（含 seed 0 的隨機箱子）另列為標準局。
 
 - Match runner：輸入（A, B, 場景, 場數, seeds），輸出對戰統計
 - 指標：勝率、平均存活時間、剩餘生命、傷害輸出、命中率與空擊率、掩體吸收傷害

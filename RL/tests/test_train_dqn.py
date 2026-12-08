@@ -1,0 +1,88 @@
+"""DQN training CLI: a short CPU smoke run writes its outputs and evaluates, the checkpoint
+plays through match.py as dqn:<path>, and option parsing."""
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+
+import pytest
+
+torch = pytest.importorskip("torch")
+from rloop_rl import make_policy  # noqa: E402
+from rloop_rl.dqn import QPolicy, load_checkpoint  # noqa: E402
+
+RL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TRAIN = os.path.join(RL_DIR, "tools", "train_dqn.py")
+MATCH = os.path.join(RL_DIR, "tools", "match.py")
+
+
+def load_train_module():
+    spec = importlib.util.spec_from_file_location("train_dqn", TRAIN)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_cpu_smoke_run_writes_outputs_and_the_checkpoint_plays(tmp_path):
+    subprocess.run(
+        [sys.executable, TRAIN, "--name", "smoke", "--runs-root", str(tmp_path), "--device", "cpu",
+         "--decisions", "1024", "--envs", "8", "--max-ticks", "600", "--buffer-size", "2000",
+         "--learning-starts", "256", "--batch-size", "32", "--target-update", "10", "--eval-interval", "512",
+         "--eval-target-games", "2", "--eval-games", "1", "--log-interval", "256", "--seed", "3",
+         "--random-box-count", "2"],
+        capture_output=True, text=True, env=os.environ.copy(), check=True)
+    run = tmp_path / "smoke"
+    config = json.loads((run / "config.json").read_text())
+    assert config["decisions"] == 1024 and config["resolved"]["network"]["dueling"] is False
+    assert [phase[0] for phase in config["resolved"]["opponent_pool"]["schedule"]] == [0, 1_000_000]
+    arena = config["resolved"]["arena"]
+    assert arena["max_ticks"] == 600 and arena["map"]["random_box_count"] == 2
+    records = [json.loads(line) for line in (run / "metrics.jsonl").read_text().splitlines()]
+    train = [r for r in records if r["kind"] == "train"]
+    evals = [r for r in records if r["kind"] == "eval"]
+    assert [r["decisions"] for r in train] == [256, 512, 768, 1024]
+    assert train[-1]["updates"] > 0 and train[-1]["loss_mean"] is not None
+    assert [r["decisions"] for r in evals] == [512, 1024]
+    assert set(evals[0]["opponents"]) == {"teacher", "chase_fire", "random", "idle"}
+    assert evals[0]["opponents"]["teacher"]["matches"] == 4 and evals[0]["opponents"]["idle"]["matches"] == 2
+    assert len(evals[0]["opponents"]["teacher"]["canonical"]) == 2
+    assert evals[0]["best"] is True
+    for name in ("last.pt", "best.pt"):
+        network, meta = load_checkpoint(str(run / name), repeat=6)
+        assert meta["matchup"] == "ranged_vs_tank" and meta["n_step"] == 3 and meta["gamma"] == 0.99
+        assert meta["arena"] == arena
+    assert load_checkpoint(str(run / "last.pt"))[1]["decisions"] == 1024
+    assert isinstance(make_policy(f"dqn:{run / 'best.pt'}", repeat=6), QPolicy)
+    with pytest.raises(ValueError):
+        make_policy(f"dqn:{run / 'best.pt'}", repeat=4)
+
+    out = tmp_path / "match.json"
+    result = subprocess.run(
+        [sys.executable, MATCH, "--matchup", "ranged_vs_tank", "--a", f"dqn:{run / 'best.pt'}", "--b", "teacher",
+         "--games", "1", "--json", str(out)],
+        capture_output=True, text=True, env=os.environ.copy(), check=True)
+    assert "evaluation: 2 matches" in result.stdout
+    assert json.loads(out.read_text())["summary"]["matches"] == 2
+    # The run directory is not overwritten without --force.
+    again = subprocess.run([sys.executable, TRAIN, "--name", "smoke", "--runs-root", str(tmp_path)],
+                           capture_output=True, text=True, env=os.environ.copy())
+    assert again.returncode != 0 and "exists" in again.stderr
+
+
+def test_option_parsing():
+    train = load_train_module()
+    assert train.parse_opponents("a=teacher,b=random:3") == {"a": "teacher", "b": "random:3"}
+    assert train.parse_schedule("0:a=1,b=0.5;100:a=2") == [(0, {"a": 1.0, "b": 0.5}), (100, {"a": 2.0})]
+    args = train.parse_args(["--name", "x"])
+    assert args.double and not args.dueling and args.decisions == 5_000_000 and args.envs == 64
+    assert list(args.opponent_specs) == ["teacher", "chase_fire", "random", "idle"]
+    assert args.phases[1] == (1_000_000, {"teacher": 0.5, "chase_fire": 0.2, "random": 0.15, "idle": 0.15})
+    assert not train.parse_args(["--name", "x", "--no-double"]).double
+    for bad in (["--name", "x", "--opponents", "a"], ["--name", "x", "--schedule", "0"],
+                ["--name", "x", "--eval-target", "nobody"], ["--name", "x", "--envs", "0"],
+                ["--name", "x", "--random-box-count", "-1"]):
+        with pytest.raises(SystemExit):
+            train.parse_args(bad)
+    with pytest.raises(ValueError):
+        make_policy("dqn:")

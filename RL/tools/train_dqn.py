@@ -1,0 +1,301 @@
+"""Trains a DQN agent against an opponent pool and evaluates it periodically.
+
+Writes runs/<name>/config.json (resolved settings), metrics.jsonl (one JSON object per line:
+"train" records every --log-interval decisions, "eval" records every --eval-interval
+decisions and at the end), last.pt and best.pt ("best" = highest win rate against the
+--eval-target opponent, ties broken by mean phi_end). Run with the module on the path, e.g.
+
+  RLOOP_NATIVE_DIR=<build>/python python RL/tools/train_dqn.py --name first_run --threads 4
+"""
+import argparse
+import json
+import os
+import platform
+import sys
+import time
+
+if os.environ.get("RLOOP_NATIVE_DIR"):
+    sys.path.insert(0, os.environ["RLOOP_NATIVE_DIR"])
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import numpy as np
+import rloop_native as rn
+import torch
+
+from rloop_rl import OpponentPool, RewardWeights, ScenarioSampler, TrainEnv, config_to_dict, make_policy, run_matches
+from rloop_rl.dqn import (DQNLearner, LearnerConfig, NetworkConfig, QNetwork, QPolicy, ReplayBuffer, build_metadata,
+                          epsilon_greedy, git_commit, linear_epsilon, save_checkpoint)
+
+DEFAULT_OPPONENTS = "teacher=teacher,chase_fire=chase_fire,random=random:1,idle=constant:0"
+DEFAULT_SCHEDULE = ("0:teacher=0.25,chase_fire=0.25,random=0.25,idle=0.25;"
+                    "1000000:teacher=0.5,chase_fire=0.2,random=0.15,idle=0.15")
+
+
+def parse_opponents(text):
+    """'name=spec,name=spec' -> {name: spec} (order kept)."""
+    out = {}
+    for item in text.split(","):
+        name, sep, spec = item.partition("=")
+        if not sep or not name or not spec or name in out:
+            raise ValueError(f"invalid --opponents entry {item!r}; expected unique name=spec")
+        out[name] = spec
+    return out
+
+
+def parse_schedule(text):
+    """'0:a=1,b=1;1000000:a=2' -> [(0, {"a": 1.0, "b": 1.0}), (1000000, {"a": 2.0})]."""
+    phases = []
+    for item in text.split(";"):
+        start, sep, weights = item.partition(":")
+        if not sep:
+            raise ValueError(f"invalid --schedule phase {item!r}; expected from_decision:name=weight,...")
+        parsed = {}
+        for pair in weights.split(","):
+            name, sep, value = pair.partition("=")
+            if not sep:
+                raise ValueError(f"invalid --schedule weight {pair!r}")
+            parsed[name] = float(value)
+        phases.append((int(start), parsed))
+    return phases
+
+
+def parse_args(argv):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    g = p.add_argument_group("run")
+    g.add_argument("--name", required=True, help="run directory name under --runs-root")
+    g.add_argument("--runs-root", default="runs")
+    g.add_argument("--force", action="store_true", help="reuse an existing run directory (overwrites its files)")
+    g.add_argument("--decisions", type=int, default=5_000_000, help="learner decisions to train (all envs)")
+    g.add_argument("--seed", type=int, default=0, help="seeds the envs, NumPy and torch")
+    g.add_argument("--device", default="auto", help="auto, cpu, cuda or cuda:<n>")
+    g.add_argument("--threads", type=int, default=1, help="VecArena threads for training and evaluation")
+    g = p.add_argument_group("environment")
+    g.add_argument("--matchup", default="ranged_vs_tank")
+    g.add_argument("--envs", type=int, default=64)
+    g.add_argument("--repeat", type=int, default=6)
+    g.add_argument("--jitter-cm", type=float, default=30.0, help="spawn jitter for training and evaluation")
+    g.add_argument("--max-ticks", type=int, default=None, help="override the Core default match length")
+    g.add_argument("--random-box-count", type=int, default=None,
+                   help="override the Core default number of seeded random boxes (0 disables them)")
+    g.add_argument("--opponents", default=DEFAULT_OPPONENTS, help="name=policy spec,... (see match.py)")
+    g.add_argument("--schedule", default=DEFAULT_SCHEDULE, help="from_decision:name=weight,...;... (env slot shares)")
+    g.add_argument("--w-hp", type=float, default=0.5)
+    g.add_argument("--w-terminal", type=float, default=1.0)
+    g.add_argument("--w-wasted-shot", type=float, default=0.0)
+    g.add_argument("--w-time", type=float, default=0.0)
+    g = p.add_argument_group("DQN")
+    g.add_argument("--gamma", type=float, default=0.99)
+    g.add_argument("--n-step", type=int, default=3)
+    g.add_argument("--double", action=argparse.BooleanOptionalAction, default=True)
+    g.add_argument("--dueling", action=argparse.BooleanOptionalAction, default=False)
+    g.add_argument("--lr", type=float, default=1e-4)
+    g.add_argument("--huber-delta", type=float, default=1.0)
+    g.add_argument("--grad-clip", type=float, default=10.0)
+    g.add_argument("--target-update", type=int, default=2000, help="gradient steps between target syncs")
+    g.add_argument("--batch-size", type=int, default=256)
+    g.add_argument("--buffer-size", type=int, default=500_000)
+    g.add_argument("--learning-starts", type=int, default=50_000, help="stored transitions before learning")
+    g.add_argument("--updates-per-step", type=int, default=1, help="gradient steps per env step (n_envs decisions)")
+    g.add_argument("--eps-start", type=float, default=1.0)
+    g.add_argument("--eps-end", type=float, default=0.05)
+    g.add_argument("--eps-decay", type=int, default=1_000_000, help="decisions of linear epsilon decay")
+    g = p.add_argument_group("evaluation and logging")
+    g.add_argument("--eval-interval", type=int, default=100_000)
+    g.add_argument("--eval-target", default="teacher", help="opponent name that selects best.pt")
+    g.add_argument("--eval-target-games", type=int, default=50, help="seeds (x2 sides) against the target")
+    g.add_argument("--eval-games", type=int, default=20, help="seeds (x2 sides) against every other opponent")
+    g.add_argument("--log-interval", type=int, default=10_000)
+    args = p.parse_args(argv)
+    for name in ("decisions", "envs", "repeat", "n_step", "target_update", "batch_size", "buffer_size",
+                 "updates_per_step", "eval_interval", "eval_target_games", "eval_games", "log_interval", "threads"):
+        if getattr(args, name) < 1:
+            p.error(f"--{name.replace('_', '-')} must be at least 1")
+    if args.random_box_count is not None and args.random_box_count < 0:
+        p.error("--random-box-count must be non-negative")
+    try:
+        args.opponent_specs = parse_opponents(args.opponents)
+        args.phases = parse_schedule(args.schedule)
+    except ValueError as error:
+        p.error(str(error))
+    if args.eval_target not in args.opponent_specs:
+        p.error(f"--eval-target {args.eval_target!r} is not one of the opponents")
+    return args
+
+
+def resolve_device(name):
+    if name == "auto":
+        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    return torch.device(name)
+
+
+class EpisodeStats:
+    """Per-opponent training episode statistics since the last log."""
+
+    def __init__(self):
+        self.data = {}
+
+    def add(self, record):
+        d = self.data.setdefault(record["opponent"], {"episodes": 0, "return": 0.0, "phi_end": 0.0, "ticks": 0,
+                                                      "win": 0, "loss": 0, "draw": 0})
+        d["episodes"] += 1
+        d["ticks"] += record["ticks"]
+        d["return"] += record["return"]
+        d["phi_end"] += record["phi_end"]
+        d[record["result"]] += 1
+
+    def summary(self):
+        out = {}
+        for name, d in self.data.items():
+            n = d["episodes"]
+            out[name] = {"episodes": n, "return_mean": d["return"] / n, "phi_end_mean": d["phi_end"] / n,
+                         "ticks_mean": d["ticks"] / n, "win": d["win"], "loss": d["loss"], "draw": d["draw"], "win_rate": d["win"] / n}
+        self.data = {}
+        return out
+
+
+def evaluate(policy, args, base_config):
+    """Greedy policy against every pool opponent (fresh instances); the target opponent also
+    plays the canonical exact-spawn games."""
+    common = dict(matchup=args.matchup, repeat=args.repeat, num_threads=args.threads, base_config=base_config)
+    results = {}
+    for name, spec in args.opponent_specs.items():
+        games = args.eval_target_games if name == args.eval_target else args.eval_games
+        report = run_matches(policy, make_policy(spec), seeds=range(games), jitter_cm=args.jitter_cm, **common)
+        s = report.summary
+        results[name] = {"matches": s["matches"], "win": s["win"], "loss": s["loss"], "draw": s["draw"],
+                         "win_rate": s["win_rate"], "win_rate_ci95": s["win_rate_ci95"],
+                         "phi_end_mean": s["phi_end"]["mean"], "end": s["end"], "mean_ticks": s["mean_ticks"],
+                         "by_a_side": s["by_a_side"]}
+    canonical = run_matches(policy, make_policy(args.opponent_specs[args.eval_target]), seeds=[0], jitter_cm=0.0,
+                            **common)
+    results[args.eval_target]["canonical"] = [
+        {k: r[k] for k in ("a_side", "result", "end", "ticks", "phi_end")} for r in canonical.records]
+    return results
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    run_dir = os.path.join(args.runs_root, args.name)
+    if os.path.exists(run_dir) and not args.force:
+        raise SystemExit(f"{run_dir} exists; choose another --name or pass --force")
+    os.makedirs(run_dir, exist_ok=True)
+    device = resolve_device(args.device)
+
+    torch.manual_seed(args.seed)
+    rng_explore, rng_sample = (np.random.default_rng(s) for s in np.random.SeedSequence(args.seed).spawn(2))
+    base_config = rn.ArenaConfig()
+    if args.max_ticks is not None:
+        base_config.max_ticks = args.max_ticks
+    if args.random_box_count is not None:
+        base_config.map.random_box_count = args.random_box_count
+    sampler = ScenarioSampler(args.matchup, jitter_cm=args.jitter_cm, base_config=base_config)
+    pool = OpponentPool({name: make_policy(spec) for name, spec in args.opponent_specs.items()}, args.phases)
+    weights = RewardWeights(hp=args.w_hp, terminal=args.w_terminal, wasted_shot=args.w_wasted_shot, time=args.w_time)
+    env = TrainEnv(args.envs, sampler, pool, weights, repeat=args.repeat, num_threads=args.threads, seed=args.seed)
+
+    obs_spec = rn.observation_spec()
+    net_config = NetworkConfig(probe_shape=tuple(obs_spec["probe_shape"]), vec_size=obs_spec["vec_shape"][0],
+                               num_actions=rn.NUM_ACTIONS, dueling=args.dueling)
+    learner_config = LearnerConfig(gamma=args.gamma, n_step=args.n_step, double=args.double, lr=args.lr,
+                                   huber_delta=args.huber_delta, grad_clip=args.grad_clip,
+                                   target_update=args.target_update, batch_size=args.batch_size)
+    learner = DQNLearner(QNetwork(net_config), learner_config, device)
+    policy = QPolicy(learner.online, device)
+    buffer = ReplayBuffer(args.buffer_size, args.envs, args.n_step, args.gamma, net_config.probe_shape,
+                          net_config.vec_size)
+    commit = git_commit()
+
+    config = {k: v for k, v in vars(args).items() if k not in ("opponent_specs", "phases")}
+    config.update({
+        "resolved": {
+            "device": str(device), "opponent_pool": pool.describe(), "opponent_specs": args.opponent_specs,
+            "network": net_config.to_dict(), "learner": learner_config.to_dict(), "reward_weights": weights.to_dict(),
+            "arena": config_to_dict(base_config), "buffer_bytes": buffer.nbytes,
+            "observation": {"schema_version": obs_spec["schema_version"], "fingerprint": obs_spec["fingerprint"]},
+            "action_schema_version": rn.action_spec()["schema_version"], "git_commit": commit,
+            "torch": torch.__version__, "numpy": np.__version__, "python": platform.python_version(),
+        }
+    })
+    with open(os.path.join(run_dir, "config.json"), "w", encoding="utf-8") as f:
+        json.dump(config, f, indent=1)
+
+    def metadata():
+        return build_metadata(net_config, matchup=args.matchup, repeat=args.repeat, reward_weights=weights.to_dict(),
+                              gamma=args.gamma, n_step=args.n_step, decisions=env.decisions, commit=commit,
+                              updates=learner.updates, opponent_pool=pool.describe(),
+                              learner=learner_config.to_dict(), arena=config_to_dict(base_config))
+
+    metrics = open(os.path.join(run_dir, "metrics.jsonl"), "w", encoding="utf-8")
+
+    def log(record):
+        metrics.write(json.dumps(record) + "\n")
+        metrics.flush()
+
+    stats = EpisodeStats()
+    losses, qs, norms = [], [], []
+    best_key = None
+    start = last_log_time = time.perf_counter()
+    last_log_decisions = 0
+    next_log, next_eval = args.log_interval, args.eval_interval
+    last_eval_at = -1
+
+    def run_eval():
+        nonlocal best_key, last_eval_at
+        t0 = time.perf_counter()
+        results = evaluate(policy, args, base_config)
+        target = results[args.eval_target]
+        key = (target["win_rate"], target["phi_end_mean"])
+        is_best = best_key is None or key > best_key
+        save_checkpoint(os.path.join(run_dir, "last.pt"), learner.online, metadata())
+        if is_best:
+            best_key = key
+            save_checkpoint(os.path.join(run_dir, "best.pt"), learner.online, metadata())
+        last_eval_at = env.decisions
+        log({"kind": "eval", "decisions": env.decisions, "updates": learner.updates, "best": is_best,
+             "seconds": time.perf_counter() - t0, "elapsed": time.perf_counter() - start, "opponents": results})
+        summary = "  ".join(f"{n} {r['win']}/{r['loss']}/{r['draw']} phi {r['phi_end_mean']:+.3f}"
+                            for n, r in results.items())
+        print(f"[eval {env.decisions}] {summary}{'  (best)' if is_best else ''}", flush=True)
+
+    probe, vec = env.reset()
+    while env.decisions < args.decisions:
+        epsilon = linear_epsilon(env.decisions, args.eps_start, args.eps_end, args.eps_decay)
+        actions = epsilon_greedy(policy.act(probe, vec), epsilon, rng_explore, rn.NUM_ACTIONS)
+        next_probe, next_vec, reward, done, info = env.step(actions)
+        buffer.add(probe, vec, actions, reward, done, info["terminal_probe"], info["terminal_vec"])
+        for record in info["episodes"]:
+            stats.add(record)
+        if buffer.size >= args.learning_starts:
+            for _ in range(args.updates_per_step):
+                out = learner.update(buffer.sample(args.batch_size, rng_sample))
+                losses.append(out["loss"])
+                qs.append(out["q_mean"])
+                norms.append(out["grad_norm"])
+        probe, vec = next_probe, next_vec
+
+        if env.decisions >= next_log or env.decisions >= args.decisions:
+            now = time.perf_counter()
+            log({"kind": "train", "decisions": env.decisions, "updates": learner.updates, "epsilon": epsilon,
+                 "phase": env.phase, "buffer_size": buffer.size, "target_syncs": learner.target_syncs,
+                 "loss_mean": float(np.mean(losses)) if losses else None,
+                 "q_mean": float(np.mean(qs)) if qs else None,
+                 "grad_norm_mean": float(np.mean(norms)) if norms else None,
+                 "decisions_per_sec": (env.decisions - last_log_decisions) / max(now - last_log_time, 1e-9),
+                 "elapsed": now - start, "opponents": stats.summary()})
+            losses, qs, norms = [], [], []
+            last_log_time, last_log_decisions = now, env.decisions
+            while next_log <= env.decisions:
+                next_log += args.log_interval
+        if env.decisions >= next_eval:
+            run_eval()
+            while next_eval <= env.decisions:
+                next_eval += args.eval_interval
+    if last_eval_at != env.decisions:
+        run_eval()
+    metrics.close()
+    print(f"done: {env.decisions} decisions, {learner.updates} updates in {time.perf_counter() - start:.0f} s; "
+          f"outputs in {run_dir}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,6 +1,6 @@
 # RL: Python bindings and training environment
 
-`rloop_native` is a pybind11 module over the headless Core in `Source/RLOOP_RobotArena/`. It adds no gameplay rules and no observation code: every observation comes from the C++ `buildObservation` ([Observation v1](../docs/observation-v1.md)), and the Core keeps no random numbers and no reward. The pure-Python package `rloop_rl` builds on it with the training environment, reward v0, baseline opponents and the match runner (see [Training environment](#training-environment-rloop_rl) and [Match runner](#match-runner)); the DQN trainer is separate work. Unreal never compiles `RL/`.
+`rloop_native` is a pybind11 module over the headless Core in `Source/RLOOP_RobotArena/`. It adds no gameplay rules and no observation code: every observation comes from the C++ `buildObservation` ([Observation v1](../docs/observation-v1.md)), and the Core keeps no reward. Its only random draw, the layout of the random boxes (`map.random_box_count`), comes from the seed passed to `reset`, so seeds are chosen in Python. The pure-Python package `rloop_rl` builds on it with the training environment, reward v0, baseline opponents, the opponent pool and the match runner (see [Training environment](#training-environment-rloop_rl) and [Match runner](#match-runner)); its subpackage `rloop_rl.dqn` adds a PyTorch DQN trainer (see [DQN training](#dqn-training)). Unreal never compiles `RL/`.
 
 ## Build
 
@@ -22,7 +22,7 @@ cmake --build build-python --config Release --target rloop_native
 $env:RLOOP_NATIVE_DIR = "$PWD\build-python\python"  # contains rloop_native.<tag>.pyd
 ```
 
-Put that directory on `PYTHONPATH` (or `sys.path`) and `import rloop_native`. The module name is `rloop_native` (not `rloop_core`) so it cannot clash with the `rloop_core` static library that MSVC writes as `rloop_core.lib`. Python tests and benchmark:
+Put that directory on `PYTHONPATH` (or `sys.path`) and `import rloop_native`. The module name is `rloop_native` (not `rloop_core`) so it cannot clash with the `rloop_core` static library that MSVC writes as `rloop_core.lib`. Python tests and benchmark (`pip install -r RL/requirements.txt`; see [DQN training](#dqn-training) for installing PyTorch):
 
 ```sh
 python -m pytest RL/tests
@@ -83,7 +83,7 @@ out = vec.step(np.array([[4, -1], [-1, -1]]), repeat=6)   # teacher entries are 
 
 ## Training environment (`rloop_rl`)
 
-`RL/rloop_rl/` needs only NumPy and `rloop_native`. Put both `RL/` and the module directory on `PYTHONPATH` (the pytest `conftest.py` does this).
+`RL/rloop_rl/` needs only NumPy and `rloop_native`, except the `rloop_rl.dqn` subpackage, which also needs PyTorch and is not imported by `rloop_rl` itself. Put both `RL/` and the module directory on `PYTHONPATH` (the pytest `conftest.py` does this).
 
 ```python
 from rloop_rl import TrainEnv, ScenarioSampler, ChaseFireOpponent, RandomOpponent, RewardWeights
@@ -96,11 +96,30 @@ probe, vec, reward, done, info = env.step(learner.act(probe, vec))
 next_probe, next_vec = info["terminal_probe"], info["terminal_vec"]   # s' of this transition
 ```
 
+- `config_to_dict(config)` returns every `ArenaConfig` field as JSON-friendly values (role stats, map, obstacles, random box count, match length), for run configs and model metadata.
 - `ScenarioSampler(matchup, jitter_cm=30.0, learner_side=None, base_config=None)` turns an episode seed into an `ArenaConfig` and the learner side. `matchup` is `<learner role>_vs_<opponent role>` (`tank`, `scout`, `ranged`; different roles). The map, role stats and spawns come from `base_config` (Core defaults if omitted). The learner side (player 0 or 1) is drawn from the seed unless fixed. With `jitter_cm > 0` the spawns move by one offset `(dx, dy)` (each uniform in `[-jitter_cm, jitter_cm]`), mirrored about x = 0: player 0 by `(dx, dy)`, player 1 by `(-dx, dy)`; this needs mirror-image base spawns. On the default map 30 cm is the largest safe value (the spawns are 35 cm from the movable boxes at (∓300, 0)). Use `jitter_cm=0` for evaluation.
-- `TrainEnv` steps `n_envs` matches with `VecArena`. The learner controls the sampled side of each env; `opponent` acts on its own Observation v1 from the same snapshot. Each action is held for `repeat` ticks. Finished envs are reset in Python right after the step with the next episode seed of that env (derived from `(seed, env index, episode count)`), so the observation returned for a `done` env is the first one of its next episode. `info` contains `terminal_probe` / `terminal_vec` (the learner's observation at the end of the step for every env, before any reset: the next state of the transition), `reward_terms` (float64 `[N]` per term), `joint_actions` (`[N,2]` sent to the Core), `learner_side`, and `episodes`: one record per finished episode with `env`, `episode`, `seed`, `learner_side`, `result` (`win`/`loss`/`draw` for the learner), `return`, `ticks`, final `learner_hp_frac`, `opponent_hp_frac`, `phi_end`, learner `damage_dealt` / `damage_taken` (micro-HP) and `shots` (counts by `AttackResult`).
+- `TrainEnv` steps `n_envs` matches with `VecArena`. The learner controls the sampled side of each env; `opponent` acts on its own Observation v1 from the same snapshot. Each action is held for `repeat` ticks. Finished envs are reset in Python right after the step with the next episode seed of that env (derived from `(seed, env index, episode count)`), so the observation returned for a `done` env is the first one of its next episode. `info` contains `terminal_probe` / `terminal_vec` (the learner's observation at the end of the step for every env, before any reset: the next state of the transition), `reward_terms` (float64 `[N]` per term), `joint_actions` (`[N,2]` sent to the Core), `learner_side`, `opponent` (str `[N]`, the name of each env's opponent during the step), and `episodes`: one record per finished episode with `env`, `episode`, `seed`, `learner_side`, `opponent`, `result` (`win`/`loss`/`draw` for the learner), `return`, `ticks`, final `learner_hp_frac`, `opponent_hp_frac`, `phi_end`, learner `damage_dealt` / `damage_taken` (micro-HP) and `shots` (counts by `AttackResult`).
 - A timeout is a real terminal state (`time_remaining` is part of the observation); do not bootstrap past `done`.
 - `opponent` may also be `NativeTeacher()`: the native teacher of the opponent's role then controls it inside `VecArena` (see [Native teachers](#native-teachers)), also after every auto-reset. Its entries in `info["joint_actions"]` are the placeholder `-1`.
+- `opponent` may also be an `OpponentPool` (see [Opponent pool](#opponent-pool)). A single opponent behaves as a one-entry pool named `opponent`.
 - Baseline opponents (observation-only, for testing the pipeline, not the rule-based teachers): `RandomOpponent(seed)`, `ConstantOpponent(action)`, `ChaseFireOpponent()` (moves in the 8-way direction closest to the opponent, fires when `dist_over_own_range <= 1`, ignores cover; on the default map it gets stuck behind the central fixed pillar).
+
+### Opponent pool
+
+```python
+from rloop_rl import OpponentPool, NativeTeacher, ChaseFireOpponent, RandomOpponent, ConstantOpponent
+
+pool = OpponentPool(
+    {"teacher": NativeTeacher(), "chase_fire": ChaseFireOpponent(), "random": RandomOpponent(1), "idle": ConstantOpponent(0)},
+    [(0, {"teacher": 0.25, "chase_fire": 0.25, "random": 0.25, "idle": 0.25}),
+     (1_000_000, {"teacher": 0.5, "chase_fire": 0.2, "random": 0.15, "idle": 0.15})])
+env = TrainEnv(64, ScenarioSampler("ranged_vs_tank"), pool, num_threads=4)
+```
+
+- `opponents` maps names to a policy or `NativeTeacher()`; their order is the opponent index order. `schedule` is a list of `(from_decision, weights)` phases: the first starts at 0, later ones at strictly increasing learner-decision counts; missing names weigh 0 and weights are normalized.
+- Opponents are allocated by **env slot**, not by episode. Each phase turns its weights into env counts by the largest-remainder method (left-over slots go to the largest remainders, ties to the earlier opponent; e.g. 50/20/15/15 % of 64 envs is 32/13/10/9). Since every env produces one transition per step whatever its episode length, the weights are the shares of collected transitions; per-episode weights would let long matches (an idle opponent can last 600 decisions, the Tank teacher ends one in about 55) dominate the buffer.
+- Slots are interleaved: slot i goes to the opponent with the largest deficit `count * (i + 1) / n_envs − assigned`, so every prefix of the env indices holds each opponent in proportion. This spreads the expensive teacher envs over `VecArena`'s contiguous thread partition.
+- `TrainEnv` counts learner decisions since `reset()` (`env.decisions`, `n_envs` per step; `env.phase` is the active phase). An env takes the opponent of its slot in the active phase whenever it resets, so a phase change applies to each env at its next reset. Each Python opponent is called once per step on its own rows only; teacher rows get their controllers at reset. Results stay deterministic and independent of `num_threads`. A stateful opponent such as `RandomOpponent` draws only for its own rows, so its values differ from a single-opponent run with the same seed.
 
 ### Reward v0
 
@@ -128,13 +147,13 @@ report.summary["win_rate"], report.summary["win_rate_ci95"]
 ```
 
 - Every seed is played twice, with `a` as player 0 and as player 1, using `ScenarioSampler` with a fixed side, so both matches of a seed share the same mirrored spawn offset. All `2 * len(seeds)` matches run in one `VecArena` without auto-reset; each policy acts on its own observation of the same snapshot, and finished matches are not advanced any more. Policies are also called for rows of finished matches (those actions are ignored), so a stochastic policy draws the same number of values regardless of match length.
-- Evaluation protocol: fixed seeds `0..K-1` with the training spawn jitter (30 cm), so every seed starts differently. The Core does not use the seed yet, so with `jitter_cm=0` deterministic policies replay the same two matches for every seed; those two exact-spawn matches are reported separately as canonical games.
+- Evaluation protocol: fixed seeds `0..K-1` with the training spawn jitter (30 cm). The seed also sets the Core's random box layout, so every seed differs in spawn offset and boxes, and both matches of a seed share the same layout. The two exact-spawn matches of seed 0 (`jitter_cm=0`, with seed 0's random boxes) are reported separately as canonical games.
 - `report.records`: one dict per match, ordered `(seed, a_side=0), (seed, a_side=1), ...`, with `seed`, `a_side`, `spawns` (player order), `result` (`win`/`loss`/`draw` for `a`), `end` (`ko` if a robot reached 0 HP, else `timeout`), `ticks`, `phi_end` (`a` minus `b` final HP fraction, as in `TrainEnv`), and per player `a` / `b`: `hp_frac`, `hp`, `damage_dealt`, `healed` (micro-HP) and `attacks` (counts by `AttackResult` name).
 - `report.summary`: `matches`, `win`/`loss`/`draw`, `win_rate` (draws count as non-wins) with a 95% Wilson interval `win_rate_ci95`, the same counts `by_a_side`, `end` counts, `phi_end` mean/std/min/max, `mean_ticks`, and per player `mean_damage_dealt_hp`, `mean_hp_frac`, `fired` (`Hit + Reduced + OutOfRange + Blocked`), `hit_rate` (`(Hit + Reduced) / fired`) and `wasted_rate` (`(OutOfRange + Blocked) / fired`); the rates are `None` when nothing was fired.
 
 Either player may be `NativeTeacher()`, so `run_matches(NativeTeacher(), NativeTeacher(), "ranged_vs_tank", ...)` measures the Ranged teacher against the Tank teacher.
 
-Command line (policy specs `random[:seed]`, `constant:<action>`, `chase_fire`, `teacher`):
+Command line (policy specs `random[:seed]`, `constant:<action>`, `chase_fire`, `teacher`, `dqn:<checkpoint.pt>`; see [Checkpoints](#checkpoints)):
 
 ```sh
 RLOOP_NATIVE_DIR=$PWD/build-python/python python RL/tools/match.py --matchup ranged_vs_tank \
@@ -143,6 +162,89 @@ RLOOP_NATIVE_DIR=$PWD/build-python/python python RL/tools/match.py --matchup ran
 
 It prints the summary of the evaluation matches (seeds `--seed-offset .. +--games-1`) and, unless `--jitter-cm 0`, the two canonical exact-spawn matches. `--json` writes the arguments, the observation schema version and fingerprint, settings, summary, every record and the canonical report.
 
+## DQN training
+
+`rloop_rl.dqn` is a hand-written PyTorch DQN and `RL/tools/train_dqn.py` its command line. Only this subpackage and its tests need PyTorch; tests that need it are skipped when it is not installed.
+
+### Install
+
+Use a virtual environment with the same Python version that `rloop_native` was built for. Install PyTorch first, choosing the build for your hardware with the selector on pytorch.org: a CUDA build needs an NVIDIA driver whose CUDA version (top right of `nvidia-smi`) is at least the CUDA version of the wheel; the CPU build is enough for the tests and smoke runs. Then install the rest:
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install torch --index-url https://download.pytorch.org/whl/<cuXYZ or cpu>
+.venv/bin/pip install -r RL/requirements.txt
+.venv/bin/python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
+```
+
+`RL/requirements.txt` lists `numpy`, `pytest` and `torch` without a CUDA variant. On WSL2 the GPU driver is the Windows one; after updating it, restart WSL (`wsl --shutdown`) before using CUDA. `.venv/` and `runs/` are ignored by Git; keep checkpoints out of the repository.
+
+### Algorithm and defaults
+
+| part | default (option) |
+| --- | --- |
+| network | probe CNN: 3x3 conv 32 → conv 64 stride 2 → conv 64 stride 2 → 256; vec MLP 128 → 128; concatenation → 256 → 18 Q-values; ReLU. Dueling head off (`--dueling`) |
+| target | Double DQN (`--no-double` for the vanilla max), n-step returns with n = 3 (`--n-step`), γ = 0.99 (`--gamma`) |
+| optimization | Huber loss (δ = 1), Adam lr 1e-4, global gradient-norm clip 10, batch 256, hard target sync every 2,000 gradient steps |
+| replay | uniform, 500,000 transitions (`--buffer-size`; about 230 MB with packed probes), learning starts after 50,000 stored transitions, one gradient step per env step (64 decisions) |
+| collection | 64 envs on the Core default arena (including its seeded random boxes, a new layout every episode), `repeat` 6, spawn jitter 30 cm, ε-greedy with ε linear from 1.0 to 0.05 over the first 1,000,000 learner decisions |
+| reward | reward v0 (`--w-hp 0.5 --w-terminal 1 --w-wasted-shot 0 --w-time 0`) |
+
+`ReplayBuffer` assembles n-step transitions per env from `(obs, action, reward, done, info["terminal_*"])`: `reward = Σ γ^j r` over the window and `discount = γ^n`, or `discount = 0` when the episode ends inside the window. Every episode end, including a timeout, is terminal and never bootstrapped, and windows never cross an auto-reset. Probes are stored with `np.packbits`; the next observation is stored separately. Observation v1 already contains both robots' velocities, so frames are not stacked. Prioritized replay and ONNX export are not implemented.
+
+### Command line
+
+```sh
+export RLOOP_NATIVE_DIR=$PWD/build-python/python
+.venv/bin/python RL/tools/train_dqn.py --name first_run --threads 4            # ranged_vs_tank, 5M decisions
+.venv/bin/python RL/tools/train_dqn.py --name smoke --device cpu --decisions 1024 --envs 8 \
+    --buffer-size 2000 --learning-starts 256 --batch-size 32 --eval-interval 512 \
+    --eval-target-games 2 --eval-games 1                                       # quick check
+```
+
+Every setting above is an option (`--help`). Other options: `--matchup`, `--decisions`, `--seed` (seeds the envs, NumPy and torch), `--device` (`auto` picks CUDA when available), `--threads` (VecArena threads for training and evaluation), `--max-ticks` (override the Core match length), `--random-box-count` (override the Core's number of seeded random boxes; 0 disables them), `--runs-root`, `--force` (reuse an existing run directory).
+
+The opponent pool is given as policy specs and a schedule of env-slot shares (see [Opponent pool](#opponent-pool)). The defaults are:
+
+```
+--opponents teacher=teacher,chase_fire=chase_fire,random=random:1,idle=constant:0
+--schedule  "0:teacher=0.25,chase_fire=0.25,random=0.25,idle=0.25;1000000:teacher=0.5,chase_fire=0.2,random=0.15,idle=0.15"
+```
+
+Phase 1 covers the ε decay: the weak opponents let the learner reach wins and the terminal +1 early and keep collection fast (a teacher env costs far more than a Python-opponent env). Phase 2 shifts toward the Tank teacher, the evaluation target, but keeps every opponent.
+
+### Outputs
+
+`runs/<name>/`:
+
+- `config.json`: every option plus the resolved pool, network, learner and reward settings, the base arena config (`arena`, from `config_to_dict`: role stats, map, obstacles, random box count, match length), observation schema version and fingerprint, action schema version, git commit, device and library versions.
+- `metrics.jsonl`, one JSON object per line:
+  - `"kind": "train"` every `--log-interval` decisions (10,000): `decisions`, `updates`, `epsilon`, pool `phase`, `buffer_size`, `target_syncs`, mean `loss`, `q_mean`, `grad_norm_mean` since the last record, `decisions_per_sec`, `elapsed`, and per opponent the training episodes finished since the last record (`episodes`, `return_mean`, `phi_end_mean`, `ticks_mean`, `win`/`loss`/`draw`, `win_rate`).
+  - `"kind": "eval"` every `--eval-interval` decisions (100,000) and at the end: the greedy policy (ε = 0) through `run_matches` against fresh instances of every pool opponent, with the training jitter. The `--eval-target` opponent (default `teacher`) plays `--eval-target-games` seeds (50) × both sides plus the two canonical exact-spawn games of seed 0, with seed 0's random boxes (`canonical`); every other opponent plays `--eval-games` seeds (20) × both sides. Each opponent entry holds `matches`, `win`/`loss`/`draw`, `win_rate` with `win_rate_ci95`, `phi_end_mean`, `end`, `mean_ticks` and `by_a_side`; `best` marks a new best checkpoint.
+- `last.pt`: written at every evaluation. `best.pt`: the checkpoint with the highest win rate against the evaluation target, ties broken by mean `phi_end`.
+
+### Checkpoints
+
+A checkpoint is `torch.save({"metadata": ..., "model": state_dict})`. The metadata holds `format` / `format_version`, `observation` (schema version and fingerprint), `action` (schema version and action count), `repeat`, `matchup`, `reward_weights`, `gamma`, `n_step`, `network` (the `NetworkConfig`), `decisions` trained and `git_commit` (`-dirty` if tracked files differed). Checkpoints written by `train_dqn.py` also hold `updates`, the `opponent_pool`, the `learner` settings and the base `arena` config. The arena config is recorded, not checked on load: Observation v1 does not change with role stats or random boxes, so a checkpoint trained on other balance or layouts still loads; compare `arena` before comparing results.
+
+`load_checkpoint(path, device="cpu", repeat=None, network=None)` loads with `weights_only=True` and raises `CheckpointError` (a `ValueError`) if the observation schema version or fingerprint, the action schema version or count, or the network's input/output sizes differ from the loaded `rloop_native`; if `repeat` or `network` is given and differs; or if the weights do not fit the stored network exactly.
+
+```python
+from rloop_rl import make_policy, run_matches
+from rloop_rl.dqn import load_policy
+
+policy = load_policy("runs/first_run/best.pt", device="cpu", repeat=6)   # greedy QPolicy
+report = run_matches(policy, make_policy("teacher"), "ranged_vs_tank", seeds=range(50))
+```
+
+The match CLI accepts `dqn:<checkpoint.pt>` and rejects a checkpoint trained with another `--repeat`:
+
+```sh
+.venv/bin/python RL/tools/match.py --matchup ranged_vs_tank --a dqn:runs/first_run/best.pt --b teacher --games 50
+```
+
+A checkpoint plays the role it was trained for; pass it as the player of that role (`--a` for the first role of `--matchup`).
+
 ## Verification
 
 - `RL/tests/test_bindings.py` (pytest): spec/shape/dtype checks, invalid config and action rejection without partial stepping, atomic reset, determinism for `N=1` vs `N=8` and `num_threads` 1/3/4, equality with the single `Arena`, early stop at terminal, view semantics, and the golden values below.
@@ -150,8 +252,10 @@ It prints the summary of the evaluation matches (seeds `--seed-offset .. +--game
 - `RL/tests/test_reward.py`, `test_scenarios.py`, `test_opponents.py`, `test_env.py` (pytest): every reward term on hand-built statistics, side-swap symmetry, episode totals and per-step HP terms against an independent `rn.Arena` replay (KO win, KO loss, timeout win); 1,000 jittered default-map configs pass Core validation and stay mirrored; observations and terminal observations equal an independent `rn.Arena` replay on the default and an empty map with the learner on both sides; auto-reset; identical trajectories for the same seed with `num_threads` 1 and 3.
 - `RL/tests/test_match_runner.py` (pytest): every match record (result, ticks, HP, damage, healing, attack counts) equals an independent `rn.Arena` replay with the same policies, covering KO wins and losses, a timeout win with healing and blocked shots on the default map; identical reports for repeated runs and `num_threads` 1 and 3; both sides per seed with mirrored spawns; empty-map sanity (chasing Tank beats an idle Ranged, idle vs idle draws); summary arithmetic and the Wilson interval; invalid specs; a CLI run writing JSON.
 - `RL/tests/test_teacher_slots.py` and the teacher cases in `test_env.py` / `test_match_runner.py` (pytest): `VecArena` matches with Tank and Ranged teachers (teacher vs teacher, teacher vs external on either side, default and empty map) equal a tick-by-tick `rn.Arena` + `rn.Teacher` replay in observations, results, ticks and per-call statistics; mixed teacher/external batches are identical for `num_threads` 1 and 3; re-resetting replaces controllers; invalid controller entries are rejected without changing any env; `TrainEnv` and `run_matches` with `NativeTeacher` match the same replays.
+- `RL/tests/test_opponent_pool.py` (pytest): largest-remainder counts and tie-breaking, interleaving keeps every prefix proportional, default-schedule slots, invalid pools rejected; a phase switch takes effect at each env's next reset; a mixed Tank teacher / ChaseFire / Random / idle pool with a phase switch equals an `rn.Arena` (+ `rn.Teacher`) replay and is identical for `num_threads` 1 and 3; episode records and `info` name the opponent; a single opponent equals a one-entry pool.
+- `RL/tests/test_dqn_buffer.py`, `test_dqn_learner.py`, `test_dqn_checkpoint.py`, `test_train_dqn.py` (pytest, skipped without torch): exact packbits round trip; hand-computed n-step returns and bootstrap masks (full window, episode ending inside the window, timeout, auto-reset boundary) and a multi-env per-episode reference; ring wrap-around; Double DQN and vanilla targets and the Huber loss against hand-computed values on a toy network; gradient clipping; target sync schedule; ε schedule; save → load gives identical Q-values (with and without dueling) and every mismatched metadata field is rejected; a CPU smoke run of 1,024 decisions writes `config.json`, `metrics.jsonl`, `last.pt` and `best.pt`, evaluates, and its checkpoint plays through `match.py --a dqn:<path> --b teacher`.
 - `RL/tools/bench_throughput.py`: ticks per second with `repeat=6`, all six role combinations, 10 movable + 10 fixed obstacles.
 
 ## Core reference
 
-Use `CoreArena::step(ActionsV2)` (two discrete values, each 0-17), `WorldStateV3`, `EventV2` and `StepResultV3` as described in [Core simulation v2](../docs/core-simulation-v2.md). Headless callers configure `ArenaConfig.map` and `ArenaConfig.robotTypes`; default role stats live in `CoreRobotConfig.h` and are provisional. Unreal Data Assets are editor-side only; export/import of edited values for training is not yet implemented. Replay serialization and the DQN trainer remain separate work.
+Use `CoreArena::step(ActionsV2)` (two discrete values, each 0-17), `WorldStateV3`, `EventV2` and `StepResultV3` as described in [Core simulation v2](../docs/core-simulation-v2.md). Headless callers configure `ArenaConfig.map` and `ArenaConfig.robotTypes`; default role stats live in `CoreRobotConfig.h` and are provisional. Unreal Data Assets are editor-side only; export/import of edited values for training is not yet implemented. Replay serialization remains separate work.

@@ -1,11 +1,10 @@
-"""Batched training environment: one learner and one opponent policy per env, over VecArena."""
+"""Batched training environment: one learner and one opponent per env, over VecArena."""
 from typing import Any, Dict, Tuple, Union
 
 import numpy as np
 import rloop_native as rn
 
-from .opponents import NativeTeacher
-from .policy import Policy
+from .opponent_pool import Opponent, OpponentPool
 from .reward import RewardWeights, compute_reward, outcome
 from .scenarios import ScenarioSampler
 
@@ -22,9 +21,15 @@ def episode_seed(seed: int, env: int, episode: int) -> int:
 
 class TrainEnv:
     """``n_envs`` matches stepped together. The learner controls one player per env (side
-    chosen by the sampler), ``opponent`` controls the other one from its own observation, or,
-    if it is a ``NativeTeacher``, the native teacher of the opponent's role does, every tick
-    inside VecArena.
+    chosen by the sampler) and an opponent controls the other one: a Policy acts from its own
+    observation, a ``NativeTeacher`` means the native teacher of the opponent's role decides
+    every tick inside VecArena.
+
+    ``opponent`` is either one opponent for every env or an ``OpponentPool``. With a pool,
+    each env takes the opponent of its slot in the pool phase active when the env resets
+    (phases are keyed by ``decisions``, the learner decisions taken since ``reset()``, i.e.
+    ``n_envs`` per step); a Python opponent is called once per step on just its own rows.
+    A single opponent is the pool ``OpponentPool.single(opponent)``, named "opponent".
 
     Finished envs are reset automatically in Python after every step, with the next episode
     seed of that env. Observations returned by ``reset``/``step`` are copies (bool probe
@@ -41,10 +46,11 @@ class TrainEnv:
       ``NativeTeacher`` opponent its entries are the placeholder -1; the teacher's own per-tick
       actions are not reported.
     - ``learner_side``: int64 [N] learner player index during this step.
+    - ``opponent``: str [N] name of each env's opponent during this step.
     - ``episodes``: one dict per episode finished in this step (see ``_episode_record``).
     """
 
-    def __init__(self, n_envs: int, sampler: ScenarioSampler, opponent: Union[Policy, NativeTeacher],
+    def __init__(self, n_envs: int, sampler: ScenarioSampler, opponent: Union[Opponent, OpponentPool],
                  weights: RewardWeights = RewardWeights(), repeat: int = 6, num_threads: int = 1,
                  seed: int = 0):
         if n_envs < 1:
@@ -54,7 +60,8 @@ class TrainEnv:
         self.n_envs = int(n_envs)
         self.sampler = sampler
         self.opponent = opponent
-        self._native_opponent = isinstance(opponent, NativeTeacher)
+        self.pool = opponent if isinstance(opponent, OpponentPool) else OpponentPool.single(opponent)
+        self.opponent_names = np.array(self.pool.names)
         self.weights = weights
         self.repeat = int(repeat)
         self.seed = int(seed)
@@ -62,6 +69,8 @@ class TrainEnv:
         self._rows = np.arange(self.n_envs)
         n = self.n_envs
         self.learner_side = np.zeros(n, dtype=np.int64)
+        self.opponent_index = np.zeros(n, dtype=np.int64)
+        self.decisions = 0
         self.episode_seeds = np.zeros(n, dtype=np.uint64)
         self.episode_counts = np.zeros(n, dtype=np.int64)
         self._max_hp = np.zeros((n, 2), dtype=np.int64)
@@ -76,9 +85,15 @@ class TrainEnv:
     def num_threads(self) -> int:
         return self._vec.num_threads
 
+    @property
+    def phase(self) -> int:
+        """Pool phase active now; envs pick it up at their next reset."""
+        return self.pool.phase_at(self.decisions)
+
     def reset(self) -> Tuple[np.ndarray, np.ndarray]:
-        """Starts episode 0 of every env."""
+        """Starts episode 0 of every env and restarts the decision count (pool phase 0)."""
         self.episode_counts[:] = 0
+        self.decisions = 0
         self._reset_envs(self._rows)
         self._started = True
         return self._learner_obs()
@@ -90,11 +105,15 @@ class TrainEnv:
         if learner.shape != (self.n_envs,) or learner.dtype.kind not in "iu":
             raise ValueError(f"actions must be an integer array of shape [{self.n_envs}]")
         rows, side = self._rows, self.learner_side.copy()
+        opponent_index = self.opponent_index.copy()
         out = self._vec.outputs
-        if self._native_opponent:
-            opp_actions = np.full(self.n_envs, -1, dtype=np.int64)  # ignored by VecArena
-        else:
-            opp_actions = np.asarray(self.opponent.act(out.probe[rows, 1 - side], out.vec[rows, 1 - side]))
+        opp_actions = np.full(self.n_envs, -1, dtype=np.int64)  # teacher rows: ignored by VecArena
+        for k, opponent in enumerate(self.pool.opponents):
+            if self.pool.is_teacher[k]:
+                continue
+            own = rows if len(self.pool.opponents) == 1 else np.flatnonzero(opponent_index == k)
+            if own.size:
+                opp_actions[own] = opponent.act(out.probe[own, 1 - side[own]], out.vec[own, 1 - side[own]])
         joint = np.empty((self.n_envs, 2), dtype=np.int64)
         joint[rows, side] = learner
         joint[rows, 1 - side] = opp_actions
@@ -112,6 +131,7 @@ class TrainEnv:
         self._dealt += np.asarray(out.damage_dealt)[rows, side]
         self._taken += np.asarray(out.damage_taken)[rows, side]
         self._shots += np.asarray(out.attack_counts)[rows, side]
+        self.decisions += self.n_envs
         finished = np.flatnonzero(done)
         episodes = [self._episode_record(int(i), out) for i in finished]
         info = {
@@ -120,6 +140,7 @@ class TrainEnv:
             "reward_terms": rew.terms,
             "joint_actions": joint,
             "learner_side": side,
+            "opponent": self.opponent_names[opponent_index],
             "episodes": episodes,
         }
         if finished.size:
@@ -138,6 +159,7 @@ class TrainEnv:
 
     def _reset_envs(self, indices: np.ndarray) -> None:
         seeds, configs = [], []
+        self.opponent_index[indices] = self.pool.slots(self.phase, self.n_envs)[indices]
         for i in indices:
             s = episode_seed(self.seed, int(i), int(self.episode_counts[i]))
             scenario = self.sampler.sample(s)
@@ -148,8 +170,9 @@ class TrainEnv:
             for p, robot in enumerate(scenario.config.map.robots):
                 self._max_hp[i, p] = types[int(robot.type)].max_hp
         controllers = None
-        if self._native_opponent:
-            controllers = [["teacher" if p != self.learner_side[i] else None for p in range(2)] for i in indices]
+        if self.pool.has_teacher:
+            controllers = [["teacher" if p != self.learner_side[i] and self.pool.is_teacher[self.opponent_index[i]]
+                            else None for p in range(2)] for i in indices]
         self._vec.reset_envs([int(i) for i in indices], seeds, configs, controllers)
         self.episode_seeds[indices] = np.array(seeds, dtype=np.uint64)
         self._hp[indices] = self._max_hp[indices]
@@ -168,6 +191,7 @@ class TrainEnv:
             "episode": int(self.episode_counts[i]),
             "seed": int(self.episode_seeds[i]),
             "learner_side": side,
+            "opponent": str(self.opponent_names[self.opponent_index[i]]),
             "result": _RESULT_NAMES[result],
             "return": float(self._return[i]),
             "ticks": int(np.asarray(out.ticks)[i]),

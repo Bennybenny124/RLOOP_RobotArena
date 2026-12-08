@@ -1,7 +1,9 @@
+import json
+
 import pytest
 import rloop_native as rn
 
-from rloop_rl import ScenarioSampler, parse_matchup
+from rloop_rl import ScenarioSampler, config_to_dict, parse_matchup
 
 
 def test_parse_matchup():
@@ -60,3 +62,20 @@ def test_jitter_needs_mirrored_spawns():
     ScenarioSampler("ranged_vs_tank", jitter_cm=0, base_config=config)
     with pytest.raises(ValueError):
         ScenarioSampler("ranged_vs_tank", learner_side=2)
+
+
+def test_config_to_dict_records_every_setting():
+    config = rn.ArenaConfig()
+    d = config_to_dict(config)
+    json.dumps(d)  # JSON-serializable
+    assert d["max_ticks"] == config.max_ticks and d["tick_rate_hz"] == config.tick_rate_hz
+    assert d["map"]["random_box_count"] == config.map.random_box_count
+    assert len(d["map"]["obstacles"]) == len(config.map.obstacles)
+    assert [t["cooldown_ms"] for t in d["robot_types"]] == [t.cooldown_ms for t in config.robot_types]
+    assert [t["max_hp"] for t in d["robot_types"]] == [t.max_hp for t in config.robot_types]
+    assert d["map"]["robots"][0]["spawn"] == [config.map.robots[0].spawn.x, config.map.robots[0].spawn.y]
+    config.map.random_box_count = 0
+    config.robot_types[2].cooldown_ms = 999
+    changed = config_to_dict(config)
+    assert changed["map"]["random_box_count"] == 0 and changed["robot_types"][2]["cooldown_ms"] == 999
+    assert changed != d

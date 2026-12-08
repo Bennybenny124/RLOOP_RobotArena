@@ -29,12 +29,14 @@ def chase_fire(vec_row):
     return int(ChaseFireOpponent().act(np.zeros((1, 2, 25, 25), bool), vec_row[None])[0])
 
 
-def run_vec(configs, controllers, repeat=6, num_threads=1, external=chase_fire):
-    """Steps every env until all are done. External players act with `external` on their own
-    observation; teacher players get -1. Returns per-env lists of per-call snapshots."""
+def run_vec(configs, controllers, repeat=6, num_threads=1, external=chase_fire, seeds=None):
+    """Steps every env until all are done (env i is reset with seed i unless `seeds` is given).
+    External players act with `external` on their own observation; teacher players get -1.
+    Returns per-env lists of per-call snapshots."""
     n = len(configs)
     vec = rn.VecArena(n, num_threads)
-    out = vec.reset_envs(list(range(n)), list(range(n)), configs, controllers)
+    seeds = list(range(n)) if seeds is None else seeds
+    out = vec.reset_envs(list(range(n)), seeds, configs, controllers)
     history = [[] for _ in range(n)]
     finished = np.zeros(n, dtype=bool)
     while not finished.all():
@@ -136,8 +138,9 @@ def test_mixed_batch_is_independent_of_threads_and_external_envs_are_unchanged()
                 np.testing.assert_array_equal(x[key], y[key])
     for i, cfg in enumerate(mixed_configs()):
         replay(cfg, MIXED[i], one[i], seed=i)
-    # An all-External env behaves exactly as without the controllers argument.
-    plain = run_vec([mixed_configs()[2]], None)
+    # An all-External env behaves exactly as without the controllers argument (same seed as
+    # env 2, since the seed also sets the Core's random box layout).
+    plain = run_vec([mixed_configs()[2]], None, seeds=[2])
     for x, y in zip(plain[0], one[2]):
         np.testing.assert_array_equal(x["vec"], y["vec"])
         assert x["ticks"] == y["ticks"]
