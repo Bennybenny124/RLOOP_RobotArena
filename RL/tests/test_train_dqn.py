@@ -70,6 +70,45 @@ def test_cpu_smoke_run_writes_outputs_and_the_checkpoint_plays(tmp_path):
     assert again.returncode != 0 and "exists" in again.stderr
 
 
+def frozen_checkpoint(path, matchup="ranged_vs_tank", arena=None):
+    """A small untrained checkpoint to use as a frozen opponent."""
+    from rloop_rl.dqn import NetworkConfig, QNetwork, build_metadata, save_checkpoint
+    torch.manual_seed(5)
+    extra = {} if arena is None else {"arena": arena}
+    save_checkpoint(str(path), QNetwork(NetworkConfig()),
+                    build_metadata(NetworkConfig(), matchup=matchup, repeat=6, reward_weights={"hp": 0.5}, gamma=0.99,
+                                   n_step=3, decisions=777, commit="c" * 40, **extra))
+    return str(path)
+
+
+SMALL_RUN = ["--device", "cpu", "--decisions", "256", "--envs", "4", "--max-ticks", "300", "--buffer-size", "500",
+             "--learning-starts", "64", "--batch-size", "16", "--eval-interval", "256", "--eval-target-games", "1",
+             "--eval-games", "1", "--log-interval", "128"]
+
+
+def test_a_frozen_dqn_opponent_is_recorded_with_its_provenance(tmp_path):
+    from rloop_rl import config_to_dict
+    from rloop_rl.model_registry import sha256_file
+    import rloop_native as rn
+    base = rn.ArenaConfig()
+    base.max_ticks = 300
+    frozen = frozen_checkpoint(tmp_path / "frozen.pt", arena=config_to_dict(base))
+    subprocess.run(
+        [sys.executable, TRAIN, "--name", "vs_frozen", "--runs-root", str(tmp_path), "--matchup", "tank_vs_ranged",
+         "--opponents", f"frozen=dqn:{frozen},idle=constant:0", "--schedule", "0:frozen=1,idle=1",
+         "--eval-target", "frozen"] + SMALL_RUN,
+        capture_output=True, text=True, env=os.environ.copy(), check=True)
+    run = tmp_path / "vs_frozen"
+    config = json.loads((run / "config.json").read_text())
+    expected = {"frozen": {"spec": f"dqn:{frozen}", "sha256": sha256_file(frozen), "matchup": "ranged_vs_tank",
+                           "decisions": 777, "git_commit": "c" * 40, "path": frozen}}
+    assert config["resolved"]["opponent_checkpoints"] == expected
+    meta = load_checkpoint(str(run / "best.pt"))[1]
+    assert meta["matchup"] == "tank_vs_ranged" and meta["opponent_checkpoints"] == expected
+    evals = [json.loads(line) for line in (run / "metrics.jsonl").read_text().splitlines() if '"eval"' in line]
+    assert evals[-1]["opponents"]["frozen"]["matches"] == 2
+
+
 def test_option_parsing():
     train = load_train_module()
     assert train.parse_opponents("a=teacher,b=random:3") == {"a": "teacher", "b": "random:3"}

@@ -159,6 +159,11 @@ def test_model_spec_loads_the_checked_checkpoint(tmp_path, monkeypatch):
     np.testing.assert_array_equal(policy.act(probe, vec), QPolicy(net).act(probe, vec))
     with pytest.raises(ValueError, match="repeat"):
         make_policy("model:ranged_vs_tank_v1", repeat=4)
+    from rloop_rl.policy_specs import checkpoint_info
+    info = checkpoint_info("model:ranged_vs_tank_v1")
+    assert info["sha256"] == e["sha256"] and info["metadata"]["decisions"] == 10
+    assert info["model"] == {"name": "ranged_vs_tank_v1", "repo": "owner/agents", "revision": REVISION}
+    assert checkpoint_info("teacher") is None
     # The registry pins the bytes: a different upload under the same revision is refused.
     tampered = copy.copy(hub.files)
     tampered[("owner/agents", e["path"], REVISION)] = data + b"\0"

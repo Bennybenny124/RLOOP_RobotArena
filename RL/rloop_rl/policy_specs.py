@@ -1,5 +1,5 @@
 """Builds policies from short text specs, for command-line tools."""
-from typing import Optional, Union
+from typing import Any, Dict, Optional, Union
 
 from .opponents import ChaseFireOpponent, ConstantOpponent, NativeTeacher, RandomOpponent
 from .policy import Policy
@@ -35,3 +35,24 @@ def make_policy(spec: str, repeat: Optional[int] = None, device: str = "cpu") ->
     except ValueError as error:
         raise ValueError(f"invalid policy spec {spec!r}: {error}") from None
     raise ValueError(f"invalid policy spec {spec!r}; expected one of: {SPEC_HELP}")
+
+
+def checkpoint_info(spec: str) -> Optional[Dict[str, Any]]:
+    """For a 'dqn:<path>' or 'model:<name>' spec: {"spec", "path", "sha256", "metadata"} of its
+    checkpoint (loaded and checked like make_policy does; needs torch), plus "model" (name,
+    repo, revision) for a registered model. None for every other spec."""
+    name, _, arg = spec.partition(":")
+    extra: Dict[str, Any] = {}
+    if name == "dqn" and arg:
+        path = arg
+    elif name == "model" and arg:
+        from .model_registry import load_registry, resolve
+        entry = load_registry().get(arg)
+        path = resolve(arg)
+        extra["model"] = {"name": arg, "repo": entry["repo"], "revision": entry["revision"]}
+    else:
+        return None
+    from .dqn import load_checkpoint
+    from .model_registry import sha256_file
+    _, metadata = load_checkpoint(path)
+    return {"spec": spec, "path": path, "sha256": sha256_file(path), "metadata": metadata, **extra}

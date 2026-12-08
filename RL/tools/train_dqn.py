@@ -22,6 +22,7 @@ import rloop_native as rn
 import torch
 
 from rloop_rl import OpponentPool, RewardWeights, ScenarioSampler, TrainEnv, config_to_dict, make_policy, run_matches
+from rloop_rl.policy_specs import checkpoint_info
 from rloop_rl.dqn import (DQNLearner, LearnerConfig, NetworkConfig, QNetwork, QPolicy, ReplayBuffer, build_metadata,
                           epsilon_greedy, git_commit, linear_epsilon, save_checkpoint)
 
@@ -152,21 +153,38 @@ class EpisodeStats:
         return out
 
 
-def evaluate(policy, args, base_config):
-    """Greedy policy against every pool opponent (fresh instances); the target opponent also
-    plays the canonical exact-spawn games."""
+def opponent_checkpoints(specs):
+    """Provenance of every DQN (dqn:) or registered (model:) opponent: {name: {"spec", "sha256",
+    "matchup", "decisions", "git_commit"}, plus "path" for dqn: or the registry "model" fields}."""
+    out = {}
+    for name, spec in specs.items():
+        info = checkpoint_info(spec)
+        if info is None:
+            continue
+        meta = info["metadata"]
+        record = {"spec": spec, "sha256": info["sha256"], "matchup": meta["matchup"], "decisions": meta["decisions"],
+                  "git_commit": meta["git_commit"]}
+        record.update({"model": info["model"]} if "model" in info else {"path": info["path"]})
+        out[name] = record
+    return out
+
+
+def evaluate(policy, args, base_config, device):
+    """Greedy policy against every pool opponent (fresh instances, checkpoint opponents on
+    ``device``); the target opponent also plays the canonical exact-spawn games."""
     common = dict(matchup=args.matchup, repeat=args.repeat, num_threads=args.threads, base_config=base_config)
     results = {}
     for name, spec in args.opponent_specs.items():
         games = args.eval_target_games if name == args.eval_target else args.eval_games
-        report = run_matches(policy, make_policy(spec), seeds=range(games), jitter_cm=args.jitter_cm, **common)
+        report = run_matches(policy, make_policy(spec, args.repeat, device), seeds=range(games),
+                             jitter_cm=args.jitter_cm, **common)
         s = report.summary
         results[name] = {"matches": s["matches"], "win": s["win"], "loss": s["loss"], "draw": s["draw"],
                          "win_rate": s["win_rate"], "win_rate_ci95": s["win_rate_ci95"],
                          "phi_end_mean": s["phi_end"]["mean"], "end": s["end"], "mean_ticks": s["mean_ticks"],
                          "by_a_side": s["by_a_side"]}
-    canonical = run_matches(policy, make_policy(args.opponent_specs[args.eval_target]), seeds=[0], jitter_cm=0.0,
-                            **common)
+    canonical = run_matches(policy, make_policy(args.opponent_specs[args.eval_target], args.repeat, device),
+                            seeds=[0], jitter_cm=0.0, **common)
     results[args.eval_target]["canonical"] = [
         {k: r[k] for k in ("a_side", "result", "end", "ticks", "phi_end")} for r in canonical.records]
     return results
@@ -188,7 +206,9 @@ def main(argv=None):
     if args.random_box_count is not None:
         base_config.map.random_box_count = args.random_box_count
     sampler = ScenarioSampler(args.matchup, jitter_cm=args.jitter_cm, base_config=base_config)
-    pool = OpponentPool({name: make_policy(spec) for name, spec in args.opponent_specs.items()}, args.phases)
+    checkpoints = opponent_checkpoints(args.opponent_specs)
+    pool = OpponentPool({name: make_policy(spec, args.repeat, device) for name, spec in args.opponent_specs.items()},
+                        args.phases)
     weights = RewardWeights(hp=args.w_hp, terminal=args.w_terminal, wasted_shot=args.w_wasted_shot, time=args.w_time)
     env = TrainEnv(args.envs, sampler, pool, weights, repeat=args.repeat, num_threads=args.threads, seed=args.seed)
 
@@ -209,7 +229,7 @@ def main(argv=None):
         "resolved": {
             "device": str(device), "opponent_pool": pool.describe(), "opponent_specs": args.opponent_specs,
             "network": net_config.to_dict(), "learner": learner_config.to_dict(), "reward_weights": weights.to_dict(),
-            "arena": config_to_dict(base_config), "buffer_bytes": buffer.nbytes,
+            "opponent_checkpoints": checkpoints, "arena": config_to_dict(base_config), "buffer_bytes": buffer.nbytes,
             "observation": {"schema_version": obs_spec["schema_version"], "fingerprint": obs_spec["fingerprint"]},
             "action_schema_version": rn.action_spec()["schema_version"], "git_commit": commit,
             "torch": torch.__version__, "numpy": np.__version__, "python": platform.python_version(),
@@ -222,7 +242,8 @@ def main(argv=None):
         return build_metadata(net_config, matchup=args.matchup, repeat=args.repeat, reward_weights=weights.to_dict(),
                               gamma=args.gamma, n_step=args.n_step, decisions=env.decisions, commit=commit,
                               updates=learner.updates, opponent_pool=pool.describe(),
-                              learner=learner_config.to_dict(), arena=config_to_dict(base_config))
+                              learner=learner_config.to_dict(), arena=config_to_dict(base_config),
+                              opponent_checkpoints=checkpoints)
 
     metrics = open(os.path.join(run_dir, "metrics.jsonl"), "w", encoding="utf-8")
 
@@ -241,7 +262,7 @@ def main(argv=None):
     def run_eval():
         nonlocal best_key, last_eval_at
         t0 = time.perf_counter()
-        results = evaluate(policy, args, base_config)
+        results = evaluate(policy, args, base_config, device)
         target = results[args.eval_target]
         key = (target["win_rate"], target["phi_end_mean"])
         is_best = best_key is None or key > best_key
