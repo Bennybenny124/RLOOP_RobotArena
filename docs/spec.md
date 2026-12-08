@@ -177,8 +177,8 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
   - 超參數：γ 0.99、Adam lr 1e-4、Huber loss、梯度範數上限 10、batch 256、replay buffer 50 萬筆（probe 以 packbits 壓縮）、儲存 5 萬筆後開始學習、每 2,000 次梯度更新硬同步 target 網路。64 個 env，每次 env step 更新 1 次；ε 在前 100 萬個 learner 決策步由 1.0 線性降到 0.05。
   - 超時為真正終局，不 bootstrap；n-step 回報在 done 處截斷，不跨越 auto-reset。Observation v1 已含雙方速度，不疊多幀。
   - 對手池：按 env slot 分配而非按局數抽，權重即收集到的 transition 比例；以最大餘數法換算 env 數並交錯排列，讓教官 env 平均分散到各執行緒；換階段時每個 env 在下一次 reset 才生效。`ranged_vs_tank` 預設：第 1 階段（第 0 步起）Tank 教官、ChaseFire、Random、站樁各 25%；第 2 階段（第 1,000,000 步起）50%／20%／15%／15%。目前池中為教官與基準對手，歷史版本 agent 尚未加入。
-  - 評測：每 10 萬個決策步以貪婪策略（ε = 0）透過 match runner 對 Tank 教官打 50 seeds × 兩側＋2 場標準局，對其他池內對手各打 20 seeds × 兩側；`best.pt` 依對教官勝率、再依 `phi_end` 平均挑選。
-  - Checkpoint metadata：observation schema 版本與 fingerprint、action schema 版本、`repeat`、matchup、reward 權重、γ、n、網路結構、已訓練決策步數、git commit；載入時 observation、action、`repeat` 或網路結構不符即拒絕。
+  - 評測：每 10 萬個決策步以貪婪策略（ε = 0）透過 match runner 對 Tank 教官打 50 seeds × 兩側＋2 場標準局（seed 0 的精確出生點，含 seed 0 的隨機箱子），對其他池內對手各打 20 seeds × 兩側；`best.pt` 依對教官勝率、再依 `phi_end` 平均挑選。
+  - Checkpoint metadata：observation schema 版本與 fingerprint、action schema 版本、`repeat`、matchup、reward 權重、γ、n、網路結構、已訓練決策步數、git commit，以及訓練用的 arena 設定（角色數值、地圖、隨機箱子數，只記錄不檢查）；載入時 observation、action、`repeat` 或網路結構不符即拒絕。
 
 ### 1.12 Agent 對戰比較（基礎版需於 DQN 前可用）
 

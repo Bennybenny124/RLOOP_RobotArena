@@ -21,7 +21,7 @@ import numpy as np
 import rloop_native as rn
 import torch
 
-from rloop_rl import OpponentPool, RewardWeights, ScenarioSampler, TrainEnv, make_policy, run_matches
+from rloop_rl import OpponentPool, RewardWeights, ScenarioSampler, TrainEnv, config_to_dict, make_policy, run_matches
 from rloop_rl.dqn import (DQNLearner, LearnerConfig, NetworkConfig, QNetwork, QPolicy, ReplayBuffer, build_metadata,
                           epsilon_greedy, git_commit, linear_epsilon, save_checkpoint)
 
@@ -74,6 +74,8 @@ def parse_args(argv):
     g.add_argument("--repeat", type=int, default=6)
     g.add_argument("--jitter-cm", type=float, default=30.0, help="spawn jitter for training and evaluation")
     g.add_argument("--max-ticks", type=int, default=None, help="override the Core default match length")
+    g.add_argument("--random-box-count", type=int, default=None,
+                   help="override the Core default number of seeded random boxes (0 disables them)")
     g.add_argument("--opponents", default=DEFAULT_OPPONENTS, help="name=policy spec,... (see match.py)")
     g.add_argument("--schedule", default=DEFAULT_SCHEDULE, help="from_decision:name=weight,...;... (env slot shares)")
     g.add_argument("--w-hp", type=float, default=0.5)
@@ -107,6 +109,8 @@ def parse_args(argv):
                  "updates_per_step", "eval_interval", "eval_target_games", "eval_games", "log_interval", "threads"):
         if getattr(args, name) < 1:
             p.error(f"--{name.replace('_', '-')} must be at least 1")
+    if args.random_box_count is not None and args.random_box_count < 0:
+        p.error("--random-box-count must be non-negative")
     try:
         args.opponent_specs = parse_opponents(args.opponents)
         args.phases = parse_schedule(args.schedule)
@@ -181,6 +185,8 @@ def main(argv=None):
     base_config = rn.ArenaConfig()
     if args.max_ticks is not None:
         base_config.max_ticks = args.max_ticks
+    if args.random_box_count is not None:
+        base_config.map.random_box_count = args.random_box_count
     sampler = ScenarioSampler(args.matchup, jitter_cm=args.jitter_cm, base_config=base_config)
     pool = OpponentPool({name: make_policy(spec) for name, spec in args.opponent_specs.items()}, args.phases)
     weights = RewardWeights(hp=args.w_hp, terminal=args.w_terminal, wasted_shot=args.w_wasted_shot, time=args.w_time)
@@ -203,7 +209,7 @@ def main(argv=None):
         "resolved": {
             "device": str(device), "opponent_pool": pool.describe(), "opponent_specs": args.opponent_specs,
             "network": net_config.to_dict(), "learner": learner_config.to_dict(), "reward_weights": weights.to_dict(),
-            "max_ticks": base_config.max_ticks, "buffer_bytes": buffer.nbytes,
+            "arena": config_to_dict(base_config), "buffer_bytes": buffer.nbytes,
             "observation": {"schema_version": obs_spec["schema_version"], "fingerprint": obs_spec["fingerprint"]},
             "action_schema_version": rn.action_spec()["schema_version"], "git_commit": commit,
             "torch": torch.__version__, "numpy": np.__version__, "python": platform.python_version(),
@@ -216,7 +222,7 @@ def main(argv=None):
         return build_metadata(net_config, matchup=args.matchup, repeat=args.repeat, reward_weights=weights.to_dict(),
                               gamma=args.gamma, n_step=args.n_step, decisions=env.decisions, commit=commit,
                               updates=learner.updates, opponent_pool=pool.describe(),
-                              learner=learner_config.to_dict())
+                              learner=learner_config.to_dict(), arena=config_to_dict(base_config))
 
     metrics = open(os.path.join(run_dir, "metrics.jsonl"), "w", encoding="utf-8")
 

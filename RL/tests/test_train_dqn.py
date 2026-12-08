@@ -29,12 +29,15 @@ def test_cpu_smoke_run_writes_outputs_and_the_checkpoint_plays(tmp_path):
         [sys.executable, TRAIN, "--name", "smoke", "--runs-root", str(tmp_path), "--device", "cpu",
          "--decisions", "1024", "--envs", "8", "--max-ticks", "600", "--buffer-size", "2000",
          "--learning-starts", "256", "--batch-size", "32", "--target-update", "10", "--eval-interval", "512",
-         "--eval-target-games", "2", "--eval-games", "1", "--log-interval", "256", "--seed", "3"],
+         "--eval-target-games", "2", "--eval-games", "1", "--log-interval", "256", "--seed", "3",
+         "--random-box-count", "2"],
         capture_output=True, text=True, env=os.environ.copy(), check=True)
     run = tmp_path / "smoke"
     config = json.loads((run / "config.json").read_text())
     assert config["decisions"] == 1024 and config["resolved"]["network"]["dueling"] is False
     assert [phase[0] for phase in config["resolved"]["opponent_pool"]["schedule"]] == [0, 1_000_000]
+    arena = config["resolved"]["arena"]
+    assert arena["max_ticks"] == 600 and arena["map"]["random_box_count"] == 2
     records = [json.loads(line) for line in (run / "metrics.jsonl").read_text().splitlines()]
     train = [r for r in records if r["kind"] == "train"]
     evals = [r for r in records if r["kind"] == "eval"]
@@ -48,6 +51,7 @@ def test_cpu_smoke_run_writes_outputs_and_the_checkpoint_plays(tmp_path):
     for name in ("last.pt", "best.pt"):
         network, meta = load_checkpoint(str(run / name), repeat=6)
         assert meta["matchup"] == "ranged_vs_tank" and meta["n_step"] == 3 and meta["gamma"] == 0.99
+        assert meta["arena"] == arena
     assert load_checkpoint(str(run / "last.pt"))[1]["decisions"] == 1024
     assert isinstance(make_policy(f"dqn:{run / 'best.pt'}", repeat=6), QPolicy)
     with pytest.raises(ValueError):
@@ -76,7 +80,8 @@ def test_option_parsing():
     assert args.phases[1] == (1_000_000, {"teacher": 0.5, "chase_fire": 0.2, "random": 0.15, "idle": 0.15})
     assert not train.parse_args(["--name", "x", "--no-double"]).double
     for bad in (["--name", "x", "--opponents", "a"], ["--name", "x", "--schedule", "0"],
-                ["--name", "x", "--eval-target", "nobody"], ["--name", "x", "--envs", "0"]):
+                ["--name", "x", "--eval-target", "nobody"], ["--name", "x", "--envs", "0"],
+                ["--name", "x", "--random-box-count", "-1"]):
         with pytest.raises(SystemExit):
             train.parse_args(bad)
     with pytest.raises(ValueError):
