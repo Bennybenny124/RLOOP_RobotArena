@@ -22,6 +22,7 @@ import rloop_native as rn
 import torch
 
 from rloop_rl import OpponentPool, RewardWeights, ScenarioSampler, TrainEnv, config_to_dict, make_policy, run_matches
+from rloop_rl.mirror import mirror_actions, mirror_probe, mirror_vec
 from rloop_rl.policy_specs import checkpoint_info, checkpoint_warnings
 from rloop_rl.dqn import (DQNLearner, LearnerConfig, NetworkConfig, QNetwork, QPolicy, ReplayBuffer, build_metadata,
                           epsilon_greedy, git_commit, linear_epsilon, save_checkpoint)
@@ -88,6 +89,8 @@ def parse_args(argv):
     g.add_argument("--n-step", type=int, default=3)
     g.add_argument("--double", action=argparse.BooleanOptionalAction, default=True)
     g.add_argument("--dueling", action=argparse.BooleanOptionalAction, default=False)
+    g.add_argument("--mirror", action=argparse.BooleanOptionalAction, default=False,
+                   help="also store every transition mirrored about x = 0 (twice the transitions per decision)")
     g.add_argument("--lr", type=float, default=1e-4)
     g.add_argument("--huber-delta", type=float, default=1.0)
     g.add_argument("--grad-clip", type=float, default=10.0)
@@ -120,6 +123,17 @@ def parse_args(argv):
     if args.eval_target not in args.opponent_specs:
         p.error(f"--eval-target {args.eval_target!r} is not one of the opponents")
     return args
+
+
+def stored(mirror, probe, vec, actions, reward, done, next_probe, next_vec):
+    """The replay buffer rows of one env step: the transitions, followed by their mirror images
+    (observations and actions mirrored about x = 0, same rewards and ends) with --mirror."""
+    if not mirror:
+        return probe, vec, actions, reward, done, next_probe, next_vec
+    return (np.concatenate([probe, mirror_probe(probe)]), np.concatenate([vec, mirror_vec(vec)]),
+            np.concatenate([actions, mirror_actions(actions)]), np.concatenate([reward, reward]),
+            np.concatenate([done, done]), np.concatenate([next_probe, mirror_probe(next_probe)]),
+            np.concatenate([next_vec, mirror_vec(next_vec)]))
 
 
 def resolve_device(name):
@@ -223,7 +237,9 @@ def main(argv=None):
                                    target_update=args.target_update, batch_size=args.batch_size)
     learner = DQNLearner(QNetwork(net_config), learner_config, device)
     policy = QPolicy(learner.online, device)
-    buffer = ReplayBuffer(args.buffer_size, args.envs, args.n_step, args.gamma, net_config.probe_shape,
+    # With --mirror the buffer has a second stream per env holding the mirrored transitions.
+    buffer = ReplayBuffer(args.buffer_size, args.envs * (2 if args.mirror else 1), args.n_step, args.gamma,
+                          net_config.probe_shape,
                           net_config.vec_size)
     commit = git_commit()
 
@@ -244,7 +260,7 @@ def main(argv=None):
     def metadata():
         return build_metadata(net_config, matchup=args.matchup, repeat=args.repeat, reward_weights=weights.to_dict(),
                               gamma=args.gamma, n_step=args.n_step, decisions=env.decisions, commit=commit,
-                              updates=learner.updates, opponent_pool=pool.describe(),
+                              updates=learner.updates, mirror=args.mirror, opponent_pool=pool.describe(),
                               learner=learner_config.to_dict(), arena=config_to_dict(base_config),
                               opponent_checkpoints=checkpoints)
 
@@ -285,7 +301,7 @@ def main(argv=None):
         epsilon = linear_epsilon(env.decisions, args.eps_start, args.eps_end, args.eps_decay)
         actions = epsilon_greedy(policy.act(probe, vec), epsilon, rng_explore, rn.NUM_ACTIONS)
         next_probe, next_vec, reward, done, info = env.step(actions)
-        buffer.add(probe, vec, actions, reward, done, info["terminal_probe"], info["terminal_vec"])
+        buffer.add(*stored(args.mirror, probe, vec, actions, reward, done, info["terminal_probe"], info["terminal_vec"]))
         for record in info["episodes"]:
             stats.add(record)
         if buffer.size >= args.learning_starts:
