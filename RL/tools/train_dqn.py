@@ -3,7 +3,8 @@
 Writes runs/<name>/config.json (resolved settings), metrics.jsonl (one JSON object per line:
 "train" records every --log-interval decisions, "eval" records every --eval-interval
 decisions and at the end), last.pt and best.pt ("best" = highest win rate against the
---eval-target opponent, ties broken by mean phi_end). Run with the module on the path, e.g.
+--eval-target opponent, ties broken by mean phi_end). With --init-from the network starts from
+the weights of a checkpoint and is also evaluated at decision 0. Run with the module on the path, e.g.
 
   RLOOP_NATIVE_DIR=<build>/python python RL/tools/train_dqn.py --name first_run --threads 4
 """
@@ -25,7 +26,7 @@ from rloop_rl import OpponentPool, RewardWeights, ScenarioSampler, TrainEnv, con
 from rloop_rl.mirror import mirror_actions, mirror_probe, mirror_vec
 from rloop_rl.policy_specs import checkpoint_info, checkpoint_warnings
 from rloop_rl.dqn import (DQNLearner, LearnerConfig, NetworkConfig, QNetwork, QPolicy, ReplayBuffer, build_metadata,
-                          epsilon_greedy, git_commit, linear_epsilon, save_checkpoint)
+                          epsilon_greedy, git_commit, linear_epsilon, load_checkpoint, save_checkpoint)
 
 DEFAULT_OPPONENTS = "teacher=teacher,chase_fire=chase_fire,random=random:1,idle=constant:0"
 DEFAULT_SCHEDULE = ("0:teacher=0.25,chase_fire=0.25,random=0.25,idle=0.25;"
@@ -70,6 +71,9 @@ def parse_args(argv):
     g.add_argument("--seed", type=int, default=0, help="seeds the envs, NumPy and torch")
     g.add_argument("--device", default="auto", help="auto, cpu, cuda or cuda:<n>")
     g.add_argument("--threads", type=int, default=1, help="VecArena threads for training and evaluation")
+    g.add_argument("--init-from", default=None, metavar="SPEC",
+                   help="start from the weights of a checkpoint (dqn:<path> or model:<registered name>) "
+                        "instead of a random network; the optimizer and the replay buffer start fresh")
     g = p.add_argument_group("environment")
     g.add_argument("--matchup", default="ranged_vs_tank")
     g.add_argument("--envs", type=int, default=64)
@@ -122,6 +126,10 @@ def parse_args(argv):
         p.error(str(error))
     if args.eval_target not in args.opponent_specs:
         p.error(f"--eval-target {args.eval_target!r} is not one of the opponents")
+    if args.init_from is not None:
+        kind, _, arg = args.init_from.partition(":")
+        if kind not in ("dqn", "model") or not arg:
+            p.error(f"--init-from {args.init_from!r} must be dqn:<checkpoint.pt> or model:<registered name>")
     return args
 
 
@@ -167,6 +175,27 @@ class EpisodeStats:
         return out
 
 
+def provenance(info):
+    """The record of a checkpoint (checkpoint_info): spec, sha256, matchup, decisions and
+    git_commit, plus the registry "model" fields or the "path"."""
+    meta = info["metadata"]
+    record = {"spec": info["spec"], "sha256": info["sha256"], "matchup": meta["matchup"],
+              "decisions": meta["decisions"], "git_commit": meta["git_commit"]}
+    record.update({"model": info["model"]} if "model" in info else {"path": info["path"]})
+    return record
+
+
+def initial_weights(spec, net_config, repeat, role, arena):
+    """(state_dict, provenance) of the --init-from checkpoint. Raises ValueError unless it fits
+    the current schemas, ``net_config`` and ``repeat``; prints a warning if it was trained for
+    another role than ``role`` or in another arena."""
+    info = checkpoint_info(spec)
+    for warning in checkpoint_warnings(info, role, arena):
+        print(f"warning: --init-from {warning}", file=sys.stderr, flush=True)
+    network, _ = load_checkpoint(info["path"], repeat=repeat, network=net_config)
+    return network.state_dict(), provenance(info)
+
+
 def opponent_checkpoints(specs, opponent_role, arena):
     """Provenance of every DQN (dqn:) or registered (model:) opponent: {name: {"spec", "sha256",
     "matchup", "decisions", "git_commit"}, plus "path" for dqn: or the registry "model" fields}.
@@ -178,11 +207,7 @@ def opponent_checkpoints(specs, opponent_role, arena):
             continue
         for warning in checkpoint_warnings(info, opponent_role, arena):
             print(f"warning: opponent {name}: {warning}", file=sys.stderr, flush=True)
-        meta = info["metadata"]
-        record = {"spec": spec, "sha256": info["sha256"], "matchup": meta["matchup"], "decisions": meta["decisions"],
-                  "git_commit": meta["git_commit"]}
-        record.update({"model": info["model"]} if "model" in info else {"path": info["path"]})
-        out[name] = record
+        out[name] = provenance(info)
     return out
 
 
@@ -212,16 +237,26 @@ def main(argv=None):
     run_dir = os.path.join(args.runs_root, args.name)
     if os.path.exists(run_dir) and not args.force:
         raise SystemExit(f"{run_dir} exists; choose another --name or pass --force")
-    os.makedirs(run_dir, exist_ok=True)
-    device = resolve_device(args.device)
-
-    torch.manual_seed(args.seed)
-    rng_explore, rng_sample = (np.random.default_rng(s) for s in np.random.SeedSequence(args.seed).spawn(2))
     base_config = rn.ArenaConfig()
     if args.max_ticks is not None:
         base_config.max_ticks = args.max_ticks
     if args.random_box_count is not None:
         base_config.map.random_box_count = args.random_box_count
+    obs_spec = rn.observation_spec()
+    net_config = NetworkConfig(probe_shape=tuple(obs_spec["probe_shape"]), vec_size=obs_spec["vec_shape"][0],
+                               num_actions=rn.NUM_ACTIONS, dueling=args.dueling)
+    init_state, init_from = None, None
+    if args.init_from is not None:  # checked before the run directory is created
+        try:
+            init_state, init_from = initial_weights(args.init_from, net_config, args.repeat,
+                                                    args.matchup.split("_vs_")[0], config_to_dict(base_config))
+        except ValueError as error:
+            raise SystemExit(f"--init-from {args.init_from}: {error}") from None
+    os.makedirs(run_dir, exist_ok=True)
+    device = resolve_device(args.device)
+
+    torch.manual_seed(args.seed)
+    rng_explore, rng_sample = (np.random.default_rng(s) for s in np.random.SeedSequence(args.seed).spawn(2))
     sampler = ScenarioSampler(args.matchup, jitter_cm=args.jitter_cm, base_config=base_config)
     checkpoints = opponent_checkpoints(args.opponent_specs, args.matchup.split("_vs_")[1], config_to_dict(base_config))
     pool = OpponentPool({name: make_policy(spec, args.repeat, device) for name, spec in args.opponent_specs.items()},
@@ -229,13 +264,13 @@ def main(argv=None):
     weights = RewardWeights(hp=args.w_hp, terminal=args.w_terminal, wasted_shot=args.w_wasted_shot, time=args.w_time)
     env = TrainEnv(args.envs, sampler, pool, weights, repeat=args.repeat, num_threads=args.threads, seed=args.seed)
 
-    obs_spec = rn.observation_spec()
-    net_config = NetworkConfig(probe_shape=tuple(obs_spec["probe_shape"]), vec_size=obs_spec["vec_shape"][0],
-                               num_actions=rn.NUM_ACTIONS, dueling=args.dueling)
     learner_config = LearnerConfig(gamma=args.gamma, n_step=args.n_step, double=args.double, lr=args.lr,
                                    huber_delta=args.huber_delta, grad_clip=args.grad_clip,
                                    target_update=args.target_update, batch_size=args.batch_size)
-    learner = DQNLearner(QNetwork(net_config), learner_config, device)
+    network = QNetwork(net_config)  # drawn either way, so the torch RNG stream does not depend on --init-from
+    if init_state is not None:
+        network.load_state_dict(init_state)
+    learner = DQNLearner(network, learner_config, device)  # the target network starts as a copy
     policy = QPolicy(learner.online, device)
     # With --mirror the buffer has a second stream per env holding the mirrored transitions.
     buffer = ReplayBuffer(args.buffer_size, args.envs * (2 if args.mirror else 1), args.n_step, args.gamma,
@@ -248,7 +283,8 @@ def main(argv=None):
         "resolved": {
             "device": str(device), "opponent_pool": pool.describe(), "opponent_specs": args.opponent_specs,
             "network": net_config.to_dict(), "learner": learner_config.to_dict(), "reward_weights": weights.to_dict(),
-            "opponent_checkpoints": checkpoints, "arena": config_to_dict(base_config), "buffer_bytes": buffer.nbytes,
+            "opponent_checkpoints": checkpoints, "init_from": init_from, "arena": config_to_dict(base_config),
+            "buffer_bytes": buffer.nbytes,
             "observation": {"schema_version": obs_spec["schema_version"], "fingerprint": obs_spec["fingerprint"]},
             "action_schema_version": rn.action_spec()["schema_version"], "git_commit": commit,
             "torch": torch.__version__, "numpy": np.__version__, "python": platform.python_version(),
@@ -262,7 +298,7 @@ def main(argv=None):
                               gamma=args.gamma, n_step=args.n_step, decisions=env.decisions, commit=commit,
                               updates=learner.updates, mirror=args.mirror, opponent_pool=pool.describe(),
                               learner=learner_config.to_dict(), arena=config_to_dict(base_config),
-                              opponent_checkpoints=checkpoints)
+                              opponent_checkpoints=checkpoints, **({"init_from": init_from} if init_from else {}))
 
     metrics = open(os.path.join(run_dir, "metrics.jsonl"), "w", encoding="utf-8")
 
@@ -297,6 +333,8 @@ def main(argv=None):
         print(f"[eval {env.decisions}] {summary}{'  (best)' if is_best else ''}", flush=True)
 
     probe, vec = env.reset()
+    if init_from is not None:
+        run_eval()  # the starting point, also a best.pt candidate
     while env.decisions < args.decisions:
         epsilon = linear_epsilon(env.decisions, args.eps_start, args.eps_end, args.eps_decay)
         actions = epsilon_greedy(policy.act(probe, vec), epsilon, rng_explore, rn.NUM_ACTIONS)

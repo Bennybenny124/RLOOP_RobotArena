@@ -149,6 +149,78 @@ def test_match_cli_warns_about_checkpoint_arena_and_role(tmp_path):
     assert "warning" not in run("ranged_vs_tank", "chase_fire", "constant:0").stderr
 
 
+def init_source(path, arena, dueling=False):
+    """A random checkpoint with recognizable weights, recorded as a ranged_vs_tank agent."""
+    from rloop_rl.dqn import NetworkConfig, QNetwork, build_metadata, save_checkpoint
+    torch.manual_seed(11)
+    config = NetworkConfig(dueling=dueling)
+    save_checkpoint(str(path), QNetwork(config),
+                    build_metadata(config, matchup="ranged_vs_tank", repeat=6, reward_weights={"hp": 0.5}, gamma=0.99,
+                                   n_step=3, decisions=4321, commit="d" * 40, arena=arena))
+    return str(path)
+
+
+def short_arena():
+    from rloop_rl import config_to_dict
+    import rloop_native as rn
+    base = rn.ArenaConfig()
+    base.max_ticks = 300
+    return config_to_dict(base)
+
+
+def test_init_from_starts_at_the_checkpoint_weights_and_records_it(tmp_path):
+    from rloop_rl.model_registry import sha256_file
+    source = init_source(tmp_path / "source.pt", short_arena())
+    no_updates = ["--learning-starts", "100000"]  # never reached: the weights stay the loaded ones
+    result = subprocess.run(
+        [sys.executable, TRAIN, "--name", "init", "--runs-root", str(tmp_path), "--matchup", "tank_vs_ranged",
+         "--init-from", f"dqn:{source}", "--opponents", "idle=constant:0", "--schedule", "0:idle=1",
+         "--eval-target", "idle"] + SMALL_RUN + no_updates,
+        capture_output=True, text=True, env=os.environ.copy(), check=True)
+    # Trained as ranged, now learns as tank: only a warning; the arena is the same.
+    assert result.stderr.splitlines() == [
+        f"warning: --init-from dqn:{source} was trained as ranged (ranged_vs_tank) but plays tank"]
+    run = tmp_path / "init"
+    expected = {"spec": f"dqn:{source}", "sha256": sha256_file(source), "matchup": "ranged_vs_tank",
+                "decisions": 4321, "git_commit": "d" * 40, "path": source}
+    config = json.loads((run / "config.json").read_text())
+    assert config["init_from"] == f"dqn:{source}" and config["resolved"]["init_from"] == expected
+    want = load_checkpoint(source)[0].state_dict()
+    for name in ("best.pt", "last.pt"):
+        network, meta = load_checkpoint(str(run / name))
+        assert meta["init_from"] == expected and meta["matchup"] == "tank_vs_ranged"
+        got = network.state_dict()
+        assert got.keys() == want.keys() and all(torch.equal(got[k], want[k]) for k in want)
+    evals = [json.loads(line) for line in (run / "metrics.jsonl").read_text().splitlines() if '"eval"' in line]
+    assert [(r["decisions"], r["updates"]) for r in evals] == [(0, 0), (256, 0)]
+    assert evals[0]["best"] is True and evals[0]["opponents"]["idle"]["matches"] == 2
+    assert load_checkpoint(str(run / "last.pt"))[1]["decisions"] == 256
+
+
+def test_init_from_rejects_a_checkpoint_that_does_not_fit(tmp_path):
+    source = init_source(tmp_path / "source.pt", short_arena())
+    dueling = init_source(tmp_path / "dueling.pt", short_arena(), dueling=True)
+
+    def run(name, *extra):
+        return subprocess.run([sys.executable, TRAIN, "--name", name, "--runs-root", str(tmp_path / "runs"),
+                               "--opponents", "idle=constant:0", "--schedule", "0:idle=1", "--eval-target", "idle"]
+                              + SMALL_RUN + list(extra), capture_output=True, text=True, env=os.environ.copy())
+    for name, extra, message in (("dueling", ["--init-from", f"dqn:{dueling}"], "checkpoint network"),
+                                 ("not_dueling", ["--init-from", f"dqn:{source}", "--dueling"], "checkpoint network"),
+                                 ("repeat", ["--init-from", f"dqn:{source}", "--repeat", "4"], "repeat 6 != 4"),
+                                 ("missing", ["--init-from", f"dqn:{tmp_path / 'none.pt'}"], "cannot read")):
+        result = run(name, *extra)
+        assert result.returncode != 0 and "--init-from" in result.stderr and message in result.stderr, name
+    assert not (tmp_path / "runs").exists()  # rejected before any run directory is created
+    # Without --init-from nothing is recorded.
+    run("plain")
+    run_dir = tmp_path / "runs" / "plain"
+    assert json.loads((run_dir / "config.json").read_text())["resolved"]["init_from"] is None
+    assert "init_from" not in load_checkpoint(str(run_dir / "best.pt"))[1]
+    evals = [json.loads(line) for line in (run_dir / "metrics.jsonl").read_text().splitlines() if '"eval"' in line]
+    assert [r["decisions"] for r in evals] == [256]
+
+
 def test_mirrored_streams_hold_the_mirror_images_of_the_transitions():
     from rloop_rl.dqn import ReplayBuffer
     from rloop_rl.mirror import mirror_actions, mirror_probe, mirror_vec
@@ -215,9 +287,13 @@ def test_option_parsing():
     assert args.phases[1] == (1_000_000, {"teacher": 0.5, "chase_fire": 0.2, "random": 0.15, "idle": 0.15})
     assert not train.parse_args(["--name", "x", "--no-double"]).double
     assert not args.mirror and train.parse_args(["--name", "x", "--mirror"]).mirror
+    assert args.init_from is None
+    init = train.parse_args(["--name", "x", "--init-from", "model:ranged_vs_tank_v1"]).init_from
+    assert init == "model:ranged_vs_tank_v1"
     for bad in (["--name", "x", "--opponents", "a"], ["--name", "x", "--schedule", "0"],
                 ["--name", "x", "--eval-target", "nobody"], ["--name", "x", "--envs", "0"],
-                ["--name", "x", "--random-box-count", "-1"]):
+                ["--name", "x", "--random-box-count", "-1"], ["--name", "x", "--init-from", "teacher"],
+                ["--name", "x", "--init-from", "dqn:"], ["--name", "x", "--init-from", "model:"]):
         with pytest.raises(SystemExit):
             train.parse_args(bad)
     with pytest.raises(ValueError):

@@ -108,6 +108,13 @@ def model_card(info, repo):
         f"| gamma / n-step | {meta['gamma']} / {meta['n_step']} |",
         f"| Network | conv {net.get('conv_channels')}, dueling {net.get('dueling')} |",
     ]
+    if "mirror" in meta:
+        lines.append(f"| Mirror augmentation | {'yes' if meta['mirror'] else 'no'} |")
+    init = meta.get("init_from")
+    if init:
+        source = init.get("model", {}).get("name") or init.get("path")
+        lines.append(f"| Initialized from | `{source}` ({init['decisions']:,} decisions, git commit "
+                     f"`{init['git_commit']}`, sha256 `{init['sha256']}`) |")
     if arena:
         lines += [f"| Arena | {arena['map']['width']:g} x {arena['map']['height']:g} cm, max_ticks {arena['max_ticks']} "
                   f"at {arena['tick_rate_hz']} Hz, {arena['map']['random_box_count']} seeded random boxes |"]
