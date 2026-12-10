@@ -70,6 +70,84 @@ def test_cpu_smoke_run_writes_outputs_and_the_checkpoint_plays(tmp_path):
     assert again.returncode != 0 and "exists" in again.stderr
 
 
+def frozen_checkpoint(path, matchup="ranged_vs_tank", arena=None):
+    """A small untrained checkpoint to use as a frozen opponent."""
+    from rloop_rl.dqn import NetworkConfig, QNetwork, build_metadata, save_checkpoint
+    torch.manual_seed(5)
+    extra = {} if arena is None else {"arena": arena}
+    save_checkpoint(str(path), QNetwork(NetworkConfig()),
+                    build_metadata(NetworkConfig(), matchup=matchup, repeat=6, reward_weights={"hp": 0.5}, gamma=0.99,
+                                   n_step=3, decisions=777, commit="c" * 40, **extra))
+    return str(path)
+
+
+SMALL_RUN = ["--device", "cpu", "--decisions", "256", "--envs", "4", "--max-ticks", "300", "--buffer-size", "500",
+             "--learning-starts", "64", "--batch-size", "16", "--eval-interval", "256", "--eval-target-games", "1",
+             "--eval-games", "1", "--log-interval", "128"]
+
+
+def test_a_frozen_dqn_opponent_is_recorded_with_its_provenance(tmp_path):
+    from rloop_rl import config_to_dict
+    from rloop_rl.model_registry import sha256_file
+    import rloop_native as rn
+    base = rn.ArenaConfig()
+    base.max_ticks = 300
+    frozen = frozen_checkpoint(tmp_path / "frozen.pt", arena=config_to_dict(base))
+    result = subprocess.run(
+        [sys.executable, TRAIN, "--name", "vs_frozen", "--runs-root", str(tmp_path), "--matchup", "tank_vs_ranged",
+         "--opponents", f"frozen=dqn:{frozen},idle=constant:0", "--schedule", "0:frozen=1,idle=1",
+         "--eval-target", "frozen"] + SMALL_RUN,
+        capture_output=True, text=True, env=os.environ.copy(), check=True)
+    assert "warning" not in result.stderr  # same arena, opponent plays the role it was trained for
+    run = tmp_path / "vs_frozen"
+    config = json.loads((run / "config.json").read_text())
+    expected = {"frozen": {"spec": f"dqn:{frozen}", "sha256": sha256_file(frozen), "matchup": "ranged_vs_tank",
+                           "decisions": 777, "git_commit": "c" * 40, "path": frozen}}
+    assert config["resolved"]["opponent_checkpoints"] == expected
+    meta = load_checkpoint(str(run / "best.pt"))[1]
+    assert meta["matchup"] == "tank_vs_ranged" and meta["opponent_checkpoints"] == expected
+    evals = [json.loads(line) for line in (run / "metrics.jsonl").read_text().splitlines() if '"eval"' in line]
+    assert evals[-1]["opponents"]["frozen"]["matches"] == 2
+
+
+def test_checkpoint_warnings_for_role_and_arena(tmp_path):
+    from rloop_rl import config_to_dict
+    from rloop_rl.policy_specs import checkpoint_info, checkpoint_warnings
+    import rloop_native as rn
+    default = config_to_dict(rn.ArenaConfig())
+    short = rn.ArenaConfig()
+    short.max_ticks = 300
+    same = checkpoint_info(f"dqn:{frozen_checkpoint(tmp_path / 'same.pt', arena=default)}")
+    assert checkpoint_warnings(same, "ranged", default) == []
+    assert checkpoint_warnings(same, "tank", default) == [
+        f"{same['spec']} was trained as ranged (ranged_vs_tank) but plays tank"]
+    assert checkpoint_warnings(same, "ranged", config_to_dict(short)) == [
+        f"{same['spec']} was trained in another arena (checkpoint != now): max_ticks: 3600 != 300"]
+    bare = checkpoint_info(f"dqn:{frozen_checkpoint(tmp_path / 'bare.pt')}")
+    assert checkpoint_warnings(bare, "ranged", default) == [
+        f"{bare['spec']} records no arena config; it may have been trained with other role stats or map"]
+
+
+def test_match_cli_warns_about_checkpoint_arena_and_role(tmp_path):
+    from rloop_rl import config_to_dict
+    import rloop_native as rn
+    short = rn.ArenaConfig()
+    short.max_ticks = 300
+    frozen = frozen_checkpoint(tmp_path / "frozen.pt", arena=config_to_dict(short))
+
+    def run(matchup, a, b):
+        return subprocess.run([sys.executable, MATCH, "--matchup", matchup, "--a", a, "--b", b, "--games", "1"],
+                              capture_output=True, text=True, env=os.environ.copy(), check=True)
+    err = run("ranged_vs_tank", f"dqn:{frozen}", "constant:0").stderr
+    assert err.splitlines() == [f"warning: --a dqn:{frozen} was trained in another arena (checkpoint != now): "
+                                "max_ticks: 300 != 3600"]
+    err = run("tank_vs_ranged", "constant:0", f"dqn:{frozen}").stderr
+    assert "warning: --b" in err and "max_ticks" in err
+    err = run("tank_vs_ranged", f"dqn:{frozen}", "constant:0").stderr
+    assert f"warning: --a dqn:{frozen} was trained as ranged (ranged_vs_tank) but plays tank" in err
+    assert "warning" not in run("ranged_vs_tank", "chase_fire", "constant:0").stderr
+
+
 def test_option_parsing():
     train = load_train_module()
     assert train.parse_opponents("a=teacher,b=random:3") == {"a": "teacher", "b": "random:3"}

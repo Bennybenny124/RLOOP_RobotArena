@@ -18,8 +18,8 @@ if os.environ.get("RLOOP_NATIVE_DIR"):
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import rloop_native as rn
 
-from rloop_rl import make_policy, run_matches
-from rloop_rl.policy_specs import SPEC_HELP
+from rloop_rl import config_to_dict, make_policy, parse_matchup, run_matches
+from rloop_rl.policy_specs import SPEC_HELP, checkpoint_info, checkpoint_warnings
 
 
 def parse_args(argv):
@@ -66,8 +66,21 @@ def format_canonical(records):
                      f"phi_end {r['phi_end']:+.3f}" for r in records)
 
 
+def warn_checkpoints(args):
+    """Warns on stderr when a dqn:/model: player was trained for the other role or in an arena
+    other than the default one these matches use."""
+    roles = args.matchup.split("_vs_")
+    arena = config_to_dict(rn.ArenaConfig())
+    for player, spec, role in (("a", args.a, roles[0]), ("b", args.b, roles[1])):
+        info = checkpoint_info(spec)
+        for warning in checkpoint_warnings(info, role, arena) if info else ():
+            print(f"warning: --{player} {warning}", file=sys.stderr, flush=True)
+
+
 def main(argv=None):
     args = parse_args(argv)
+    parse_matchup(args.matchup)
+    warn_checkpoints(args)
     common = dict(matchup=args.matchup, repeat=args.repeat, num_threads=args.threads)
     seeds = range(args.seed_offset, args.seed_offset + args.games)
     report = run_matches(make_policy(args.a, args.repeat), make_policy(args.b, args.repeat), seeds=seeds, jitter_cm=args.jitter_cm, **common)

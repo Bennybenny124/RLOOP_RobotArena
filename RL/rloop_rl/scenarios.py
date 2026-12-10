@@ -6,7 +6,7 @@ only its random box layout from it.
 """
 import copy
 from dataclasses import dataclass
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import rloop_native as rn
@@ -48,6 +48,31 @@ def config_to_dict(config: "rn.ArenaConfig") -> Dict[str, Any]:
                            "half_extent": vec2(o.half_extent)} for o in m.obstacles],
         },
     }
+
+
+def arena_differences(recorded: Dict[str, Any], current: Dict[str, Any]) -> List[str]:
+    """Fields that differ between two config_to_dict results, as 'path: recorded != current'
+    lines (e.g. 'map.random_box_count: 0 != 3', 'robot_types[2].move_speed: 300.0 != 320.0').
+    Lists of different length are reported as one line."""
+    out: List[str] = []
+    missing = object()
+
+    def walk(a, b, path):
+        if isinstance(a, dict) and isinstance(b, dict):
+            for key in list(b) + [k for k in a if k not in b]:
+                walk(a.get(key, missing), b.get(key, missing), f"{path}.{key}" if path else str(key))
+        elif isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+            for i, (x, y) in enumerate(zip(a, b)):
+                walk(x, y, f"{path}[{i}]")
+        elif isinstance(a, list) and isinstance(b, list):
+            out.append(f"{path}: {len(a)} entries != {len(b)} entries")
+        elif a is missing or b is missing:
+            out.append(f"{path}: {'missing' if a is missing else repr(a)} != {'missing' if b is missing else repr(b)}")
+        elif a != b:
+            out.append(f"{path}: {a!r} != {b!r}")
+
+    walk(recorded, current, "")
+    return out
 
 
 @dataclass
