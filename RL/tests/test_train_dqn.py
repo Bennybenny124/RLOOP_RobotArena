@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 
+import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
@@ -148,6 +149,62 @@ def test_match_cli_warns_about_checkpoint_arena_and_role(tmp_path):
     assert "warning" not in run("ranged_vs_tank", "chase_fire", "constant:0").stderr
 
 
+def test_mirrored_streams_hold_the_mirror_images_of_the_transitions():
+    from rloop_rl.dqn import ReplayBuffer
+    from rloop_rl.mirror import mirror_actions, mirror_probe, mirror_vec
+    train = load_train_module()
+    rng = np.random.default_rng(1)
+    n, steps = 3, 40
+    both = ReplayBuffer(1000, 2 * n, n_step=3, gamma=0.9)
+    real = ReplayBuffer(1000, n, n_step=3, gamma=0.9)
+    label = 0.0
+    for _ in range(steps):
+        probe = rng.random((n, 2, 25, 25)) < 0.3
+        vec = rng.standard_normal((n, 16)).astype(np.float32)
+        vec[:, 0] = np.arange(label, label + n)  # self_hp is not mirrored: a label
+        label += n
+        actions = rng.integers(0, 18, n)
+        reward = rng.standard_normal(n)
+        done = rng.random(n) < 0.15
+        next_probe = rng.random((n, 2, 25, 25)) < 0.3
+        next_vec = rng.standard_normal((n, 16)).astype(np.float32)
+        assert train.stored(False, probe, vec, actions, reward, done, next_probe, next_vec)[0] is probe
+        both.add(*train.stored(True, probe, vec, actions, reward, done, next_probe, next_vec))
+        real.add(probe, vec, actions, reward, done, next_probe, next_vec)
+    assert both.size == 2 * real.size > 0
+    got = both.get(np.arange(both.size))
+    ref = real.get(np.arange(real.size))
+    by_label = {}
+    for k in range(both.size):
+        by_label.setdefault(float(got["vec"][k, 0]), []).append(k)
+    for k in range(real.size):
+        a, b = by_label[float(ref["vec"][k, 0])]
+        # One of the pair is the real transition, the other its mirror image.
+        if not np.array_equal(got["probe"][a], ref["probe"][k]):
+            a, b = b, a
+        for key in ("probe", "vec", "action", "reward", "discount", "next_probe", "next_vec"):
+            np.testing.assert_array_equal(got[key][a], ref[key][k])
+        np.testing.assert_array_equal(got["probe"][b], mirror_probe(ref["probe"][k]))
+        np.testing.assert_array_equal(got["next_probe"][b], mirror_probe(ref["next_probe"][k]))
+        np.testing.assert_array_equal(got["vec"][b], mirror_vec(ref["vec"][k]))
+        np.testing.assert_array_equal(got["next_vec"][b], mirror_vec(ref["next_vec"][k]))
+        assert got["action"][b] == mirror_actions(ref["action"][k])
+        assert got["reward"][b] == ref["reward"][k] and got["discount"][b] == ref["discount"][k]
+
+
+def test_mirror_smoke_run_records_the_option(tmp_path):
+    subprocess.run([sys.executable, TRAIN, "--name", "mirror", "--runs-root", str(tmp_path), "--mirror",
+                    "--opponents", "idle=constant:0", "--schedule", "0:idle=1", "--eval-target", "idle"] + SMALL_RUN,
+                   capture_output=True, text=True, env=os.environ.copy(), check=True)
+    run = tmp_path / "mirror"
+    config = json.loads((run / "config.json").read_text())
+    assert config["mirror"] is True
+    assert load_checkpoint(str(run / "best.pt"))[1]["mirror"] is True
+    train = [json.loads(line) for line in (run / "metrics.jsonl").read_text().splitlines() if '"train"' in line]
+    # Every decision stores two transitions (minus the ones still waiting for their n-step window).
+    assert train[-1]["buffer_size"] > 256 + 64
+
+
 def test_option_parsing():
     train = load_train_module()
     assert train.parse_opponents("a=teacher,b=random:3") == {"a": "teacher", "b": "random:3"}
@@ -157,6 +214,7 @@ def test_option_parsing():
     assert list(args.opponent_specs) == ["teacher", "chase_fire", "random", "idle"]
     assert args.phases[1] == (1_000_000, {"teacher": 0.5, "chase_fire": 0.2, "random": 0.15, "idle": 0.15})
     assert not train.parse_args(["--name", "x", "--no-double"]).double
+    assert not args.mirror and train.parse_args(["--name", "x", "--mirror"]).mirror
     for bad in (["--name", "x", "--opponents", "a"], ["--name", "x", "--schedule", "0"],
                 ["--name", "x", "--eval-target", "nobody"], ["--name", "x", "--envs", "0"],
                 ["--name", "x", "--random-box-count", "-1"]):
