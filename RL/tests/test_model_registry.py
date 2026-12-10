@@ -215,7 +215,7 @@ class FakeApi:
         self.calls.append(("create_tag", repo_id, tag, revision))
 
 
-def make_run(root, name="ranged_vs_tank_v1", matchup="ranged_vs_tank", commit=COMMIT):
+def make_run(root, name="ranged_vs_tank_v1", matchup="ranged_vs_tank", commit=COMMIT, **extra):
     torch = pytest.importorskip("torch")
     from rloop_rl.dqn import NetworkConfig, QNetwork, build_metadata, save_checkpoint
     torch.manual_seed(0)
@@ -223,7 +223,7 @@ def make_run(root, name="ranged_vs_tank_v1", matchup="ranged_vs_tank", commit=CO
     run.mkdir()
     meta = build_metadata(NetworkConfig(), matchup=matchup, repeat=6, reward_weights={"hp": 0.5}, gamma=0.99,
                           n_step=3, decisions=4096, commit=commit, updates=12,
-                          opponent_pool={"names": ["teacher"], "schedule": [[0, {"teacher": 1.0}]]})
+                          opponent_pool={"names": ["teacher"], "schedule": [[0, {"teacher": 1.0}]]}, **extra)
     save_checkpoint(str(run / "best.pt"), QNetwork(NetworkConfig()), meta)
     (run / "config.json").write_text('{"name": "%s"}' % name, encoding="utf-8")
     result = {"matches": 4, "win": 3, "loss": 1, "draw": 0, "win_rate": 0.75, "phi_end_mean": 0.25}
@@ -258,12 +258,27 @@ def test_upload_uploads_the_run_tags_it_and_registers_it(tmp_path, capsys):
     card = api.uploaded["README.md"].decode()
     assert "# ranged_vs_tank_v1" in card and COMMIT in card and "| teacher | 4 | 3 / 1 / 0 | 0.750 | +0.250 |" in card
     assert "seeds 1000-1099" in card and "| 200 | 130 / 69 / 1 | 0.650 | +0.060 |" in card
+    assert "Mirror augmentation" not in card and "Initialized from" not in card  # not recorded in this checkpoint
     models = load_registry(registry)
     assert models["ranged_vs_tank_v1"] == {
         "repo": "owner/agents", "revision": REVISION, "path": f"{folder}/best.pt",
         "sha256": hashlib.sha256((run / "best.pt").read_bytes()).hexdigest(), "matchup": "ranged_vs_tank",
         "decisions": 4096, "git_commit": COMMIT}
     assert models["tank_vs_ranged_v1"] == entry("tank_vs_ranged_v1")  # other entries kept
+
+
+def test_model_card_shows_mirror_augmentation_and_initial_weights(tmp_path):
+    upload = load_upload_module()
+    init = {"spec": "model:ranged_vs_tank_v1", "sha256": "e" * 64, "matchup": "ranged_vs_tank", "decisions": 5_000_000,
+            "git_commit": "f" * 40, "model": {"name": "ranged_vs_tank_v1", "repo": "owner/agents", "revision": "1" * 40}}
+    run = make_run(tmp_path, name="ranged_vs_tank_v2", mirror=True, init_from=init)
+    api = FakeApi()
+    assert upload.main(["--run", str(run), "--repo", "owner/agents",
+                        "--registry", write_registry(tmp_path / "models.json", {})], api=api) == 0
+    card = api.uploaded["README.md"].decode()
+    assert "| Mirror augmentation | yes |" in card
+    assert (f"| Initialized from | `ranged_vs_tank_v1` (5,000,000 decisions, git commit `{'f' * 40}`, "
+            f"sha256 `{'e' * 64}`) |") in card
 
 
 def test_dry_run_uploads_nothing(tmp_path, capsys):
