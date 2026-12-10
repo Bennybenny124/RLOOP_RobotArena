@@ -184,6 +184,8 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 
 基礎 Match runner 實作於 `RL/rloop_rl/match_runner.py` 與 `RL/tools/match.py`，細節見 [RL/README.md](../RL/README.md#match-runner)。目前提供勝／敗／平與 95% 區間、依出生側拆分的戰績、KO／超時、存活 tick、剩餘 HP%、`phi_end`、傷害、回血、命中率與空擊率，以及箱子減傷命中次數（`Reduced`）。掩體吸收的傷害量、round-robin 與 Elo 尚未實作。評測沿用訓練的鏡像出生點擾動（±30 cm），以固定 seeds 每個 seed 交換出生側各打一場。seed 也決定 Core 的隨機箱子配置（`randomBoxCount`），所以每個 seed 的出生點擾動與箱子位置都不同，同一 seed 的兩場配置相同。seed 0 的兩場精確出生點對戰（含 seed 0 的隨機箱子）另列為標準局。
 
+對局軌跡分析：`run_matches` 可記錄每場的動作，`RL/rloop_rl/trace.py` 用單一 `rn.Arena` 逐 tick 重播並與紀錄比對，產生雙方位置、HP、視線、箱子位置與攻擊事件的 trace（分析用格式 `rloop_trace` v1，不是 §1.13 的 Replay）；`RL/tools/trace_match.py` 畫出每場的地圖路徑與時間序列，`RL/tools/analyze_matches.py` 依出生側與結果彙整卡住比例、視線比例、射程內且有視線的比例、射擊結果與位置熱度圖。細節見 [RL/README.md](../RL/README.md#match-traces)。
+
 - Match runner：輸入（A, B, 場景, 場數, seeds），輸出對戰統計
 - 指標：勝率、平均存活時間、剩餘生命、傷害輸出、命中率與空擊率、掩體吸收傷害
 - 交叉對戰矩陣（round-robin）與 Elo
