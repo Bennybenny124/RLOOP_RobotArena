@@ -1,8 +1,10 @@
 # Python packages for rloop_rl, its tests, DQN training and model sharing. rloop_native is built
 # with CMake (see RL/README.md). torch is listed without a CUDA variant: to train on a GPU, first
 # install the torch wheel for your CUDA version from the PyTorch index (RL/README.md, "Training").
-# huggingface_hub is needed only to download or upload registered models (RL/README.md).
+# huggingface_hub is needed only to download or upload registered models, matplotlib only to plot
+# match traces (RL/README.md).
 numpy>=1.24
 pytest>=7
 torch>=2.1
 huggingface_hub>=0.23
+matplotlib>=3.7

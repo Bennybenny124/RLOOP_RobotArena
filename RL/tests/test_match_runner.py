@@ -108,6 +108,51 @@ def test_reproducible_and_independent_of_threads():
     assert run(3) == first
 
 
+def replay_actions(record, matchup, repeat, jitter_cm=30.0):
+    """Final state and per-player attack counts of a match replayed from its recorded actions
+    (-1 = native teacher, asked every tick)."""
+    config = ScenarioSampler(matchup, jitter_cm, learner_side=record["a_side"]).sample(record["seed"]).config
+    arena = rn.Arena()
+    arena.reset(record["seed"], config)
+    teachers = {p: rn.Teacher(config, p) for p in (0, 1) if record["actions"][0][p] == -1}
+    attacks = np.zeros((2, len(ATTACK_RESULTS)), dtype=np.int64)
+    for joint in record["actions"]:
+        assert not arena.is_terminal()
+        actions = list(joint)
+        for _ in range(repeat):
+            for p, teacher in teachers.items():
+                actions[p] = teacher.action(arena.state())
+            for e in arena.step(*actions).events:
+                if e.kind == rn.EventKind.Attack:
+                    attacks[e.player, int(e.result_code)] += 1
+            if arena.is_terminal():
+                break
+    assert arena.is_terminal()
+    return arena.state(), attacks
+
+
+@pytest.mark.parametrize("a,b", [("random:3", "chase_fire"), ("teacher", "random:4")])
+def test_recorded_actions_replay_the_match(a, b):
+    plain = run_matches(make_policy(a), make_policy(b), "tank_vs_ranged", seeds=range(3))
+    report = run_matches(make_policy(a), make_policy(b), "tank_vs_ranged", seeds=range(3), record_actions=True)
+    assert all("actions" not in r for r in plain.records)
+    assert [{k: v for k, v in r.items() if k != "actions"} for r in report.records] == plain.records
+    for record in report.records:
+        actions = np.array(record["actions"])
+        assert actions.shape == (-(-record["ticks"] // 6), 2)
+        a_col, b_col = actions[:, record["a_side"]], actions[:, 1 - record["a_side"]]
+        for col, spec in ((a_col, a), (b_col, b)):
+            if spec == "teacher":
+                assert np.all(col == -1)
+            else:
+                assert np.all((col >= 0) & (col < rn.NUM_ACTIONS))
+        state, attacks = replay_actions(record, "tank_vs_ranged", 6)
+        assert state.tick == record["ticks"]
+        assert state.robots[record["a_side"]].hp == record["a"]["hp"]
+        assert state.robots[1 - record["a_side"]].hp == record["b"]["hp"]
+        assert attacks[record["a_side"]].tolist() == list(record["a"]["attacks"].values())
+
+
 def test_each_seed_is_played_from_both_sides_with_mirrored_spawns():
     report = run_matches(ConstantOpponent(0), ConstantOpponent(0), "ranged_vs_tank", seeds=[2, 7, 11],
                          base_config=empty_map_config(max_ticks=12))
