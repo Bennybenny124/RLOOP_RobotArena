@@ -73,3 +73,24 @@ def test_plot_trace_marks_ko_and_shots(tmp_path):
     assert title(trace).startswith("seed 3: teacher (tank, side 0) vs chase_fire (ranged)")
     plot_trace(trace, str(tmp_path / "t.png"))
     assert (tmp_path / "t.png").stat().st_size > 10_000
+
+
+def test_analyze_cli_groups_traces(tmp_path):
+    out, index, _ = run_tool(tmp_path, "--no-plot")
+    analysis = tmp_path / "analysis"
+    extra = [] if importlib.util.find_spec("matplotlib") else ["--no-plot"]
+    result = subprocess.run([sys.executable, os.path.join(RL_DIR, "tools", "analyze_matches.py"), str(out),
+                             "--out", str(analysis), *extra],
+                            capture_output=True, text=True, env=os.environ.copy(), check=True)
+    summary = json.loads((analysis / "summary.json").read_text())
+    assert summary["groups"]["all"]["matches"] == 6
+    assert summary["groups"]["side 0"]["matches"] == summary["groups"]["side 1"]["matches"] == 3
+    results = [t["result"] for t in index["traced"]]
+    for name in set(results):
+        n = sum(r == name for r, t in zip(results, index["traced"]) if t["a_side"] == 0)
+        if n:
+            assert summary["groups"][f"side 0 {name}"]["matches"] == n
+    assert summary["random_boxes"]["seeds"] == 3
+    assert summary["random_boxes"]["left"] + summary["random_boxes"]["right"] == summary["random_boxes"]["boxes"] > 0
+    assert "| all | 6 |" in result.stdout and (analysis / "summary.md").exists()
+    assert (analysis / "heatmaps.png").exists() == (not extra)

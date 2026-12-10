@@ -90,3 +90,59 @@ def test_trace_file_round_trip(tmp_path):
     save_trace(bad, path)
     with pytest.raises(ValueError, match="version"):
         load_trace(path)
+
+
+def test_stuck_mask_needs_a_long_enough_blocked_run():
+    from rloop_rl.trace import stuck_mask
+    moving = np.ones(100, dtype=bool)
+    moved = np.full(100, 5.0)
+    moved[10:40] = 0.2    # 30 blocked ticks: stuck
+    moved[50:79] = 0.0    # 29 blocked ticks: too short
+    moved[85:100] = 0.0   # blocked at the end, 15 ticks
+    mask = stuck_mask(moving, moved, 30, 1.0)
+    assert mask.sum() == 30 and mask[10:40].all()
+    still = moving.copy()
+    still[20] = False     # standing still on purpose breaks the run
+    assert stuck_mask(still, moved, 30, 1.0).sum() == 0
+    assert stuck_mask(moving, moved, 15, 1.0).sum() == 30 + 29 + 15
+
+
+def hand_trace():
+    """6 ticks; player 0 (a) walks east 5 cm per tick then pushes into a wall for 3 ticks,
+    player 1 (b) stands still 300 cm away and has line of sight from tick 2 on."""
+    import copy
+    config = rn.ArenaConfig()
+    from rloop_rl import config_to_dict
+    arena = config_to_dict(config)
+    arena["map"]["robots"] = [{"type": 0, "spawn": [0.0, 0.0]}, {"type": 2, "spawn": [300.0, 0.0]}]
+    xs = [0, 5, 10, 10, 10, 10, 10]
+    return {
+        "a_side": 0, "seed": 9, "arena": arena, "max_hp": [100, 200],
+        "record": {"result": "win", "end": "timeout"},
+        "position": [[[x, 0.0], [300.0, 0.0]] for x in xs],
+        "hp": [[100, 200]] * 6 + [[100, 50]],
+        "los": [[0, 0], [0, 0], [1, 0.5], [1, 0.5], [1, 0.5], [1, 0.5], [1, 0.5]],
+        "actions": [[6, 0]] * 6,      # move E without / with attack bit: 6 = E, no attack
+        "attacks": [{"tick": 3, "player": 0, "result": "OutOfRange"}, {"tick": 5, "player": 0, "result": "Hit"},
+                    {"tick": 6, "player": 0, "result": "Hit"}],
+    }
+
+
+def test_trace_metrics_on_a_hand_made_trace():
+    from rloop_rl.trace import trace_metrics
+    trace = hand_trace()
+    ranges = [trace["arena"]["robot_types"][t]["attack_range"] for t in (0, 2)]
+    m = trace_metrics(trace, min_stuck_ticks=3, stuck_cm=1.0)
+    assert m["ticks"] == 6 and m["mean_distance"] == pytest.approx(np.mean([300 - x for x in [0, 5, 10, 10, 10, 10, 10]]))
+    assert m["a"]["stuck_share"] == pytest.approx(4 / 6)   # ticks 3..6 moved 0 cm while moving east
+    assert m["b"]["stuck_share"] == 0                      # b chose "stop"
+    assert m["a"]["los_share"] == pytest.approx(4 / 6)     # states before ticks 1..6: rows 0..5
+    assert m["b"]["los_share"] == pytest.approx(4 / 6)
+    in_range = [d <= ranges[0] for d in (300, 295, 290, 290, 290, 290)]
+    assert m["a"]["in_range_los_share"] == pytest.approx(sum(in_range[k] and k >= 2 for k in range(6)) / 6)
+    assert m["a"]["shots"] == {"OutOfRange": 1, "Hit": 2} and m["a"]["first_hit_tick"] == 5
+    assert m["b"]["shots"] == {} and m["b"]["first_hit_tick"] is None
+    assert m["b"]["hp_frac_end"] == 0.25 and m["a"]["hp_frac_end"] == 1.0
+    assert m["result"] == "win" and m["a_side"] == 0
+    flipped = dict(trace, a_side=1)
+    assert trace_metrics(flipped, 3, 1.0)["b"]["stuck_share"] == pytest.approx(4 / 6)

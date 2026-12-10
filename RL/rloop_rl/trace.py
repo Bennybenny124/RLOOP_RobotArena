@@ -154,3 +154,64 @@ def load_trace(path: str) -> Dict[str, Any]:
     if trace.get("format_version") != FORMAT_VERSION:
         raise ValueError(f"{path}: trace format version {trace.get('format_version')} != {FORMAT_VERSION}")
     return trace
+
+
+STUCK_TICKS = 30
+STUCK_CM = 1.0
+
+
+def stuck_mask(moving: np.ndarray, displacement: np.ndarray, min_ticks: int = STUCK_TICKS,
+               max_cm: float = STUCK_CM) -> np.ndarray:
+    """Ticks that belong to a run of at least ``min_ticks`` consecutive ticks in which a move
+    action was chosen (``moving``) but the robot moved less than ``max_cm``."""
+    blocked = np.asarray(moving, dtype=bool) & (np.asarray(displacement) < max_cm)
+    mask = np.zeros(len(blocked), dtype=bool)
+    start = None
+    for t, b in enumerate(np.append(blocked, False)):
+        if b and start is None:
+            start = t
+        elif not b and start is not None:
+            if t - start >= min_ticks:
+                mask[start:t] = True
+            start = None
+    return mask
+
+
+def trace_metrics(trace: Dict[str, Any], min_stuck_ticks: int = STUCK_TICKS,
+                  stuck_cm: float = STUCK_CM) -> Dict[str, Any]:
+    """Per-match diagnostics, per player ("a", "b"), over the T ticks of the match (the state
+    before each tick, in which its action was chosen):
+    - stuck_share: share of ticks in stuck runs (see stuck_mask);
+    - los_share: share of ticks with line of sight (los_multiplier > 0);
+    - in_range_los_share: share with line of sight and the opponent within own attack range;
+    - shots: attack events by result; first_hit_tick: first Hit or Reduced (None if none);
+    - hp_frac_end.
+    Plus mean_distance (cm, between robot centres) and the match facts (seed, side, result)."""
+    side = trace["a_side"]
+    pos = np.asarray(trace["position"], dtype=float)
+    hp = np.asarray(trace["hp"], dtype=float)
+    los = np.asarray(trace["los"], dtype=float)[:-1]
+    actions = np.asarray(trace["actions"], dtype=np.int64).reshape(-1, 2)
+    T = len(actions)
+    dist = np.linalg.norm(pos[:, 0] - pos[:, 1], axis=1)
+    types = [r["type"] for r in trace["arena"]["map"]["robots"]]
+    ranges = [trace["arena"]["robot_types"][t]["attack_range"] for t in types]
+    out = {"seed": trace["seed"], "a_side": side, "result": trace["record"]["result"], "end": trace["record"]["end"],
+           "ticks": T, "mean_distance": float(dist.mean())}
+    for key, p in (("a", side), ("b", 1 - side)):
+        moved = np.linalg.norm(pos[1:, p] - pos[:-1, p], axis=1)
+        stuck = stuck_mask(actions[:, p] // 2 != 0, moved, min_stuck_ticks, stuck_cm)
+        events = [e for e in trace["attacks"] if e["player"] == p]
+        shots: Dict[str, int] = {}
+        for e in events:
+            shots[e["result"]] = shots.get(e["result"], 0) + 1
+        hits = [e["tick"] for e in events if e["result"] in ("Hit", "Reduced")]
+        out[key] = {
+            "stuck_share": float(stuck.mean()) if T else 0.0,
+            "los_share": float((los[:, p] > 0).mean()) if T else 0.0,
+            "in_range_los_share": float(((los[:, p] > 0) & (dist[:-1] <= ranges[p])).mean()) if T else 0.0,
+            "shots": shots,
+            "first_hit_tick": hits[0] if hits else None,
+            "hp_frac_end": float(hp[-1, p] / trace["max_hp"][p]),
+        }
+    return out
