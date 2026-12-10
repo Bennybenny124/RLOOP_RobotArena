@@ -18,6 +18,15 @@
       "matchup": "tank_vs_ranged",
       "decisions": 5000000,
       "git_commit": "44cb1a09be553d166196884a107fa8aa9cbda04f"
+    },
+    "tank_vs_ranged_v2": {
+      "repo": "ycchiu226/rloop-robotarena-agents",
+      "revision": "d97e32d970e5a8dfac1b578432912f982178b4ce",
+      "path": "tank_vs_ranged/tank_vs_ranged_v2/best.pt",
+      "sha256": "949ea5113f9a818b6d2e34897ad60360d264ae6f015360a1279e188d85b4411a",
+      "matchup": "tank_vs_ranged",
+      "decisions": 4800000,
+      "git_commit": "c661b919bbaa3013a47126885b07673689012720"
     }
   }
 }
