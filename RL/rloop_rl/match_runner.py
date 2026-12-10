@@ -41,9 +41,12 @@ class MatchReport:
 
 def run_matches(a: Union[Policy, NativeTeacher], b: Union[Policy, NativeTeacher], matchup: str, seeds: Sequence[int], jitter_cm: float = 30.0,
                 repeat: int = 6, num_threads: int = 1,
-                base_config: Optional["rn.ArenaConfig"] = None) -> MatchReport:
+                base_config: Optional["rn.ArenaConfig"] = None, record_actions: bool = False) -> MatchReport:
     """Plays ``a`` (first role of ``matchup``) against ``b`` (second role) on every seed, once
-    from each side. Returns the per-match records and their summary."""
+    from each side. Returns the per-match records and their summary. With ``record_actions``,
+    each record also holds ``actions``: one [player 0 action, player 1 action] pair per decision
+    the match lasted (-1 for a native teacher player, which decides every tick inside the Core),
+    enough to replay the match exactly (see rloop_rl.trace)."""
     seeds = [int(s) for s in seeds]
     if not seeds:
         raise ValueError("seeds must not be empty")
@@ -74,6 +77,7 @@ def run_matches(a: Union[Policy, NativeTeacher], b: Union[Policy, NativeTeacher]
     joint = np.full((n, 2), -1, dtype=np.int64)  # -1 stays for teacher players (ignored)
     max_steps = max(c.max_ticks for c in configs) // repeat + 2
     out = vec.outputs
+    history = []
     for _ in range(max_steps):
         if np.all(out.done):
             break
@@ -81,6 +85,8 @@ def run_matches(a: Union[Policy, NativeTeacher], b: Union[Policy, NativeTeacher]
             joint[rows, a_side] = _act(a, out.probe[rows, a_side], out.vec[rows, a_side], n, "a")
         if not native["b"]:
             joint[rows, b_side] = _act(b, out.probe[rows, b_side], out.vec[rows, b_side], n, "b")
+        if record_actions:
+            history.append(joint.copy())
         out = vec.step(joint, repeat=repeat)
         status = np.asarray(out.status)
         if not np.all((status == _ADVANCED) | (status == _TERMINAL)):
@@ -117,6 +123,8 @@ def run_matches(a: Union[Policy, NativeTeacher], b: Union[Policy, NativeTeacher]
             "a": players["a"],
             "b": players["b"],
         })
+        if record_actions:  # a match that ended at tick T was stepped ceil(T / repeat) times
+            records[-1]["actions"] = [h[i].tolist() for h in history[:-(-int(ticks[i]) // repeat)]]
     settings = {"matchup": matchup, "seeds": seeds, "jitter_cm": float(jitter_cm), "repeat": int(repeat)}
     return MatchReport(records, summarize(records), settings)
 
