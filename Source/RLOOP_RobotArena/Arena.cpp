@@ -1,6 +1,7 @@
 #include "Arena.h"
 #include "Engine/World.h"
 #include "Misc/Guid.h"
+#include "Templates/UnrealTemplate.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SceneComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -21,6 +22,41 @@ public:
 private:
     const rloop::ActionV2& Action;
 };
+
+FVector ToPresentationVector(const rloop::Vec2& Value)
+{
+    return FVector(Value.x, Value.y, 0.0);
+}
+
+double ToPresentationHP(rloop::Hp Value)
+{
+    return static_cast<double>(Value) / static_cast<double>(rloop::hpScale);
+}
+
+ERloopRobotType ToPresentationRole(rloop::RobotType Role)
+{
+    switch (Role)
+    {
+        case rloop::RobotType::Scout: return ERloopRobotType::Scout;
+        case rloop::RobotType::Ranged: return ERloopRobotType::Ranged;
+        case rloop::RobotType::Tank: return ERloopRobotType::Tank;
+    }
+    return ERloopRobotType::Tank;
+}
+
+EArenaAttackResult ToPresentationAttackResult(rloop::AttackResult Result)
+{
+    switch (Result)
+    {
+        case rloop::AttackResult::OnCooldown: return EArenaAttackResult::OnCooldown;
+        case rloop::AttackResult::OutOfRange: return EArenaAttackResult::OutOfRange;
+        case rloop::AttackResult::Blocked: return EArenaAttackResult::Blocked;
+        case rloop::AttackResult::Reduced: return EArenaAttackResult::Reduced;
+        case rloop::AttackResult::Hit: return EArenaAttackResult::Hit;
+        case rloop::AttackResult::None: return EArenaAttackResult::None;
+    }
+    return EArenaAttackResult::None;
+}
 
 const TCHAR* StepStatusName(rloop::StepStatus Status)
 {
@@ -62,6 +98,8 @@ bool AArena::StartMatch()
 
 bool AArena::StartMatchWithConfig(const FArenaMapConfig& Map, const FRobotAbilitySet& Abilities)
 {
+    if (bMutatingMatch) return false;
+    TGuardValue<bool> Mutation(bMutatingMatch, true);
     rloop::ArenaConfig Config;
     FString Error;
     if (!Abilities.ToCore(Config.robotTypes, Error))
@@ -73,6 +111,8 @@ bool AArena::StartMatchWithConfig(const FArenaMapConfig& Map, const FRobotAbilit
 
 bool AArena::RestartMatch()
 {
+    if (bMutatingMatch) return false;
+    TGuardValue<bool> Mutation(bMutatingMatch, true);
     if (!bHasCapturedConfig)
         return FailStart(TEXT("No successfully captured match configuration"));
     // Copies avoid aliasing member data while the previous match is invalidated.
@@ -93,6 +133,9 @@ bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
         return FailStart(FString(TEXT("Arena config: ")) + UTF8_TO_TCHAR(Candidate.lastError().c_str()));
 
     const bool bFirstValidMatch = !bHasSnapshot;
+    const auto PreviousState = MatchState;
+    const bool bHadScene = Presenter.IsReady();
+    const int64 OldGeneration = GetMatchGenerationId();
     InvalidateMatch();
     Simulation = std::move(Candidate);
     MatchConfig = Config;
@@ -124,6 +167,7 @@ bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
     if (bEnableVisualPresentation && !Presenter.Build(*this, VisualTheme, CurrentSnapshot))
         UE_LOG(LogTemp, Warning, TEXT("Arena visual scene initialization failed: %s"), *Presenter.GetLastError());
     if (bUseDebugCamera && bFirstValidMatch) FArenaDebugPresentation::ActivateCamera(*this);
+    NotifyLifecycle(PreviousState, bHadScene, OldGeneration, Presenter.IsReady());
     return true;
 }
 
@@ -150,10 +194,14 @@ void AArena::InvalidateMatch()
 
 bool AArena::FailStart(const FString& Error)
 {
+    const auto PreviousState = MatchState;
+    const bool bHadScene = Presenter.IsReady();
+    const int64 OldGeneration = GetMatchGenerationId();
     InvalidateMatch();
     LastError = Error;
     MatchState = EArenaMatchState::Error;
     UE_LOG(LogTemp, Error, TEXT("Match start failed: %s"), *LastError);
+    NotifyLifecycle(PreviousState, bHadScene, OldGeneration, false);
     return false;
 }
 
@@ -172,27 +220,134 @@ void AArena::FailStep(rloop::StepStatus Status)
 
 void AArena::PauseMatch()
 {
-    if (MatchState != EArenaMatchState::Running) return;
+    if (bMutatingMatch || MatchState != EArenaMatchState::Running) return;
+    TGuardValue<bool> Mutation(bMutatingMatch, true);
+    const auto PreviousState = MatchState;
     ClearFrame();
     Accumulator = 0.0;
     PreviousSnapshot = CurrentSnapshot;
     MatchState = EArenaMatchState::Paused;
     UpdateVisualPresentation();
+    NotifyStateChanged(PreviousState);
 }
 
 void AArena::ResumeMatch()
 {
-    if (MatchState != EArenaMatchState::Paused) return;
+    if (bMutatingMatch || MatchState != EArenaMatchState::Paused) return;
+    TGuardValue<bool> Mutation(bMutatingMatch, true);
+    const auto PreviousState = MatchState;
     ClearFrame();
     Accumulator = 0.0;
     MatchState = EArenaMatchState::Running;
+    NotifyStateChanged(PreviousState);
 }
 
 void AArena::StopMatch()
 {
+    if (bMutatingMatch) return;
+    TGuardValue<bool> Mutation(bMutatingMatch, true);
+    const auto PreviousState = MatchState;
+    const bool bHadScene = Presenter.IsReady();
+    const int64 OldGeneration = GetMatchGenerationId();
     InvalidateMatch();
     MatchState = EArenaMatchState::Stopped;
     LastError.Reset();
+    NotifyLifecycle(PreviousState, bHadScene, OldGeneration, false);
+}
+
+bool AArena::TryGetRobotPresentationState(int32 Slot, FRobotPresentationState& OutState) const
+{
+    OutState = {};
+    if (!bHasSnapshot || Slot < 0 || Slot >= static_cast<int32>(CurrentSnapshot.robots.size()))
+        return false;
+
+    const auto& Robot = CurrentSnapshot.robots[Slot];
+    OutState.RobotType = ToPresentationRole(Robot.type);
+    OutState.Position = ToPresentationVector(Robot.position);
+    OutState.Velocity = ToPresentationVector(Robot.velocity);
+    OutState.CurrentHP = ToPresentationHP(Robot.hp);
+    OutState.MaxHP = ToPresentationHP(Robot.maxHp);
+    OutState.CooldownRemainingSeconds = CurrentSnapshot.tickRateHz
+        ? static_cast<double>(Robot.cooldownTicks) / CurrentSnapshot.tickRateHz : 0.0;
+    OutState.bIsAlive = Robot.hp > 0;
+    return true;
+}
+
+double AArena::GetSimulationTimeSeconds() const
+{
+    return bHasSnapshot && CurrentSnapshot.tickRateHz
+        ? static_cast<double>(CurrentSnapshot.tick) / CurrentSnapshot.tickRateHz : 0.0;
+}
+
+int64 AArena::GetMatchGenerationId() const
+{
+    return static_cast<int64>(MatchGeneration);
+}
+
+void AArena::NotifyLifecycle(EArenaMatchState PreviousState, bool bHadScene,
+                             int64 OldGeneration, bool bSceneCreated)
+{
+    // A reset commits both removal and replacement before publishing either event.
+    if (bHadScene)
+    {
+#if WITH_DEV_AUTOMATION_TESTS
+        if (TestPresentationObserver) TestPresentationObserver(FName(TEXT("OnVisualSceneCleared")), OldGeneration, {});
+#endif
+        OnVisualSceneCleared(OldGeneration);
+    }
+    if (bSceneCreated)
+    {
+#if WITH_DEV_AUTOMATION_TESTS
+        if (TestPresentationObserver) TestPresentationObserver(FName(TEXT("OnVisualSceneReady")), GetMatchGenerationId(), {});
+#endif
+        OnVisualSceneReady(GetMatchGenerationId());
+    }
+    NotifyStateChanged(PreviousState);
+}
+
+void AArena::NotifyStateChanged(EArenaMatchState PreviousState)
+{
+    if (PreviousState == MatchState) return;
+#if WITH_DEV_AUTOMATION_TESTS
+    if (TestPresentationObserver) TestPresentationObserver(FName(TEXT("OnMatchStateChanged")), GetMatchGenerationId(), {});
+#endif
+    OnMatchStateChanged(PreviousState, MatchState, GetMatchGenerationId());
+}
+
+void AArena::NotifyCombatEvents()
+{
+    TArray<FArenaCombatEvent> Events;
+    for (const auto& TickEvents : AdvancedTicks)
+        for (const auto& Event : TickEvents.Events)
+        {
+            if (Event.kind != rloop::EventKind::Attack && Event.kind != rloop::EventKind::Healed)
+                continue;
+            if (Event.player >= CurrentSnapshot.robots.size()) continue;
+
+            FArenaCombatEvent& Out = Events.AddDefaulted_GetRef();
+            Out.Tick = static_cast<int64>(TickEvents.Tick);
+            Out.PlayerSlot = static_cast<int32>(Event.player);
+            Out.From = ToPresentationVector(Event.from);
+            Out.To = ToPresentationVector(Event.to);
+            if (Event.kind == rloop::EventKind::Attack)
+            {
+                Out.Type = EArenaCombatEventType::Attack;
+                Out.TargetSlot = 1 - Out.PlayerSlot;
+                Out.AttackResult = ToPresentationAttackResult(Event.resultCode);
+                Out.ActualDamage = ToPresentationHP(Event.actualDamage);
+            }
+            else
+            {
+                Out.Type = EArenaCombatEventType::Healed;
+                Out.TargetSlot = Out.PlayerSlot;
+                Out.HealedHP = ToPresentationHP(Event.healed);
+            }
+        }
+    if (Events.IsEmpty()) return;
+#if WITH_DEV_AUTOMATION_TESTS
+    if (TestPresentationObserver) TestPresentationObserver(FName(TEXT("OnCombatEventsCommitted")), GetMatchGenerationId(), Events);
+#endif
+    OnCombatEventsCommitted(GetMatchGenerationId(), Events);
 }
 
 EArenaMatchResult AArena::GetMatchResult() const
@@ -222,6 +377,9 @@ bool AArena::RequiresKeyboard() const
 
 void AArena::AdvanceMatch(double DeltaTime, const rloop::ActionsV2& LocalActions)
 {
+    if (bMutatingMatch) return;
+    TGuardValue<bool> Mutation(bMutatingMatch, true);
+    const auto PreviousState = MatchState;
     ClearFrame();
     if (MatchState != EArenaMatchState::Running) return;
     KeyboardActions = LocalActions;
@@ -252,6 +410,8 @@ void AArena::AdvanceMatch(double DeltaTime, const rloop::ActionsV2& LocalActions
     for (const auto& TickEvents : AdvancedTicks)
         for (const auto& Event : TickEvents.Events)
             DebugPresentation.Consume(Event);
+    NotifyCombatEvents();
+    NotifyStateChanged(PreviousState);
 }
 
 void AArena::UpdateVisualPresentation()
