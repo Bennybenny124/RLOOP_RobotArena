@@ -8,6 +8,7 @@
 #include "ArenaMapConfig.h"
 #include "ArenaDebugPresentation.h"
 #include "ArenaPresenter.h"
+#include "ArenaPresentationTypes.h"
 #include <memory>
 #include "Arena.generated.h"
 
@@ -85,6 +86,32 @@ public:
 
     AArenaVisualActor* GetObstacleVisual(uint32 Id) const { return Presenter.GetObstacleVisual(Id); }
 
+    // Committed state (not interpolated visual transforms). Invalid queries reset OutState.
+    UFUNCTION(BlueprintPure, Category = "Arena|Robot")
+    bool TryGetRobotPresentationState(int32 Slot, FRobotPresentationState& OutState) const;
+
+    UFUNCTION(BlueprintPure, Category = "Arena|Match")
+    double GetSimulationTimeSeconds() const;
+
+    UFUNCTION(BlueprintPure, Category = "Arena|Match")
+    int64 GetMatchGenerationId() const;
+
+    // Scene callbacks run after the lifecycle operation has committed. A cleared
+    // generation can already have a replacement; discard only old references.
+    UFUNCTION(BlueprintImplementableEvent, Category = "Arena|Visual")
+    void OnVisualSceneReady(int64 Generation);
+
+    UFUNCTION(BlueprintImplementableEvent, Category = "Arena|Visual")
+    void OnVisualSceneCleared(int64 Generation);
+
+    UFUNCTION(BlueprintImplementableEvent, Category = "Arena|Match")
+    void OnMatchStateChanged(EArenaMatchState PreviousState, EArenaMatchState NewState, int64 Generation);
+
+    // One nonempty ordered combat batch per advance, before terminal/error notification.
+    // Lifecycle calls from these callbacks are rejected; defer them to a later frame.
+    UFUNCTION(BlueprintImplementableEvent, Category = "Arena|Combat")
+    void OnCombatEventsCommitted(int64 Generation, const TArray<FArenaCombatEvent>& Events);
+
     // Game-thread only. External callers must not also enable automatic
     // advancement for the same frame. Keyboard values are held for this call.
     void AdvanceMatch(double DeltaTime, const rloop::ActionsV2& LocalActions);
@@ -158,6 +185,7 @@ private:
     bool bHasSnapshot = false;
     bool bHasCapturedConfig = false;
     bool bRestartHeld = false;
+    bool bMutatingMatch = false;
     FArenaDebugPresentation DebugPresentation;
 
     bool ResetMatch(const rloop::ArenaConfig& Config,
@@ -168,4 +196,14 @@ private:
     void FailStep(rloop::StepStatus Status);
     bool RequiresKeyboard() const;
     void UpdateVisualPresentation();
+    void NotifyLifecycle(EArenaMatchState PreviousState, bool bHadScene,
+                         int64 OldGeneration, bool bSceneCreated);
+    void NotifyStateChanged(EArenaMatchState PreviousState);
+    void NotifyCombatEvents();
+
+#if WITH_DEV_AUTOMATION_TESTS
+    // Native observation of the same dispatch sites, without binary BP test assets.
+    friend class FArenaPresentationApiTest;
+    TFunction<void(FName, int64, const TArray<FArenaCombatEvent>&)> TestPresentationObserver;
+#endif
 };
