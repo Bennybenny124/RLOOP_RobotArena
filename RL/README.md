@@ -104,17 +104,17 @@ next_probe, next_vec = info["terminal_probe"], info["terminal_vec"]   # s' of th
 - A timeout is a real terminal state (`time_remaining` is part of the observation); do not bootstrap past `done`.
 - `opponent` may also be `NativeTeacher()`: the native teacher of the opponent's role then controls it inside `VecArena` (see [Native teachers](#native-teachers)), also after every auto-reset. Its entries in `info["joint_actions"]` are the placeholder `-1`.
 - `opponent` may also be an `OpponentPool` (see [Opponent pool](#opponent-pool)). A single opponent behaves as a one-entry pool named `opponent`.
-- Baseline opponents (observation-only, for testing the pipeline, not the rule-based teachers): `RandomOpponent(seed)`, `ConstantOpponent(action)`, `ChaseFireOpponent()` (moves in the 8-way direction closest to the opponent, fires when `dist_over_own_range <= 1`, ignores cover; on the default map it gets stuck behind the central fixed pillar).
+- Baseline opponents (observation-only, for testing the pipeline, not the rule-based teachers): `RandomOpponent(seed)`, `ConstantOpponent(action)`, `ChaseFireOpponent()` (moves in the 8-way direction closest to the opponent, fires when `dist_over_own_range <= 1`, ignores cover; on the default map it gets stuck behind the central fixed pillar). ChaseFire is not used for training or evaluation any more: its path-finding is not mirror-symmetric, so it gets stuck far more often from one spawn side than from the other (#60, #61).
 
 ### Opponent pool
 
 ```python
-from rloop_rl import OpponentPool, NativeTeacher, ChaseFireOpponent, RandomOpponent, ConstantOpponent
+from rloop_rl import OpponentPool, NativeTeacher, RandomOpponent, ConstantOpponent
 
 pool = OpponentPool(
-    {"teacher": NativeTeacher(), "chase_fire": ChaseFireOpponent(), "random": RandomOpponent(1), "idle": ConstantOpponent(0)},
-    [(0, {"teacher": 0.25, "chase_fire": 0.25, "random": 0.25, "idle": 0.25}),
-     (1_000_000, {"teacher": 0.5, "chase_fire": 0.2, "random": 0.15, "idle": 0.15})])
+    {"teacher": NativeTeacher(), "random": RandomOpponent(1), "idle": ConstantOpponent(0)},
+    [(0, {"teacher": 1, "random": 1, "idle": 1}),
+     (1_000_000, {"teacher": 2, "random": 1, "idle": 1})])
 env = TrainEnv(64, ScenarioSampler("ranged_vs_tank"), pool, num_threads=4)
 ```
 
@@ -230,9 +230,11 @@ Every setting above is an option (`--help`). Other options: `--matchup`, `--deci
 The opponent pool is given as policy specs and a schedule of env-slot shares (see [Opponent pool](#opponent-pool)). The defaults are:
 
 ```
---opponents teacher=teacher,chase_fire=chase_fire,random=random:1,idle=constant:0
---schedule  "0:teacher=0.25,chase_fire=0.25,random=0.25,idle=0.25;1000000:teacher=0.5,chase_fire=0.2,random=0.15,idle=0.15"
+--opponents teacher=teacher,random=random:1,idle=constant:0
+--schedule  "0:teacher=1,random=1,idle=1;1000000:teacher=2,random=1,idle=1"
 ```
+
+With 64 envs this is 22/21/21 env slots in phase 1 and 32/16/16 from 1M decisions. Before #61 the defaults also held ChaseFire (25% in phase 1, 20% in phase 2); `ranged_vs_tank_v1` was trained with them.
 
 Phase 1 covers the ε decay: the weak opponents let the learner reach wins and the terminal +1 early and keep collection fast (a teacher env costs far more than a Python-opponent env). Phase 2 shifts toward the Tank teacher, the evaluation target, but keeps every opponent.
 

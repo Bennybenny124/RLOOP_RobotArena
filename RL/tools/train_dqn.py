@@ -28,9 +28,9 @@ from rloop_rl.policy_specs import checkpoint_info, checkpoint_warnings
 from rloop_rl.dqn import (DQNLearner, LearnerConfig, NetworkConfig, QNetwork, QPolicy, ReplayBuffer, build_metadata,
                           epsilon_greedy, git_commit, linear_epsilon, load_checkpoint, save_checkpoint)
 
-DEFAULT_OPPONENTS = "teacher=teacher,chase_fire=chase_fire,random=random:1,idle=constant:0"
-DEFAULT_SCHEDULE = ("0:teacher=0.25,chase_fire=0.25,random=0.25,idle=0.25;"
-                    "1000000:teacher=0.5,chase_fire=0.2,random=0.15,idle=0.15")
+# ChaseFire is not a default opponent: its path-finding is not mirror-symmetric (see #61).
+DEFAULT_OPPONENTS = "teacher=teacher,random=random:1,idle=constant:0"
+DEFAULT_SCHEDULE = "0:teacher=1,random=1,idle=1;1000000:teacher=2,random=1,idle=1"
 
 
 def parse_opponents(text):
