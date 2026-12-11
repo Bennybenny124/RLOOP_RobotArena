@@ -104,17 +104,17 @@ next_probe, next_vec = info["terminal_probe"], info["terminal_vec"]   # s' of th
 - A timeout is a real terminal state (`time_remaining` is part of the observation); do not bootstrap past `done`.
 - `opponent` may also be `NativeTeacher()`: the native teacher of the opponent's role then controls it inside `VecArena` (see [Native teachers](#native-teachers)), also after every auto-reset. Its entries in `info["joint_actions"]` are the placeholder `-1`.
 - `opponent` may also be an `OpponentPool` (see [Opponent pool](#opponent-pool)). A single opponent behaves as a one-entry pool named `opponent`.
-- Baseline opponents (observation-only, for testing the pipeline, not the rule-based teachers): `RandomOpponent(seed)`, `ConstantOpponent(action)`, `ChaseFireOpponent()` (moves in the 8-way direction closest to the opponent, fires when `dist_over_own_range <= 1`, ignores cover; on the default map it gets stuck behind the central fixed pillar).
+- Baseline opponents (observation-only, for testing the pipeline, not the rule-based teachers): `RandomOpponent(seed)`, `ConstantOpponent(action)`, `ChaseFireOpponent()` (moves in the 8-way direction closest to the opponent, fires when `dist_over_own_range <= 1`, ignores cover; on the default map it gets stuck behind the central fixed pillar). ChaseFire is not used for training or evaluation any more: its path-finding is not mirror-symmetric, so it gets stuck far more often from one spawn side than from the other (#60, #61).
 
 ### Opponent pool
 
 ```python
-from rloop_rl import OpponentPool, NativeTeacher, ChaseFireOpponent, RandomOpponent, ConstantOpponent
+from rloop_rl import OpponentPool, NativeTeacher, RandomOpponent, ConstantOpponent
 
 pool = OpponentPool(
-    {"teacher": NativeTeacher(), "chase_fire": ChaseFireOpponent(), "random": RandomOpponent(1), "idle": ConstantOpponent(0)},
-    [(0, {"teacher": 0.25, "chase_fire": 0.25, "random": 0.25, "idle": 0.25}),
-     (1_000_000, {"teacher": 0.5, "chase_fire": 0.2, "random": 0.15, "idle": 0.15})])
+    {"teacher": NativeTeacher(), "random": RandomOpponent(1), "idle": ConstantOpponent(0)},
+    [(0, {"teacher": 1, "random": 1, "idle": 1}),
+     (1_000_000, {"teacher": 2, "random": 1, "idle": 1})])
 env = TrainEnv(64, ScenarioSampler("ranged_vs_tank"), pool, num_threads=4)
 ```
 
@@ -230,9 +230,11 @@ Every setting above is an option (`--help`). Other options: `--matchup`, `--deci
 The opponent pool is given as policy specs and a schedule of env-slot shares (see [Opponent pool](#opponent-pool)). The defaults are:
 
 ```
---opponents teacher=teacher,chase_fire=chase_fire,random=random:1,idle=constant:0
---schedule  "0:teacher=0.25,chase_fire=0.25,random=0.25,idle=0.25;1000000:teacher=0.5,chase_fire=0.2,random=0.15,idle=0.15"
+--opponents teacher=teacher,random=random:1,idle=constant:0
+--schedule  "0:teacher=1,random=1,idle=1;1000000:teacher=2,random=1,idle=1"
 ```
+
+With 64 envs this is 22/21/21 env slots in phase 1 and 32/16/16 from 1M decisions. Before #61 the defaults also held ChaseFire (25% in phase 1, 20% in phase 2); `ranged_vs_tank_v1` was trained with them.
 
 Phase 1 covers the ε decay: the weak opponents let the learner reach wins and the terminal +1 early and keep collection fast (a teacher env costs far more than a Python-opponent env). Phase 2 shifts toward the Tank teacher, the evaluation target, but keeps every opponent.
 
@@ -325,6 +327,40 @@ The repo is private: downloading and uploading need a Hugging Face account with 
 
 `upload_model.py` refuses a run whose directory name breaks the naming rule, is already in the registry or already in the repo (file or tag), lacks `best.pt`, `config.json` or `metrics.jsonl`, whose checkpoint does not load or has another matchup, or whose `git_commit` is `-dirty` or `unknown`. It then creates the repo if needed (private), uploads the files in one commit, writes the registry entry and tags the commit. Commit the `RL/models.json` change in a PR.
 
+## Cross-play matrix and ratings
+
+`RL/tools/cross_play.py` plays every entry of the first role of `--matchup` (default `tank_vs_ranged`: Tank rows) against every entry of the second role (Ranged columns) with `run_matches`, on the same held-out seeds (`--seeds`, default 1000–1099), each seed once from each side with the mirrored spawn jitter: 200 matches per pair by default. The entries of a role are:
+
+- the registered models trained for that role against the other one (`RL/models.json`; `--registry` picks another file), downloaded and checked like `model:<name>`;
+- the role's native teacher and `random:1`. `constant:0` (idle) is left out: it only loses and says nothing about strength.
+
+`--include SPEC` adds an entry: `model:<name>` joins its role, `<role>=dqn:<path>` a checkpoint, a built-in spec both roles. `--exclude SPEC` removes one from both roles.
+
+Entries on the tool's default exclusion list are left out unless `--include` names them; excluded entries and their reasons are listed in the outputs. Both are left out because their play depends strongly on the spawn side, which would distort the ratings of the other role (all ratings are fitted jointly):
+- `tank_vs_ranged_v1` was trained before mirror augmentation, plays two very different strategies on the two spawn sides (#50) and was superseded by `tank_vs_ranged_v2`. `ranged_vs_tank_v1` also predates mirror augmentation but stays in: its side gap is moderate and it is the starting point of the Ranged line.
+- ChaseFire (`chase_fire`): its path-finding is not mirror-symmetric, so it gets stuck far more often from one spawn side than from the other (32% against 69% of the ticks against `ranged_vs_tank_v3`, #60). It is no longer used as a training opponent either.
+
+```sh
+export RLOOP_NATIVE_DIR=$PWD/build-python/python
+.venv/bin/python RL/tools/cross_play.py --threads 4 --out runs/cross_play/all
+```
+
+Each pair's result is cached as `runs/cross_play/cache/<key>.json` (`--cache`), so adding a model only plays the new pairs. The key is the sha256 of everything that decides the result:
+- both players' identities: the checkpoint sha256, or the spec of a built-in policy;
+- the matchup, seeds, jitter, repeat and the Core default arena config;
+- the inference device and the torch version. DQN inference always runs on the CPU, like `match.py`: on a GPU, rounding differences can flip the greedy action where two Q-values are nearly equal (one match in 200 differed for `tank_vs_ranged_v2` against `ranged_vs_tank_v2`);
+- the git object ids at `HEAD` of the code that decides a match: `Source/RLOOP_RobotArena` (Core and native teachers), `RL/bindings`, and the match runner, scenarios, built-in opponents, reward outcome and DQN network and policy modules.
+
+If any of that code differs from `HEAD`, a warning is printed and the cache is neither read nor written. Rebuild `rloop_native` after pulling Core changes: the key follows the sources, not the compiled module.
+
+Outputs in `--out`:
+- `matrix.json` / `matrix.md`: per pair W/L/D, win rate of the row entry, mean `phi_end`, end types, mean ticks, results per side of the row entry and per-seed scores.
+- `ratings.json` / `ratings.md`: Bradley–Terry ratings per role (`rloop_rl.rating`, NumPy only).
+  - Model: P(row i beats column j) = σ(r_i − c_j), with a draw counted as half a win.
+  - A weak Gaussian prior (standard deviation 3 log-odds units, about 520 Elo) keeps perfect records finite and anchors the mean of all entries.
+  - Ratings are shown on the Elo scale (400 / ln 10 per unit, mean 1500), with 95% intervals by bootstrap over seeds (`--bootstrap`, 1,000 replicates). Both matches of a seed are resampled together, with the same draw for every pair.
+  - Ratings compare entries of the same role only: the offset between the two roles also absorbs the balance of the roles themselves.
+
 ## Verification
 
 - `RL/tests/test_bindings.py` (pytest): spec/shape/dtype checks, invalid config and action rejection without partial stepping, atomic reset, determinism for `N=1` vs `N=8` and `num_threads` 1/3/4, equality with the single `Arena`, early stop at terminal, view semantics, and the golden values below.
@@ -336,6 +372,7 @@ The repo is private: downloading and uploading need a Hugging Face account with 
 - `RL/tests/test_dqn_buffer.py`, `test_dqn_learner.py`, `test_dqn_checkpoint.py`, `test_train_dqn.py` (pytest, skipped without torch): exact packbits round trip; hand-computed n-step returns and bootstrap masks (full window, episode ending inside the window, timeout, auto-reset boundary) and a multi-env per-episode reference; ring wrap-around; Double DQN and vanilla targets and the Huber loss against hand-computed values on a toy network; gradient clipping; target sync schedule; ε schedule; save → load gives identical Q-values (with and without dueling) and every mismatched metadata field is rejected; a CPU smoke run of 1,024 decisions writes `config.json`, `metrics.jsonl`, `last.pt` and `best.pt`, evaluates, and its checkpoint plays through `match.py --a dqn:<path> --b teacher`; a `tank_vs_ranged` smoke run with a frozen `dqn:` opponent records its provenance in `config.json` and the checkpoints; with `--init-from`, a run without gradient updates saves exactly the source weights, evaluates at decision 0, records `init_from` and only warns about a role mismatch, while a dueling, repeat or unreadable checkpoint is rejected before the run directory is created; role and arena warnings of `checkpoint_warnings` and `match.py`.
 - `RL/tests/test_model_registry.py` (pytest, no network): name rules, registry validation (bad names, revisions, hashes, paths, missing and unknown fields), `resolve` with a fake downloader (pinned revision, sha256 mismatch, unknown name, download errors), `model:<name>` end to end with a fake download (skipped without torch), and `upload_model.py` against a fake Hugging Face API: upload set, model card (including the mirror augmentation and initial-weights rows), tag and registry entry, `--dry-run`, and every refusal.
 - `RL/tests/test_mirror.py` and the mirror cases in `test_train_dqn.py` (pytest; the latter skipped without torch): the probe, vec and action mapping by hand and mirroring twice; worlds stepped next to their mirror image (default map with random moves and box pushing, and a map without fixed cover with ChaseFire on both sides up to a KO) give exactly the mirrored observations, box positions and results at every tick; with `--mirror` the second buffer streams hold exactly the mirrored n-step transitions; a smoke run records the option.
+- `RL/tests/test_cross_play.py` (pytest, no torch): the Bradley–Terry fit recovers known ratings from expected scores, sums to zero, treats all draws like an even split, stays finite for perfect records and does not depend on the order of entries; bootstrap intervals contain the estimate; entry selection (role filter, default exclusion of `tank_vs_ranged_v1` with its reason, `--include`/`--exclude`, invalid includes); cache keys change with every input; a CLI run with built-in policies writes the matrix and ratings, a second run is served entirely from the cache with identical output, and uncommitted match code bypasses the cache.
 - `RL/tests/test_trace.py`, `test_trace_tools.py` (pytest; plot tests skipped without matplotlib, the DQN case without torch): recorded actions replay every match (Random, ChaseFire, Tank and Ranged teachers, teacher vs teacher, DQN) to the same record; trace array shapes, applied actions and damage agree with the record; tampered or truncated actions raise `TraceMismatch`; file round trip and version check; stuck runs and every metric on a hand-made trace; `trace_match.py` selection by side and result, index and plots; `analyze_matches.py` groups and the random box check.
 - `RL/tools/bench_throughput.py`: ticks per second with `repeat=6`, all six role combinations, 10 movable + 10 fixed obstacles.
 

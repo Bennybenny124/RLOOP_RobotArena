@@ -177,20 +177,20 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
   - 超參數：γ 0.99、Adam lr 1e-4、Huber loss、梯度範數上限 10、batch 256、replay buffer 50 萬筆（probe 以 packbits 壓縮）、儲存 5 萬筆後開始學習、每 2,000 次梯度更新硬同步 target 網路。64 個 env，每次 env step 更新 1 次；ε 在前 100 萬個 learner 決策步由 1.0 線性降到 0.05。
   - 超時為真正終局，不 bootstrap；n-step 回報在 done 處截斷，不跨越 auto-reset。Observation v1 已含雙方速度，不疊多幀。
   - 鏡像資料增強（`--mirror`，預設關閉）：預設地圖左右對稱，而 Observation v1 使用世界座標，左右兩側出生的同一局面對網路是不同的輸入。開啟後每筆 transition 另以 x = 0 為軸鏡像（probe 欄位左右反轉、`self_vx`／`opp_vx`／`rel_x` 取負、東西向移動互換）存入獨立的 buffer 串流；推論與評測不變。
-  - 對手池：按 env slot 分配而非按局數抽，權重即收集到的 transition 比例；以最大餘數法換算 env 數並交錯排列，讓教官 env 平均分散到各執行緒；換階段時每個 env 在下一次 reset 才生效。`ranged_vs_tank` 預設：第 1 階段（第 0 步起）Tank 教官、ChaseFire、Random、站樁各 25%；第 2 階段（第 1,000,000 步起）50%／20%／15%／15%。池中也可放入凍結的已訓練 agent（`dqn:<checkpoint>` 或已登記的 `model:<name>`，見 §1.12），在訓練裝置上推論；其來源（spec、sha256、matchup、訓練步數、git commit）記錄於 `config.json` 與 checkpoint metadata。若該 agent 訓練時的 arena 設定與本次不同、未記錄 arena，或訓練角色與所扮演角色不同，只印警告、不拒絕。
+  - 對手池：按 env slot 分配而非按局數抽，權重即收集到的 transition 比例；以最大餘數法換算 env 數並交錯排列，讓教官 env 平均分散到各執行緒；換階段時每個 env 在下一次 reset 才生效。`ranged_vs_tank` 預設：第 1 階段（第 0 步起）Tank 教官、Random、站樁各三分之一；第 2 階段（第 1,000,000 步起）50%／25%／25%。ChaseFire 尋路不對稱（在某一側卡住的比例遠高於另一側），不再用於訓練或評測；#61 之前的預設含 ChaseFire（`ranged_vs_tank_v1` 即以舊預設訓練）。池中也可放入凍結的已訓練 agent（`dqn:<checkpoint>` 或已登記的 `model:<name>`，見 §1.12），在訓練裝置上推論；其來源（spec、sha256、matchup、訓練步數、git commit）記錄於 `config.json` 與 checkpoint metadata。若該 agent 訓練時的 arena 設定與本次不同、未記錄 arena，或訓練角色與所扮演角色不同，只印警告、不拒絕。
   - 初始權重（`--init-from`，預設關閉）：可從既有 checkpoint（`dqn:<checkpoint>` 或 `model:<name>`）的權重開始訓練，而非隨機網路。observation、action、`repeat` 或網路結構不符即拒絕；角色或 arena 不符只印警告。只載入權重：target 網路複製自載入的權重，optimizer、replay buffer 與 ε 排程都重新開始。開始訓練前先評測一次（第 0 步），結果也參加 `best.pt` 挑選；來源記錄於 `config.json` 與 checkpoint metadata 的 `init_from`。
   - 評測：每 10 萬個決策步以貪婪策略（ε = 0）透過 match runner 對 Tank 教官打 50 seeds × 兩側＋2 場標準局（seed 0 的精確出生點，含 seed 0 的隨機箱子），對其他池內對手各打 20 seeds × 兩側；`best.pt` 依對教官勝率、再依 `phi_end` 平均挑選。
   - Checkpoint metadata：observation schema 版本與 fingerprint、action schema 版本、`repeat`、matchup、reward 權重、γ、n、網路結構、已訓練決策步數、git commit、初始權重來源（`init_from`，有用 `--init-from` 時），以及訓練用的 arena 設定（角色數值、地圖、隨機箱子數，只記錄不檢查）；載入時 observation、action、`repeat` 或網路結構不符即拒絕。
 
 ### 1.12 Agent 對戰比較（基礎版需於 DQN 前可用）
 
-基礎 Match runner 實作於 `RL/rloop_rl/match_runner.py` 與 `RL/tools/match.py`，細節見 [RL/README.md](../RL/README.md#match-runner)。目前提供勝／敗／平與 95% 區間、依出生側拆分的戰績、KO／超時、存活 tick、剩餘 HP%、`phi_end`、傷害、回血、命中率與空擊率，以及箱子減傷命中次數（`Reduced`）。掩體吸收的傷害量、round-robin 與 Elo 尚未實作。評測沿用訓練的鏡像出生點擾動（±30 cm），以固定 seeds 每個 seed 交換出生側各打一場。seed 也決定 Core 的隨機箱子配置（`randomBoxCount`），所以每個 seed 的出生點擾動與箱子位置都不同，同一 seed 的兩場配置相同。seed 0 的兩場精確出生點對戰（含 seed 0 的隨機箱子）另列為標準局。
+基礎 Match runner 實作於 `RL/rloop_rl/match_runner.py` 與 `RL/tools/match.py`，細節見 [RL/README.md](../RL/README.md#match-runner)。目前提供勝／敗／平與 95% 區間、依出生側拆分的戰績、KO／超時、存活 tick、剩餘 HP%、`phi_end`、傷害、回血、命中率與空擊率，以及箱子減傷命中次數（`Reduced`）。掩體吸收的傷害量尚未實作。評測沿用訓練的鏡像出生點擾動（±30 cm），以固定 seeds 每個 seed 交換出生側各打一場。seed 也決定 Core 的隨機箱子配置（`randomBoxCount`），所以每個 seed 的出生點擾動與箱子位置都不同，同一 seed 的兩場配置相同。seed 0 的兩場精確出生點對戰（含 seed 0 的隨機箱子）另列為標準局。
 
 對局軌跡分析：`run_matches` 可記錄每場的動作，`RL/rloop_rl/trace.py` 用單一 `rn.Arena` 逐 tick 重播並與紀錄比對，產生雙方位置、HP、視線、箱子位置與攻擊事件的 trace（分析用格式 `rloop_trace` v1，不是 §1.13 的 Replay）；`RL/tools/trace_match.py` 畫出每場的地圖路徑與時間序列，`RL/tools/analyze_matches.py` 依出生側與結果彙整卡住比例、視線比例、射程內且有視線的比例、射擊結果與位置熱度圖。細節見 [RL/README.md](../RL/README.md#match-traces)。
 
 - Match runner：輸入（A, B, 場景, 場數, seeds），輸出對戰統計
 - 指標：勝率、平均存活時間、剩餘生命、傷害輸出、命中率與空擊率、掩體吸收傷害
-- 交叉對戰矩陣（round-robin）與 Elo
+- 交叉對戰矩陣（round-robin）與評分：`RL/tools/cross_play.py` 讓第一個角色（預設 Tank）的每個參賽者與第二個角色（Ranged）的每個參賽者，在同一組 held-out seeds 上兩側各打一場。參賽者為已登記的模型、該角色的教官與 `random:1`。兩側行為差異極大的參賽者預設排除，原因列在輸出中：`tank_vs_ranged_v1`（加入鏡像增強前訓練，已由 `tank_vs_ranged_v2` 取代），以及 ChaseFire（尋路不對稱，在某一側卡住的比例遠高於另一側；也不再作為訓練對手）。每組結果依雙方身分、seeds、設定與決定對局的程式版本快取。評分採 Bradley–Terry（和局算半勝、弱先驗、Elo 刻度、以 seed 重抽估 95% 區間），只在同角色之間比較。細節見 [RL/README.md](../RL/README.md#cross-play-matrix-and-ratings)。
 - Model registry：版本、訓練設定、observation 版本。基礎版已實作：發布的模型存於私有 Hugging Face model repo，`RL/models.json` 以名稱 `<learner>_vs_<opponent>_v<N>` 記錄 repo commit 與 sha256，`model:<name>` 下載後驗證再載入，`RL/tools/upload_model.py` 負責上傳與登記；checkpoint metadata 帶 observation／action 版本與訓練設定。細節見 [RL/README.md](../RL/README.md#sharing-models)。
 - 基礎 Match runner 應在第一組 DQN 訓練前可用；以固定 seed、交換出生側比較，並區分角色本身的平衡與 agent 學習能力。
 

@@ -45,7 +45,7 @@ def test_cpu_smoke_run_writes_outputs_and_the_checkpoint_plays(tmp_path):
     assert [r["decisions"] for r in train] == [256, 512, 768, 1024]
     assert train[-1]["updates"] > 0 and train[-1]["loss_mean"] is not None
     assert [r["decisions"] for r in evals] == [512, 1024]
-    assert set(evals[0]["opponents"]) == {"teacher", "chase_fire", "random", "idle"}
+    assert set(evals[0]["opponents"]) == {"teacher", "random", "idle"}
     assert evals[0]["opponents"]["teacher"]["matches"] == 4 and evals[0]["opponents"]["idle"]["matches"] == 2
     assert len(evals[0]["opponents"]["teacher"]["canonical"]) == 2
     assert evals[0]["best"] is True
@@ -283,8 +283,9 @@ def test_option_parsing():
     assert train.parse_schedule("0:a=1,b=0.5;100:a=2") == [(0, {"a": 1.0, "b": 0.5}), (100, {"a": 2.0})]
     args = train.parse_args(["--name", "x"])
     assert args.double and not args.dueling and args.decisions == 5_000_000 and args.envs == 64
-    assert list(args.opponent_specs) == ["teacher", "chase_fire", "random", "idle"]
-    assert args.phases[1] == (1_000_000, {"teacher": 0.5, "chase_fire": 0.2, "random": 0.15, "idle": 0.15})
+    assert list(args.opponent_specs) == ["teacher", "random", "idle"]
+    assert args.phases == [(0, {"teacher": 1.0, "random": 1.0, "idle": 1.0}),
+                           (1_000_000, {"teacher": 2.0, "random": 1.0, "idle": 1.0})]
     assert not train.parse_args(["--name", "x", "--no-double"]).double
     assert not args.mirror and train.parse_args(["--name", "x", "--mirror"]).mirror
     assert args.init_from is None
