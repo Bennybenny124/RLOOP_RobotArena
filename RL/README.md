@@ -361,6 +361,36 @@ Outputs in `--out`:
   - Ratings are shown on the Elo scale (400 / ln 10 per unit, mean 1500), with 95% intervals by bootstrap over seeds (`--bootstrap`, 1,000 replicates). Both matches of a seed are resampled together, with the same draw for every pair.
   - Ratings compare entries of the same role only: the offset between the two roles also absorbs the balance of the roles themselves.
 
+## League
+
+`RL/tools/league.py` automates alternating training of the two roles of `--matchup` (default `tank_vs_ranged`) for `--generations` generations (default 4). Generation 0 is the latest registered model of each role (`--start ROLE=model:<name>|dqn:<path>` overrides it). Generation 1 trains the role whose generation-0 model was trained from the older commit (`--first-role` overrides it); then the roles alternate. Each generation is one `train_dqn.py` run:
+- fine-tuned from the previous generation of its role (`--init-from`);
+- with the recipe of the manual rounds: `--mirror`, a 1,000,000-transition buffer, learning from 100,000 transitions, seed 0, `--decisions` (default 5,000,000) over `--envs` (default 64) envs;
+- with `best.pt` selected against the newest generation of the other role (`--eval-target`);
+- against an opponent pool set by prioritized fictitious self-play (`rloop_rl.league`, no torch).
+
+The opponent pool of a generation is built from the latest cross-play matrix:
+- The candidates are the other role's entries of the matrix: its registered models (minus the cross-play default exclusions), generation 0 and every league generation of that role, the teacher and `random:1`; plus idle (`constant:0`).
+- The learner's starting point has a score rate p against each candidate in the matrix (a draw counts half). That candidate gets the weight (1 − p)², so opponents it still loses to get more of the pool. Idle is not in the matrix and gets no weight.
+- Floors keep fixed minimum shares: 0.3 for the newest generation of the other role, 0.1 for the teacher, 0.05 each for random and idle. The other 0.5 is split by the normalized weights; if every weight is 0, it follows the floors instead.
+- Shares become env slots by the largest-remainder method, and candidates without a slot are left out. The trainer gets the slots as a one-phase `--schedule`, so it reproduces them exactly.
+
+```sh
+export RLOOP_NATIVE_DIR=$PWD/build-python/python
+nohup .venv/bin/python RL/tools/league.py --name league1 --threads 4 > runs/league1.log 2>&1 &
+```
+
+Before each generation and after the last, `cross_play.py` runs in-process over the registered models plus every generation so far (`--seeds`, default 1000–1099; pairs that have been played before come from the cross-play cache, `--cache`). After each generation, `trace_match.py` and `analyze_matches.py` trace and analyze the new generation's matches against the newest opponent on the same seeds.
+
+The league refuses to start with uncommitted changes to tracked files, so every generation records a clean training commit. Its state is saved after every generation: rerunning the same `--name` resumes after the last completed generation (a larger `--generations` extends the league), and other settings are refused. Nothing is uploaded: a generation worth keeping is released with `upload_model.py` from its run directory. `--train-args` passes extra `train_dqn.py` options (meant for smoke runs; it is part of the settings).
+
+Outputs in `<--root>/<--name>/` (default `runs/league/<name>/`):
+- `gen_<NN>_<role>/`: the training run (`config.json`, `metrics.jsonl`, checkpoints), its `traces/` and `traces/analysis/summary.md`; `gen_<NN>_<role>.log` is the output of the training and trace tools.
+- `models/<name>_g<NN>_<role>.pt`: a copy of each generation's `best.pt`; the file name is its label in the matrices.
+- `cross_play/after_gen_<NN>/`: matrix and ratings after generation NN.
+- `league.json`: settings, generation 0, and per generation its init source, eval target, pool (p, floor, PFSP weight, share and env slots of every candidate), best evaluation against the target, checkpoint sha256, git commit and duration; the ratings after every generation.
+- `report.md`: a generations table and the rating history of each role.
+
 ## Verification
 
 - `RL/tests/test_bindings.py` (pytest): spec/shape/dtype checks, invalid config and action rejection without partial stepping, atomic reset, determinism for `N=1` vs `N=8` and `num_threads` 1/3/4, equality with the single `Arena`, early stop at terminal, view semantics, and the golden values below.
@@ -373,6 +403,7 @@ Outputs in `--out`:
 - `RL/tests/test_model_registry.py` (pytest, no network): name rules, registry validation (bad names, revisions, hashes, paths, missing and unknown fields), `resolve` with a fake downloader (pinned revision, sha256 mismatch, unknown name, download errors), `model:<name>` end to end with a fake download (skipped without torch), and `upload_model.py` against a fake Hugging Face API: upload set, model card (including the mirror augmentation and initial-weights rows), tag and registry entry, `--dry-run`, and every refusal.
 - `RL/tests/test_mirror.py` and the mirror cases in `test_train_dqn.py` (pytest; the latter skipped without torch): the probe, vec and action mapping by hand and mirroring twice; worlds stepped next to their mirror image (default map with random moves and box pushing, and a map without fixed cover with ChaseFire on both sides up to a KO) give exactly the mirrored observations, box positions and results at every tick; with `--mirror` the second buffer streams hold exactly the mirrored n-step transitions; a smoke run records the option.
 - `RL/tests/test_cross_play.py` (pytest, no torch): the Bradley–Terry fit recovers known ratings from expected scores, sums to zero, treats all draws like an even split, stays finite for perfect records and does not depend on the order of entries; bootstrap intervals contain the estimate; entry selection (role filter, default exclusion of `tank_vs_ranged_v1` with its reason, `--include`/`--exclude`, invalid includes); cache keys change with every input; a CLI run with built-in policies writes the matrix and ratings, a second run is served entirely from the cache with identical output, and uncommitted match code bypasses the cache.
+- `RL/tests/test_league.py` (pytest; the real run skipped without torch): PFSP shares against hand-computed values (floors, squared losses, candidates without a score rate, a learner that never drops a point) and invalid floors; score rates of row and column learners; pool options leave out candidates without a slot; pool candidates from the matrix entries, refusing a matrix without the newest opponent; with fake trainer, cross-play and trace tools, four generations alternate roles, chain `--init-from` and eval targets, pass the recipe and the exact PFSP pool (a registered model as a history opponent, dropped when it gets no slot), extend the cross-play includes and record state and report; resuming after an interrupted generation, extending a finished league and refusing other settings; refusal with uncommitted changes; generation 0 from the registry and the first role from commit ancestry; a real two-generation CPU run with tiny settings.
 - `RL/tests/test_trace.py`, `test_trace_tools.py` (pytest; plot tests skipped without matplotlib, the DQN case without torch): recorded actions replay every match (Random, ChaseFire, Tank and Ranged teachers, teacher vs teacher, DQN) to the same record; trace array shapes, applied actions and damage agree with the record; tampered or truncated actions raise `TraceMismatch`; file round trip and version check; stuck runs and every metric on a hand-made trace; `trace_match.py` selection by side and result, index and plots; `analyze_matches.py` groups and the random box check.
 - `RL/tools/bench_throughput.py`: ticks per second with `repeat=6`, all six role combinations, 10 movable + 10 fixed obstacles.
 
