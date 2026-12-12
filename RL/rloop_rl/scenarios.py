@@ -1,6 +1,6 @@
-"""Per-episode arena configurations: matchup roles, learner side and spawns (jittered or random).
+"""Per-episode arena configurations: matchup roles, learner side and spawns (jittered, random or mixed).
 
-Python-side randomness (learner side, spawn jitter or random spawns) is drawn here from a numpy Generator
+Python-side randomness (learner side, spawn mode, spawn jitter or random spawns) is drawn here from a numpy Generator
 seeded with the episode seed. The Core receives the same seed with the ArenaConfig and derives
 only its random box layout from it.
 """
@@ -12,7 +12,7 @@ import numpy as np
 import rloop_native as rn
 
 ROLES = {"tank": rn.RobotType.Tank, "scout": rn.RobotType.Scout, "ranged": rn.RobotType.Ranged}
-SPAWN_MODES = ("fixed", "random")
+SPAWN_MODES = ("fixed", "random", "mixed")
 SPAWN_ATTEMPTS = 10_000
 SPAWN_CLEARANCE_CM = 1.0  # gap between a random spawn and an authored obstacle
 
@@ -97,12 +97,13 @@ class ScenarioSampler:
     With ``spawn="random"`` the base spawns and the jitter are ignored: both robots are placed
     uniformly inside the arena, clear of every authored obstacle (by SPAWN_CLEARANCE_CM) and at
     least ``min_spawn_distance_cm`` apart (centre to centre), by rejection sampling. The Core
-    keeps its seeded random boxes clear of the spawns.
+    keeps its seeded random boxes clear of the spawns. With ``spawn="mixed"`` each episode draws
+    random spawns with probability ``random_spawn_prob`` and jittered base spawns otherwise.
     """
 
     def __init__(self, matchup: str, jitter_cm: float = 30.0, learner_side: Optional[int] = None,
                  base_config: Optional["rn.ArenaConfig"] = None, spawn: str = "fixed",
-                 min_spawn_distance_cm: float = 300.0):
+                 min_spawn_distance_cm: float = 300.0, random_spawn_prob: float = 0.5):
         self.matchup = matchup
         self.learner_role, self.opponent_role = parse_matchup(matchup)
         if jitter_cm < 0:
@@ -113,13 +114,16 @@ class ScenarioSampler:
             raise ValueError(f"spawn must be one of {SPAWN_MODES}, got {spawn!r}")
         if not min_spawn_distance_cm >= 0:
             raise ValueError("min_spawn_distance_cm must be non-negative")
+        if not 0 <= random_spawn_prob <= 1:
+            raise ValueError("random_spawn_prob must be in [0, 1]")
         self.jitter_cm = float(jitter_cm)
         self.learner_side = learner_side
         self.spawn = spawn
         self.min_spawn_distance_cm = float(min_spawn_distance_cm)
+        self.random_spawn_prob = float(random_spawn_prob)
         self.base_config = copy.deepcopy(base_config) if base_config is not None else rn.ArenaConfig()
         s0, s1 = (r.spawn for r in self.base_config.map.robots)
-        if spawn == "fixed" and self.jitter_cm > 0 and (s1.x != -s0.x or s1.y != s0.y):
+        if spawn != "random" and self.jitter_cm > 0 and (s1.x != -s0.x or s1.y != s0.y):
             raise ValueError("spawn jitter is mirrored about x = 0 and needs mirror-image base spawns")
 
     def sample(self, seed: int) -> Scenario:
@@ -129,7 +133,8 @@ class ScenarioSampler:
         robots = config.map.robots
         robots[side].type = self.learner_role
         robots[1 - side].type = self.opponent_role
-        if self.spawn == "random":
+        # The mixed draw comes after the side, so fixed and random draw exactly as before.
+        if self.spawn == "random" or (self.spawn == "mixed" and rng.random() < self.random_spawn_prob):
             robots[0].spawn, robots[1].spawn = self._random_spawns(rng, config)
             return Scenario(config, side)
         dx, dy = rng.uniform(-self.jitter_cm, self.jitter_cm, size=2) if self.jitter_cm > 0 else (0.0, 0.0)

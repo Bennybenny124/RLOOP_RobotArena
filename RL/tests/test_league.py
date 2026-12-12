@@ -302,9 +302,44 @@ def test_generations_from_scratch_start_against_the_teachers(tmp_path):
     report = (home / "report.md").read_text()
     assert "5,000,000 decisions per generation (10,000,000 from scratch)" in report
     assert "| 1 | tank | `scratch` | `teacher` | 300 | 30/15/5 |" in report
+    assert "Extra training options" not in report
+    for bad in (["0"], ["tank=0"], ["scout=5"], ["many"], ["tank=x"]):
+        with pytest.raises(SystemExit):
+            tool.parse_args(["--name", "x", *sum((["--scratch-decisions", v] for v in bad), [])])
+    assert tool.parse_args(["--name", "x", "--decisions", "7"]).scratch_decisions == {"tank": 7, "ranged": 7}
+    later = tool.parse_args(["--name", "x", "--scratch-decisions", "9", "--scratch-decisions", "ranged=12"])
+    assert later.scratch_decisions == {"tank": 9, "ranged": 12}
+
+
+def test_scratch_generations_have_their_own_decisions_and_training_options(tmp_path):
+    tool = load_tool()
+    fakes = Fakes()
+    argv = ["--name", "lg", "--generations", "3", "--root", str(tmp_path / "league"), "--start", "tank=scratch",
+            "--start", "ranged=scratch", "--first-role", "ranged", "--cache", str(tmp_path / "cache"),
+            "--scratch-decisions", "ranged=12000000", "--scratch-decisions", "tank=6000000",
+            "--scratch-train-args", "--spawn random --w-time 0.0005",
+            "--train-args", "--spawn mixed --w-time 0.0005 --w-wasted-shot 0.002"]
+    assert tool.main(argv, **fakes.hooks()) == 0
+    calls = fakes.train_calls
+    assert [option(a, "--matchup") for a in calls] == ["ranged_vs_tank", "tank_vs_ranged", "ranged_vs_tank"]
+    assert [option(a, "--decisions") for a in calls] == ["12000000", "6000000", "5000000"]
+    assert [option(a, "--spawn") for a in calls] == ["random", "random", "mixed"]
+    assert ["--w-wasted-shot" in a for a in calls] == [False, False, True]
+    home = tmp_path / "league" / "lg"
+    state = json.loads((home / "league.json").read_text())
+    assert state["settings"]["scratch_decisions"] == {"tank": 6_000_000, "ranged": 12_000_000}
+    assert [g["train_args"] for g in state["generations"]] == [
+        "--spawn random --w-time 0.0005", "--spawn random --w-time 0.0005",
+        "--spawn mixed --w-time 0.0005 --w-wasted-shot 0.002"]
+    report = (home / "report.md").read_text()
+    assert "5,000,000 decisions per generation (from scratch: tank 6,000,000, ranged 12,000,000)" in report
+    assert ("Extra training options: `--spawn mixed --w-time 0.0005 --w-wasted-shot 0.002`; from scratch: "
+            "`--spawn random --w-time 0.0005`.") in report
+    # Resuming with more generations keeps the settings; other training options are refused.
+    assert tool.main([*argv[:3], "4", *argv[4:]], **fakes.hooks()) == 0
+    assert len(fakes.train_calls) == 4 and option(fakes.train_calls[3], "--spawn") == "mixed"
     with pytest.raises(SystemExit):
-        tool.parse_args(["--name", "x", "--scratch-decisions", "0"])
-    assert tool.parse_args(["--name", "x", "--decisions", "7"]).scratch_decisions == 7
+        tool.main([*argv[:-1], "--spawn mixed"], **fakes.hooks())
 
 
 def test_refusals_and_generation_zero(tmp_path, monkeypatch):

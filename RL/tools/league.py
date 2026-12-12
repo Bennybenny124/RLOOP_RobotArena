@@ -3,7 +3,8 @@
 Generation 0 is the latest registered agent of each role (or --start). Generations 1..N train
 the two roles in turn, each fine-tuned from the previous generation of its role (--init-from)
 with mirror augmentation (with --start ROLE=scratch, generation 0 of that role is its native
-teacher and the role's first generation trains from a random network for --scratch-decisions),
+teacher and the role's first generation trains from a random network for --scratch-decisions,
+with --scratch-train-args when given),
 against an opponent pool weighted by prioritized fictitious self-play
 (rloop_rl.league) from the cross-play matrix, with a floor for the older agents of the other role;
 best.pt is selected by the score rate against the newest opponent generation and, with
@@ -62,8 +63,9 @@ def parse_args(argv):
                    help="weight of the older agents in the pool, together, when best.pt is selected; the newest "
                         "opponent has the rest (0 = select by the win rate against the newest opponent only)")
     p.add_argument("--decisions", type=int, default=5_000_000)
-    p.add_argument("--scratch-decisions", type=int, default=None,
-                   help="decisions of a generation that starts from scratch (default: --decisions)")
+    p.add_argument("--scratch-decisions", action="append", default=[], metavar="[ROLE=]N",
+                   help="decisions of a generation that starts from scratch, for every role or for ROLE "
+                        "(repeatable; default: --decisions)")
     p.add_argument("--envs", type=int, default=64)
     p.add_argument("--threads", type=int, default=4)
     p.add_argument("--seeds", default="1000-1099", help="held-out seeds for cross-play and traces")
@@ -74,16 +76,15 @@ def parse_args(argv):
                         "always resolve model:<name> through RL/models.json)")
     p.add_argument("--cache", default=os.path.join("runs", "cross_play", "cache"))
     p.add_argument("--train-args", default="", help="extra train_dqn.py options, e.g. for smoke runs")
+    p.add_argument("--scratch-train-args", default=None,
+                   help="extra train_dqn.py options of the generations that start from scratch, instead of "
+                        "--train-args (default: --train-args)")
     p.add_argument("--no-plot", action="store_true", help="no heat maps in the per-generation analysis")
     args = p.parse_args(argv)
     if not LABEL.match(args.name):
         p.error("--name may hold only letters, digits and _")
     if args.generations < 1 or args.envs < 1 or args.decisions < 1 or args.threads < 1:
         p.error("--generations, --envs, --decisions and --threads must be at least 1")
-    if args.scratch_decisions is None:
-        args.scratch_decisions = args.decisions
-    elif args.scratch_decisions < 1:
-        p.error("--scratch-decisions must be at least 1")
     if not 0 <= args.history_floor <= 0.5 or not 0 <= args.select_history_weight < 1:
         p.error("--history-floor must be in [0, 0.5] and --select-history-weight in [0, 1)")
     args.roles = tuple(args.matchup.split("_vs_"))
@@ -91,6 +92,20 @@ def parse_args(argv):
         p.error("--matchup must be <role>_vs_<other role>")
     if args.first_role is not None and args.first_role not in args.roles:
         p.error(f"--first-role must be one of {args.roles}")
+    scratch = {role: args.decisions for role in args.roles}
+    for item in args.scratch_decisions:
+        role, sep, n = item.rpartition("=")
+        if sep and role not in args.roles:
+            p.error(f"--scratch-decisions {item!r}: ROLE must be one of {args.roles}")
+        try:
+            value = int(n)
+        except ValueError:
+            p.error(f"--scratch-decisions {item!r}: expected [ROLE=]N")
+        if value < 1:
+            p.error("--scratch-decisions must be at least 1")
+        for r in ([role] if sep else args.roles):
+            scratch[r] = value
+    args.scratch_decisions = scratch
     return args
 
 
@@ -230,7 +245,8 @@ def run_league(args, train=run_train, cross_play=run_cross_play, traces=run_trac
     floors = {**FLOORS, "history": args.history_floor}
     settings = {"roles": list(args.roles), "matchup": args.matchup, "first_role": first, "decisions": args.decisions,
                 "scratch_decisions": args.scratch_decisions, "envs": args.envs, "seeds": args.seeds, "floors": floors,
-                "select_history_weight": args.select_history_weight, "recipe": RECIPE, "train_args": args.train_args}
+                "select_history_weight": args.select_history_weight, "recipe": RECIPE, "train_args": args.train_args,
+                "scratch_train_args": args.scratch_train_args}
     if os.path.exists(state_path):
         with open(state_path, encoding="utf-8") as f:
             state = json.load(f)
@@ -283,7 +299,8 @@ def run_league(args, train=run_train, cross_play=run_cross_play, traces=run_trac
         run_dir = os.path.join(home, run_name)
         log = os.path.join(home, f"{run_name}.log")
         init_from = "scratch" if scratch else learner["label"]
-        decisions = args.scratch_decisions if scratch else args.decisions
+        decisions = args.scratch_decisions[role] if scratch else args.decisions
+        train_args = args.scratch_train_args if scratch and args.scratch_train_args is not None else args.train_args
         print(f"[gen {g}] {role} from {init_from} against {latest['label']}: "
               + ", ".join(f"{e['name']} {e['envs']}" for e in pool if e["envs"]), flush=True)
         t0 = time.time()
@@ -292,7 +309,7 @@ def run_league(args, train=run_train, cross_play=run_cross_play, traces=run_trac
                *RECIPE, *([] if scratch else ["--init-from", learner["spec"]]), "--opponents", opponents,
                "--schedule", schedule,
                "--eval-target", latest["label"], *(["--eval-select", selection] if selection else []),
-               *shlex.split(args.train_args)], log)
+               *shlex.split(train_args)], log)
         model = os.path.join(home, "models", f"{label}.pt")
         shutil.copyfile(os.path.join(run_dir, "best.pt"), model)
         traces(["--matchup", f"{role}_vs_{opp_role}", "--a", f"dqn:{model}", "--b", latest["spec"],
@@ -307,7 +324,8 @@ def run_league(args, train=run_train, cross_play=run_cross_play, traces=run_trac
         target = best["opponents"][latest["label"]]
         state["generations"].append({
             "gen": g, "role": role, "label": label, "spec": f"dqn:{model}", "path": model, "dir": run_dir,
-            "init_from": init_from, "decisions": decisions, "eval_target": latest["label"], "eval_select": selection,
+            "init_from": init_from, "decisions": decisions, "train_args": train_args, "eval_target": latest["label"],
+            "eval_select": selection,
             "pool": pool,
             "best": {"decisions": best["decisions"], "win": target["win"], "loss": target["loss"],
                      "draw": target["draw"], "selection": best.get("selection", {}).get("score")},
@@ -322,12 +340,23 @@ def run_league(args, train=run_train, cross_play=run_cross_play, traces=run_trac
 
 def write_report(home, state):
     s = state["settings"]
+    scratch = s.get("scratch_decisions", s["decisions"])
+    if not isinstance(scratch, dict):  # leagues started before per-role values
+        scratch = {role: scratch for role in s["roles"]}
+    values = sorted(set(scratch.values()))
+    if values == [s["decisions"]]:
+        scratch_text = ""
+    elif len(values) == 1:
+        scratch_text = f" ({values[0]:,} from scratch)"
+    else:
+        scratch_text = " (from scratch: " + ", ".join(f"{r} {scratch[r]:,}" for r in s["roles"]) + ")"
     lines = [f"# League {state['name']}", "",
-             f"{s['matchup']}, {s['decisions']:,} decisions per generation"
-             + (f" ({s['scratch_decisions']:,} from scratch)" if s.get("scratch_decisions", s["decisions"])
-                != s["decisions"] else "") + f", {s['envs']} envs, seeds {s['seeds']} "
+             f"{s['matchup']}, {s['decisions']:,} decisions per generation" + scratch_text
+             + f", {s['envs']} envs, seeds {s['seeds']} "
              f"for cross-play and traces. Generation 0: " +
              ", ".join(f"{r} `{e['label']}`" for r, e in state["start"].items()) + ".", "",
+             *([f"Extra training options: `{s['train_args']}`; from scratch: `{s['scratch_train_args']}`.", ""]
+               if s.get("scratch_train_args") is not None else []),
              "## Generations", "",
              "| Gen | Role | From | Target | Best at | vs target (W/L/D) | Selection score | Minutes "
              "| Pool (env slots) |",

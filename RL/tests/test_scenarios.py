@@ -159,3 +159,39 @@ def test_fixed_spawns_are_unchanged_and_random_spawn_options_are_checked():
         ScenarioSampler("ranged_vs_tank", spawn="random", min_spawn_distance_cm=-1)
     with pytest.raises(ValueError, match="no valid random spawns"):
         ScenarioSampler("ranged_vs_tank", spawn="random", min_spawn_distance_cm=5000).sample(0)
+
+
+def test_mixed_spawns_are_random_or_jittered_per_seed():
+    sampler = ScenarioSampler("tank_vs_ranged", spawn="mixed", random_spawn_prob=0.5)
+    base = [(r.spawn.x, r.spawn.y) for r in rn.ArenaConfig().map.robots]
+    arena = rn.Arena()
+    kinds = []
+    for seed in range(1000):
+        scenario = sampler.sample(seed)
+        arena.reset(seed, scenario.config)  # raises ValueError on an invalid config
+        (x0, y0), (x1, y1) = ((r.spawn.x, r.spawn.y) for r in scenario.config.map.robots)
+        fixed = x1 == -x0 and y1 == y0 and abs(x0 - base[0][0]) <= 30 and abs(y0 - base[0][1]) <= 30
+        if not fixed:
+            assert ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5 >= 300.0
+        kinds.append(fixed)
+    assert 0.45 <= sum(kinds) / len(kinds) <= 0.55
+    again = ScenarioSampler("tank_vs_ranged", spawn="mixed").sample(11)
+    first = sampler.sample(11)
+    assert again.learner_side == first.learner_side
+    assert [(r.spawn.x, r.spawn.y) for r in again.config.map.robots] == [
+        (r.spawn.x, r.spawn.y) for r in first.config.map.robots]
+    # The extremes: every episode jittered, or every episode random.
+    never = ScenarioSampler("tank_vs_ranged", spawn="mixed", random_spawn_prob=0.0)
+    always = ScenarioSampler("tank_vs_ranged", spawn="mixed", random_spawn_prob=1.0)
+    for seed in range(50):
+        (x0, y0), (x1, y1) = ((r.spawn.x, r.spawn.y) for r in never.sample(seed).config.map.robots)
+        assert x1 == -x0 and y1 == y0
+        (x0, y0), (x1, y1) = ((r.spawn.x, r.spawn.y) for r in always.sample(seed).config.map.robots)
+        assert not (x1 == -x0 and y1 == y0)
+    for prob in (-0.1, 1.5):
+        with pytest.raises(ValueError):
+            ScenarioSampler("ranged_vs_tank", spawn="mixed", random_spawn_prob=prob)
+    config = rn.ArenaConfig()
+    config.map.robots[1].spawn = rn.Vec2(300, 0)  # the jittered half needs mirrored spawns
+    with pytest.raises(ValueError):
+        ScenarioSampler("ranged_vs_tank", base_config=config, spawn="mixed")

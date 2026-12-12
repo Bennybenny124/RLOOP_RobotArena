@@ -283,13 +283,15 @@ def test_mirror_smoke_run_records_the_option(tmp_path):
     assert train[-1]["buffer_size"] > 256 + 64
 
 
-def test_random_spawn_smoke_run_records_the_option(tmp_path):
-    subprocess.run([sys.executable, TRAIN, "--name", "spawn", "--runs-root", str(tmp_path), "--spawn", "random",
-                    "--spawn-min-distance", "400", "--opponents", "idle=constant:0", "--schedule", "0:idle=1",
-                    "--eval-target", "idle"] + SMALL_RUN,
+@pytest.mark.parametrize("mode", ["random", "mixed"])
+def test_random_spawn_smoke_run_records_the_option(tmp_path, mode):
+    subprocess.run([sys.executable, TRAIN, "--name", "spawn", "--runs-root", str(tmp_path), "--spawn", mode,
+                    "--spawn-min-distance", "400", "--spawn-random-prob", "0.25", "--opponents", "idle=constant:0",
+                    "--schedule", "0:idle=1", "--eval-target", "idle"] + SMALL_RUN,
                    capture_output=True, text=True, env=os.environ.copy(), check=True)
     config = json.loads((tmp_path / "spawn" / "config.json").read_text())
-    assert config["spawn"] == "random" and config["spawn_min_distance"] == 400.0
+    assert config["spawn"] == mode and config["spawn_min_distance"] == 400.0
+    assert config["spawn_random_prob"] == 0.25
     assert (tmp_path / "spawn" / "best.pt").exists()
 
 
@@ -307,14 +309,17 @@ def test_option_parsing():
     assert args.init_from is None
     assert args.spawn == "fixed" and args.spawn_min_distance == 300.0
     spawn = train.parse_args(["--name", "x", "--spawn", "random", "--spawn-min-distance", "250"])
-    assert spawn.spawn == "random" and spawn.spawn_min_distance == 250.0
+    assert spawn.spawn == "random" and spawn.spawn_min_distance == 250.0 and spawn.spawn_random_prob == 0.5
+    mixed = train.parse_args(["--name", "x", "--spawn", "mixed", "--spawn-random-prob", "0.3"])
+    assert mixed.spawn == "mixed" and mixed.spawn_random_prob == 0.3
     init = train.parse_args(["--name", "x", "--init-from", "model:ranged_vs_tank_v1"]).init_from
     assert init == "model:ranged_vs_tank_v1"
     for bad in (["--name", "x", "--opponents", "a"], ["--name", "x", "--schedule", "0"],
                 ["--name", "x", "--eval-target", "nobody"], ["--name", "x", "--envs", "0"],
                 ["--name", "x", "--random-box-count", "-1"], ["--name", "x", "--init-from", "teacher"],
                 ["--name", "x", "--init-from", "dqn:"], ["--name", "x", "--init-from", "model:"],
-                ["--name", "x", "--spawn", "anywhere"], ["--name", "x", "--spawn-min-distance", "-1"]):
+                ["--name", "x", "--spawn", "anywhere"], ["--name", "x", "--spawn-min-distance", "-1"],
+                ["--name", "x", "--spawn-random-prob", "-0.1"], ["--name", "x", "--spawn-random-prob", "1.5"]):
         with pytest.raises(SystemExit):
             train.parse_args(bad)
     with pytest.raises(ValueError):
