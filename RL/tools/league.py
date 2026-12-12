@@ -3,9 +3,11 @@
 Generation 0 is the latest registered agent of each role (or --start). Generations 1..N train
 the two roles in turn, each fine-tuned from the previous generation of its role (--init-from)
 with mirror augmentation, against an opponent pool weighted by prioritized fictitious self-play
-(rloop_rl.league) from the cross-play matrix; best.pt is selected against the newest opponent
-generation. After each generation the cross-play matrix is extended (cross_play.py, cached) and
-the new generation's matches against that opponent are traced and analyzed per side.
+(rloop_rl.league) from the cross-play matrix, with a floor for the older agents of the other role;
+best.pt is selected by the score rate against the newest opponent generation and, with
+--select-history-weight, against those older agents. After each generation the cross-play matrix
+is extended (cross_play.py, cached) and the new generation's matches against the newest opponent
+are traced and analyzed per side.
 
 Everything goes to <root>/<name>/: gen_<NN>_<role>/ (a train_dqn.py run plus traces/),
 models/<label>.pt (best.pt of each generation, named for the matrix), cross_play/after_gen_<NN>/,
@@ -50,6 +52,11 @@ def parse_args(argv):
                                         "was trained from the older commit)")
     p.add_argument("--start", action="append", default=[], metavar="ROLE=SPEC",
                    help="generation 0 of a role: model:<name> or dqn:<path> (default: latest registered model)")
+    p.add_argument("--history-floor", type=float, default=FLOORS["history"],
+                   help="pool share kept for the older agents of the other role together (0 = none)")
+    p.add_argument("--select-history-weight", type=float, default=0.5,
+                   help="weight of the older agents in the pool, together, when best.pt is selected; the newest "
+                        "opponent has the rest (0 = select by the win rate against the newest opponent only)")
     p.add_argument("--decisions", type=int, default=5_000_000)
     p.add_argument("--envs", type=int, default=64)
     p.add_argument("--threads", type=int, default=4)
@@ -67,6 +74,8 @@ def parse_args(argv):
         p.error("--name may hold only letters, digits and _")
     if args.generations < 1 or args.envs < 1 or args.decisions < 1 or args.threads < 1:
         p.error("--generations, --envs, --decisions and --threads must be at least 1")
+    if not 0 <= args.history_floor <= 0.5 or not 0 <= args.select_history_weight < 1:
+        p.error("--history-floor must be in [0, 0.5] and --select-history-weight in [0, 1)")
     args.roles = tuple(args.matchup.split("_vs_"))
     if len(args.roles) != 2 or args.roles[0] == args.roles[1]:
         p.error("--matchup must be <role>_vs_<other role>")
@@ -181,6 +190,18 @@ def candidates_for(entries, latest_label):
     return cands + [Candidate("idle", "constant:0", None, "idle")]
 
 
+def eval_selection(pool, history_weight):
+    """--eval-select for train_dqn.py: the newest opponent with weight 1 - ``history_weight`` and
+    the history agents with an env slot sharing ``history_weight``; None (the win rate against
+    the newest opponent) when there are none or the weight is 0."""
+    latest = next(e["name"] for e in pool if e["kind"] == "latest")
+    history = [e["name"] for e in pool if e["kind"] == "history" and e["envs"] > 0]
+    if not history or history_weight == 0:
+        return None
+    weights = [(latest, 1.0 - history_weight)] + [(n, history_weight / len(history)) for n in history]
+    return ",".join(f"{n}={w:.6g}" for n, w in weights)
+
+
 def run_league(args, train=run_train, cross_play=run_cross_play, traces=run_traces, dirty=git_dirty, models=None):
     if dirty():
         raise SystemExit("uncommitted changes to tracked files: commit them first, so that every generation "
@@ -190,9 +211,10 @@ def run_league(args, train=run_train, cross_play=run_cross_play, traces=run_trac
     os.makedirs(os.path.join(home, "models"), exist_ok=True)
     state_path = os.path.join(home, "league.json")
     start, first = generation_zero(args, models)
+    floors = {**FLOORS, "history": args.history_floor}
     settings = {"roles": list(args.roles), "matchup": args.matchup, "first_role": first, "decisions": args.decisions,
-                "envs": args.envs, "seeds": args.seeds, "floors": FLOORS, "recipe": RECIPE,
-                "train_args": args.train_args}
+                "envs": args.envs, "seeds": args.seeds, "floors": floors,
+                "select_history_weight": args.select_history_weight, "recipe": RECIPE, "train_args": args.train_args}
     if os.path.exists(state_path):
         with open(state_path, encoding="utf-8") as f:
             state = json.load(f)
@@ -235,8 +257,9 @@ def run_league(args, train=run_train, cross_play=run_cross_play, traces=run_trac
         latest = ([state["start"][opp_role]] + [x for x in state["generations"] if x["role"] == opp_role])[-1]
         cands = candidates_for(ratings[opp_role], latest["label"])
         rates = score_rates(matrix, learner["label"], learner_is_row=(role == row_role))
-        pool = pfsp_pool(cands, rates, args.envs)
+        pool = pfsp_pool(cands, rates, args.envs, floors=floors)
         opponents, schedule = pool_arguments(pool)
+        selection = eval_selection(pool, args.select_history_weight)
         label = f"{args.name}_g{g:02d}_{role}"
         run_name = f"gen_{g:02d}_{role}"
         run_dir = os.path.join(home, run_name)
@@ -247,7 +270,8 @@ def run_league(args, train=run_train, cross_play=run_cross_play, traces=run_trac
         train(["--name", run_name, "--runs-root", home, "--force", "--matchup", f"{role}_vs_{opp_role}",
                "--threads", str(args.threads), "--envs", str(args.envs), "--decisions", str(args.decisions),
                *RECIPE, "--init-from", learner["spec"], "--opponents", opponents, "--schedule", schedule,
-               "--eval-target", latest["label"], *shlex.split(args.train_args)], log)
+               "--eval-target", latest["label"], *(["--eval-select", selection] if selection else []),
+               *shlex.split(args.train_args)], log)
         model = os.path.join(home, "models", f"{label}.pt")
         shutil.copyfile(os.path.join(run_dir, "best.pt"), model)
         traces(["--matchup", f"{role}_vs_{opp_role}", "--a", f"dqn:{model}", "--b", latest["spec"],
@@ -262,9 +286,9 @@ def run_league(args, train=run_train, cross_play=run_cross_play, traces=run_trac
         target = best["opponents"][latest["label"]]
         state["generations"].append({
             "gen": g, "role": role, "label": label, "spec": f"dqn:{model}", "path": model, "dir": run_dir,
-            "init_from": learner["label"], "eval_target": latest["label"], "pool": pool,
+            "init_from": learner["label"], "eval_target": latest["label"], "eval_select": selection, "pool": pool,
             "best": {"decisions": best["decisions"], "win": target["win"], "loss": target["loss"],
-                     "draw": target["draw"]},
+                     "draw": target["draw"], "selection": best.get("selection", {}).get("score")},
             "sha256": sha256_file(model), "git_commit": commit, "seconds": round(time.time() - t0)})
         write_json(state_path, state)
         write_report(home, state)
@@ -281,15 +305,19 @@ def write_report(home, state):
              f"for cross-play and traces. Generation 0: " +
              ", ".join(f"{r} `{e['label']}`" for r, e in state["start"].items()) + ".", "",
              "## Generations", "",
-             "| Gen | Role | From | Target | Best at | vs target (W/L/D) | Minutes | Pool (env slots) |",
-             "|---|---|---|---|---|---|---|---|"]
+             "| Gen | Role | From | Target | Best at | vs target (W/L/D) | Selection score | Minutes "
+             "| Pool (env slots) |",
+             "|---|---|---|---|---|---|---|---|---|"]
     for g in state["generations"]:
         pool = ", ".join(f"{e['name']} {e['envs']}" for e in g["pool"] if e["envs"])
         b = g["best"]
+        score = "" if b.get("selection") is None else f"{b['selection']:.3f}"
         lines.append(f"| {g['gen']} | {g['role']} | `{g['init_from']}` | `{g['eval_target']}` | {b['decisions']:,} | "
-                     f"{b['win']}/{b['loss']}/{b['draw']} | {g['seconds'] / 60:.0f} | {pool} |")
-    lines += ["", "Training evaluation: seeds 0-49 against the target, both sides. Per-side analyses: "
-              "`gen_<NN>_<role>/traces/analysis/summary.md`.", ""]
+                     f"{b['win']}/{b['loss']}/{b['draw']} | {score} | {g['seconds'] / 60:.0f} | {pool} |")
+    lines += ["", "Training evaluation: seeds 0-49 against the target and 0-19 against the other pool opponents, "
+              "both sides. Selection score: the weighted score rate that selected best.pt (`eval_select` in "
+              "`league.json`; empty when best.pt was selected by the win rate against the target). Per-side "
+              "analyses: `gen_<NN>_<role>/traces/analysis/summary.md`.", ""]
     for role in s["roles"]:
         labels = []
         for r in state["ratings"]:

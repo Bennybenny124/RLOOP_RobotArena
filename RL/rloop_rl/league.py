@@ -4,8 +4,11 @@ Prioritized fictitious self-play (PFSP): before each generation, the learner's s
 (its previous generation) is looked up in the cross-play matrix. Every opponent-role entry j it
 has played gets the weight (1 - p_j)^2, where p_j is the learner's score rate against j (a draw
 counts half), so opponents it still loses to get more of the pool. Fixed floors keep a minimum
-share for the newest opponent, the native teacher, random and idle; the rest of the pool is split
-by the PFSP weights. Shares are turned into env slots by the largest-remainder method, exactly
+share for the newest opponent, the older agents of the other role together (history), the native
+teacher, random and idle; the rest of the pool is split by the PFSP weights. The history floor
+guards against forgetting: the score rates are those of the learner's starting point, so an
+opponent it beat at the start would otherwise get almost no share however much it is forgotten
+during training. Shares are turned into env slots by the largest-remainder method, exactly
 as OpponentPool does, and opponents that get no slot are left out.
 
 No torch, no rloop_native.
@@ -17,8 +20,9 @@ import numpy as np
 
 from .opponent_pool import largest_remainder
 
-# Minimum pool shares by candidate kind; the remaining 0.5 is split by the PFSP weights.
-FLOORS = {"latest": 0.3, "teacher": 0.1, "random": 0.05, "idle": 0.05}
+# Minimum pool share of each candidate kind, split evenly among the candidates of that kind; the
+# remaining 0.35 is split by the PFSP weights.
+FLOORS = {"latest": 0.3, "history": 0.15, "teacher": 0.1, "random": 0.05, "idle": 0.05}
 
 
 @dataclass(frozen=True)
@@ -50,6 +54,7 @@ def pfsp_pool(candidates: Sequence[Candidate], rates: Mapping[str, float], n_env
     """One record per candidate: name, spec, label, kind, p (score rate or None), floor, pfsp
     (normalized PFSP weight), share and envs (env slots out of ``n_envs``).
 
+    A candidate's floor is the floor of its kind divided by the number of candidates of that kind.
     share = floor + (1 - sum of floors) * pfsp. A candidate without a score rate gets PFSP
     weight 0. If no candidate has a positive PFSP weight (the learner never drops a point), the
     free part follows the floors instead."""
@@ -58,8 +63,9 @@ def pfsp_pool(candidates: Sequence[Candidate], rates: Mapping[str, float], n_env
         raise ValueError("candidates must be non-empty with unique names")
     if n_envs < 1:
         raise ValueError("n_envs must be at least 1")
-    floor = np.array([float(floors.get(c.kind, 0.0)) for c in candidates])
-    if np.any(floor < 0) or floor.sum() > 1.0 + 1e-12:
+    kinds = [c.kind for c in candidates]
+    floor = np.array([float(floors.get(k, 0.0)) / kinds.count(k) for k in kinds])
+    if any(v < 0 for v in floors.values()) or floor.sum() > 1.0 + 1e-12:
         raise ValueError("floors must be non-negative and sum to at most 1")
     p = [rates.get(c.label) if c.label is not None else None for c in candidates]
     weight = np.array([(1.0 - x) ** 2 if x is not None else 0.0 for x in p])

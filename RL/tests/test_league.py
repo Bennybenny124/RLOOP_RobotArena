@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from rloop_rl.league import FLOORS, Candidate, generation_roles, pfsp_pool, pool_arguments, score_rates
+from rloop_rl.opponent_pool import largest_remainder
 
 RL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOL = os.path.join(RL_DIR, "tools", "league.py")
@@ -34,25 +35,34 @@ def test_pfsp_shares_follow_floors_and_squared_losses():
     cands = [Candidate("latest", "dqn:l.pt", "L", "latest"), Candidate("old", "dqn:o.pt", "O", "history"),
              Candidate("unseen", "dqn:u.pt", "U", "history"), Candidate("teacher", "teacher", "teacher", "teacher"),
              Candidate("random", "random:1", "random:1", "random"), Candidate("idle", "constant:0", None, "idle")]
-    pool = pfsp_pool(cands, {"L": 0.4, "O": 0.9, "teacher": 0.8, "random:1": 1.0}, 64)
+    rates = {"L": 0.4, "O": 0.9, "teacher": 0.8, "random:1": 1.0}
+    pool = pfsp_pool(cands, rates, 64)
     by = {e["name"]: e for e in pool}
     w = {"latest": 0.36, "old": 0.01, "teacher": 0.04}  # (1 - p)^2
     total = sum(w.values())
-    assert by["latest"]["share"] == pytest.approx(0.3 + 0.5 * w["latest"] / total)
-    assert by["old"]["share"] == pytest.approx(0.5 * w["old"] / total)
-    assert by["teacher"]["share"] == pytest.approx(0.1 + 0.5 * w["teacher"] / total)
+    # Floors 0.3 latest, 0.15 history split over two, 0.1 teacher, 0.05 random and idle; 0.35 by PFSP.
+    assert by["latest"]["share"] == pytest.approx(0.3 + 0.35 * w["latest"] / total)
+    assert by["old"]["share"] == pytest.approx(0.075 + 0.35 * w["old"] / total) and by["old"]["floor"] == 0.075
+    assert by["unseen"]["share"] == pytest.approx(0.075) and by["unseen"]["p"] is None  # not in the matrix
+    assert by["teacher"]["share"] == pytest.approx(0.1 + 0.35 * w["teacher"] / total)
     assert by["random"]["share"] == pytest.approx(0.05)  # never drops a point: floor only
     assert by["idle"]["share"] == pytest.approx(0.05) and by["idle"]["p"] is None
-    assert by["unseen"]["share"] == 0.0 and by["unseen"]["envs"] == 0  # not in the matrix
     assert sum(e["share"] for e in pool) == pytest.approx(1.0)
-    assert sum(e["envs"] for e in pool) == 64 and by["latest"]["envs"] == 47
-    # A learner that never drops a point: the free half follows the floors.
+    assert [e["envs"] for e in pool] == list(largest_remainder([e["share"] for e in pool], 64))
+    # Without the history floor, an opponent without a score rate gets nothing.
+    no_history = {e["name"]: e for e in pfsp_pool(cands, rates, 64, floors={**FLOORS, "history": 0.0})}
+    assert no_history["latest"]["share"] == pytest.approx(0.3 + 0.5 * w["latest"] / total)
+    assert no_history["old"]["share"] == pytest.approx(0.5 * w["old"] / total)
+    assert no_history["unseen"]["share"] == 0.0 and no_history["unseen"]["envs"] == 0
+    # A learner that never drops a point (no history): the free half follows the floors.
     flat = {e["name"]: e["share"] for e in pfsp_pool(cands[:1] + cands[3:], {"L": 1.0, "teacher": 1.0}, 64)}
     assert flat["latest"] == pytest.approx(0.3 + 0.5 * 0.3 / 0.5)
     with pytest.raises(ValueError):
         pfsp_pool(cands + cands[:1], {}, 64)
     with pytest.raises(ValueError):
         pfsp_pool(cands, {}, 64, floors={**FLOORS, "history": 0.6})
+    with pytest.raises(ValueError):
+        pfsp_pool(cands, {}, 64, floors={**FLOORS, "history": -0.1})
 
 
 def test_pool_arguments_keep_only_opponents_with_env_slots():
@@ -91,8 +101,11 @@ class Fakes:
             json.dump({"resolved": {"git_commit": "c" * 40}}, f)
         target = option(argv, "--eval-target")
         with open(os.path.join(run, "metrics.jsonl"), "w") as f:
-            f.write(json.dumps({"kind": "eval", "decisions": 300, "best": True,
-                                "opponents": {target: {"win": 30, "loss": 15, "draw": 5}}}) + "\n")
+            best = {"kind": "eval", "decisions": 300, "best": True,
+                    "opponents": {target: {"win": 30, "loss": 15, "draw": 5}}}
+            if "--eval-select" in argv:
+                best["selection"] = {"score": 0.6, "phi_end_mean": 0.1}
+            f.write(json.dumps(best) + "\n")
             f.write(json.dumps({"kind": "eval", "decisions": 400, "best": False, "opponents": {}}) + "\n")
 
     def cross_play(self, argv):
@@ -141,7 +154,9 @@ def test_four_generations_alternate_and_chain_their_weights(tmp_path):
     tool = load_tool()
     fakes = Fakes(rates={("t0", "r0"): 0.2, ("t0", "random:1"): 1.0, ("t0", "ranged_vs_tank_v2"): 0.98},
                   registered=[("ranged", "ranged_vs_tank_v2")])
-    assert tool.main(league_argv(tmp_path), **fakes.hooks()) == 0
+    # The league1 settings: no history floor, best.pt by the win rate against the newest opponent.
+    argv = league_argv(tmp_path, 4, "--history-floor", "0", "--select-history-weight", "0")
+    assert tool.main(argv, **fakes.hooks()) == 0
     home = tmp_path / "league" / "lg"
     models = home / "models"
     calls = fakes.train_calls
@@ -153,13 +168,13 @@ def test_four_generations_alternate_and_chain_their_weights(tmp_path):
     for a in calls:
         assert "--mirror" in a and option(a, "--decisions") == "5000000" and option(a, "--buffer-size") == "1000000"
         assert option(a, "--learning-starts") == "100000" and option(a, "--seed") == "0" and "--force" in a
+        assert "--eval-select" not in a
     # Generation 1: t0 scores 0.98 against the registered ranged_vs_tank_v2, 0.2 against r0,
     # 0.5 against the teacher and 1.0 against random.
     w = {"ranged_vs_tank_v2": 0.02 ** 2, "r0": 0.8 ** 2, "teacher": 0.5 ** 2}
     total = sum(w.values())
     shares = {"ranged_vs_tank_v2": 0.5 * w["ranged_vs_tank_v2"] / total, "r0": 0.3 + 0.5 * w["r0"] / total,
               "teacher": 0.1 + 0.5 * w["teacher"] / total, "random": 0.05, "idle": 0.05}
-    from rloop_rl.opponent_pool import largest_remainder
     envs = dict(zip(shares, map(int, largest_remainder(list(shares.values()), 64))))
     assert envs["ranged_vs_tank_v2"] == 0  # left out of the pool
     used = [n for n in shares if envs[n]]
@@ -186,13 +201,49 @@ def test_four_generations_alternate_and_chain_their_weights(tmp_path):
     assert [g["label"] for g in state["generations"]] == ["lg_g01_tank", "lg_g02_ranged", "lg_g03_tank",
                                                           "lg_g04_ranged"]
     g1 = state["generations"][0]
-    assert g1["best"] == {"decisions": 300, "win": 30, "loss": 15, "draw": 5} and g1["git_commit"] == "c" * 40
+    assert g1["best"] == {"decisions": 300, "win": 30, "loss": 15, "draw": 5, "selection": None}
+    assert g1["git_commit"] == "c" * 40 and g1["eval_select"] is None
     assert {e["name"]: e["envs"] for e in g1["pool"]} == envs
     assert (models / "lg_g01_tank.pt").read_bytes() == b"gen_01_tank"
     assert [r["after_gen"] for r in state["ratings"]] == [0, 1, 2, 3, 4]
     report = (home / "report.md").read_text()
     assert "| 1 | tank | `t0` | `r0` | 300 | 30/15/5 |" in report and "## Ratings: ranged" in report
     assert "| `lg_g04_ranged` |" in report
+
+
+def test_history_floor_and_best_selection_over_older_agents(tmp_path):
+    tool = load_tool()
+    fakes = Fakes(rates={("t0", "r0"): 0.2, ("t0", "random:1"): 1.0, ("t0", "ranged_vs_tank_v2"): 0.98},
+                  registered=[("ranged", "ranged_vs_tank_v2")])
+    assert tool.main(league_argv(tmp_path, 3), **fakes.hooks()) == 0  # default floors and selection
+    calls = fakes.train_calls
+    # Generation 1: the registered ranged_vs_tank_v2 is the only history agent and keeps the whole
+    # history floor although t0 scores 0.98 against it; 0.35 of the pool is split by PFSP.
+    w = {"ranged_vs_tank_v2": 0.02 ** 2, "r0": 0.8 ** 2, "teacher": 0.5 ** 2}
+    total = sum(w.values())
+    shares = {"ranged_vs_tank_v2": 0.15 + 0.35 * w["ranged_vs_tank_v2"] / total, "r0": 0.3 + 0.35 * w["r0"] / total,
+              "teacher": 0.1 + 0.35 * w["teacher"] / total, "random": 0.05, "idle": 0.05}
+    envs = dict(zip(shares, map(int, largest_remainder(list(shares.values()), 64))))
+    assert envs["ranged_vs_tank_v2"] == 10
+    assert option(calls[0], "--schedule") == "0:" + ",".join(f"{n}={e}" for n, e in envs.items())
+    # best.pt: half the newest opponent, half the history agents with env slots.
+    assert [option(a, "--eval-select") for a in calls] == [
+        "r0=0.5,ranged_vs_tank_v2=0.5", "lg_g01_tank=0.5,t0=0.5", "lg_g02_ranged=0.5,ranged_vs_tank_v2=0.25,r0=0.25"]
+    home = tmp_path / "league" / "lg"
+    state = json.loads((home / "league.json").read_text())
+    assert state["settings"]["floors"]["history"] == 0.15 and state["settings"]["select_history_weight"] == 0.5
+    g1 = state["generations"][0]
+    assert g1["eval_select"] == "r0=0.5,ranged_vs_tank_v2=0.5" and g1["best"]["selection"] == 0.6
+    assert "| 1 | tank | `t0` | `r0` | 300 | 30/15/5 | 0.600 |" in (home / "report.md").read_text()
+    # No history agent with an env slot, or weight 0: the win rate against the newest opponent.
+    pool = [{"name": "a", "kind": "latest", "envs": 40}, {"name": "h", "kind": "history", "envs": 0},
+            {"name": "t", "kind": "teacher", "envs": 24}]
+    assert tool.eval_selection(pool, 0.5) is None
+    pool[1]["envs"] = 3
+    assert tool.eval_selection(pool, 0.5) == "a=0.5,h=0.5" and tool.eval_selection(pool, 0.0) is None
+    for bad in (["--history-floor", "0.6"], ["--history-floor", "-0.1"], ["--select-history-weight", "1"]):
+        with pytest.raises(SystemExit):
+            tool.parse_args(["--name", "x", *bad])
 
 
 def test_resume_after_an_interrupted_generation(tmp_path):
@@ -271,6 +322,8 @@ def test_two_real_generations(tmp_path):
     config = json.loads((home / "gen_02_ranged" / "config.json").read_text())
     assert config["mirror"] and config["resolved"]["init_from"]["spec"] == f"dqn:{tmp_path / 'r0.pt'}"
     assert config["eval_target"] == "lg_g01_tank" and config["envs"] == 4 and config["decisions"] == 128
+    assert config["eval_select"] == "lg_g01_tank=0.5,t0=0.5"  # t0 is a history agent of generation 2
+    assert state["generations"][1]["best"]["selection"] is not None
     assert (home / "gen_02_ranged" / "traces" / "analysis" / "summary.md").exists()
     ratings = json.loads((home / "cross_play" / "after_gen_02" / "ratings.json").read_text())["ratings"]
     assert {x["label"] for x in ratings["tank"]} == {"t0", "lg_g01_tank", "teacher", "random:1"}
