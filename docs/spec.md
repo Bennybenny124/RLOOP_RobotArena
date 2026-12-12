@@ -168,7 +168,7 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 1. 先做 PvC，並實作 rule-based 教官，確認教官具備基本對戰能力。目前 Tank 教官採用 Headless Core 的 Controller 介面；以八方向 A* 尋找無遮擋且距離不超過射程減 50 cm 的攻擊位置，箱子減傷時仍持續請求攻擊。Scout 教官共用 Tank 的接近導航，只在目前及所有對手合法下一步移動的 Core 預測結果皆為無遮擋 Hit 時發出攻擊；射擊後在冷卻期間撤退、不開火；以對手射程 + 50 cm 為初始避險門檻，未受固定掩體保護且未達門檻時優先尋找固定掩體或安全距離；已受固定掩體保護或達門檻後，持續尋找距離對手最遠的可達安全位置，不再因達到安全距離而停止；若無更遠可達位置才停下，並每 tick 重新規劃。冷卻結束且 HP 百分比嚴格領先，或雙方均滿血時重新接近；其餘情況繼續躲避回血。Ranged 教官優先檢查敵我距離是否嚴格小於對手攻擊射程：若是，共用撤退導航的原始安全距離模式（不啟用 Scout 的最遠距離模式），以對手射程 + 50 cm 為規劃安全距離，不為保持攻擊路徑或自身射程而改變逃跑方向；每 tick 重新判定，離開危險範圍後恢復一般策略。非緊急狀態下，在距離大於等於自身射程時共用 Tank 的追擊導航；在射程內撤退，目的地優先順序為無遮擋命中 > 箱子減傷命中 > 無法攻擊，同級盡量拉開距離但不主動超出自身射程；必要時可繞路或暫時縮短距離以取得較高攻擊品質。若無更佳可達位置，維持目前位置。無遮擋或箱子減傷時均請求攻擊，包含冷卻期間與緊急撤退（攻擊不影響逃跑方向）。UE 地圖設定可為雙方獨立選擇 Keyboard、Tank Teacher、Scout Teacher 或 Ranged Teacher（教官固定對應職業）。這些策略為暫定基準。訓練時可透過 `VecArena` 的原生控制槽讓教官控制任一側（每 tick 決策，見 [RL/README.md](../RL/README.md#native-teachers)）；Tank 與 Ranged 教官已在該路徑上測試，Scout 教官已接上但尚未測試。
 2. 以教官為對手，訓練每個組合的 v1 agent（共 6 個）
 3. CvC：同組合的兩個 agent 互打
-4. 以對手池（教官 + 歷史版本）對戰，避免遺忘已學會的策略
+4. 以對手池（教官 + 歷史版本）對戰，避免遺忘已學會的策略。自動聯賽 `RL/tools/league.py`：兩個角色輪流訓練數代，每代從同角色上一代的權重微調（`--init-from`、鏡像增強），對手池候選為交叉對戰矩陣中另一角色的所有參賽者（已登記模型、歷代、教官、Random）加上站樁，依 PFSP 決定比例（對每個對手的得分率 p 給權重 (1 − p)²，另有最低比例：另一角色最新一代 0.3、其他歷史 agent 合計 0.15（平均分配，避免遺忘：權重依起點的得分率計算，起點已勝過的對手否則幾乎分不到比例）、教官 0.1、Random 與站樁各 0.05）；`best.pt` 依加權得分率挑選，最新對手與池中歷史 agent 各佔一半權重；每代前後更新交叉對戰矩陣與評分，並對最新對手做軌跡分析。細節見 [RL/README.md](../RL/README.md#league)。
 5. Curriculum learning：逐步增加戰場複雜度
 6. 若難以訓練，再於 observation 加入高階戰場指標
 
@@ -179,7 +179,7 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
   - 鏡像資料增強（`--mirror`，預設關閉）：預設地圖左右對稱，而 Observation v1 使用世界座標，左右兩側出生的同一局面對網路是不同的輸入。開啟後每筆 transition 另以 x = 0 為軸鏡像（probe 欄位左右反轉、`self_vx`／`opp_vx`／`rel_x` 取負、東西向移動互換）存入獨立的 buffer 串流；推論與評測不變。
   - 對手池：按 env slot 分配而非按局數抽，權重即收集到的 transition 比例；以最大餘數法換算 env 數並交錯排列，讓教官 env 平均分散到各執行緒；換階段時每個 env 在下一次 reset 才生效。`ranged_vs_tank` 預設：第 1 階段（第 0 步起）Tank 教官、Random、站樁各三分之一；第 2 階段（第 1,000,000 步起）50%／25%／25%。ChaseFire 尋路不對稱（在某一側卡住的比例遠高於另一側），不再用於訓練或評測；#61 之前的預設含 ChaseFire（`ranged_vs_tank_v1` 即以舊預設訓練）。池中也可放入凍結的已訓練 agent（`dqn:<checkpoint>` 或已登記的 `model:<name>`，見 §1.12），在訓練裝置上推論；其來源（spec、sha256、matchup、訓練步數、git commit）記錄於 `config.json` 與 checkpoint metadata。若該 agent 訓練時的 arena 設定與本次不同、未記錄 arena，或訓練角色與所扮演角色不同，只印警告、不拒絕。
   - 初始權重（`--init-from`，預設關閉）：可從既有 checkpoint（`dqn:<checkpoint>` 或 `model:<name>`）的權重開始訓練，而非隨機網路。observation、action、`repeat` 或網路結構不符即拒絕；角色或 arena 不符只印警告。只載入權重：target 網路複製自載入的權重，optimizer、replay buffer 與 ε 排程都重新開始。開始訓練前先評測一次（第 0 步），結果也參加 `best.pt` 挑選；來源記錄於 `config.json` 與 checkpoint metadata 的 `init_from`。
-  - 評測：每 10 萬個決策步以貪婪策略（ε = 0）透過 match runner 對 Tank 教官打 50 seeds × 兩側＋2 場標準局（seed 0 的精確出生點，含 seed 0 的隨機箱子），對其他池內對手各打 20 seeds × 兩側；`best.pt` 依對教官勝率、再依 `phi_end` 平均挑選。
+  - 評測：每 10 萬個決策步以貪婪策略（ε = 0）透過 match runner 對 Tank 教官打 50 seeds × 兩側＋2 場標準局（seed 0 的精確出生點，含 seed 0 的隨機箱子），對其他池內對手各打 20 seeds × 兩側；`best.pt` 依對教官勝率、再依 `phi_end` 平均挑選；指定 `--eval-select` 時改依所列對手的加權得分率（勝 + 和局算半勝）挑選。
   - Checkpoint metadata：observation schema 版本與 fingerprint、action schema 版本、`repeat`、matchup、reward 權重、γ、n、網路結構、已訓練決策步數、git commit、初始權重來源（`init_from`，有用 `--init-from` 時），以及訓練用的 arena 設定（角色數值、地圖、隨機箱子數，只記錄不檢查）；載入時 observation、action、`repeat` 或網路結構不符即拒絕。
 
 ### 1.12 Agent 對戰比較（基礎版需於 DQN 前可用）

@@ -3,7 +3,8 @@
 Writes runs/<name>/config.json (resolved settings), metrics.jsonl (one JSON object per line:
 "train" records every --log-interval decisions, "eval" records every --eval-interval
 decisions and at the end), last.pt and best.pt ("best" = highest win rate against the
---eval-target opponent, ties broken by mean phi_end). With --init-from the network starts from
+--eval-target opponent, ties broken by mean phi_end; with --eval-select, the highest weighted score
+rate over the listed opponents). With --init-from the network starts from
 the weights of a checkpoint and is also evaluated at decision 0. Run with the module on the path, e.g.
 
   RLOOP_NATIVE_DIR=<build>/python python RL/tools/train_dqn.py --name first_run --threads 4
@@ -61,6 +62,35 @@ def parse_schedule(text):
     return phases
 
 
+def parse_selection(text, opponents):
+    """'a=0.5,b=0.25' -> {"a": 0.5, "b": 0.25}: positive weights of pool opponents."""
+    out = {}
+    for item in text.split(","):
+        name, sep, value = item.partition("=")
+        try:
+            weight = float(value)
+        except ValueError:
+            weight = 0.0
+        if not sep or name not in opponents or name in out or not weight > 0:
+            raise ValueError(f"invalid --eval-select entry {item!r}; expected unique opponent=positive weight")
+        out[name] = weight
+    return out
+
+
+def selection_key(results, args):
+    """Sort key of an evaluation for best.pt: (win rate, mean phi_end) against --eval-target, or
+    with --eval-select the weighted means of the score rate (wins plus half the draws) and of
+    phi_end over the listed opponents."""
+    if args.eval_select is None:
+        target = results[args.eval_target]
+        return target["win_rate"], target["phi_end_mean"]
+    total = sum(args.selection.values())
+    score = sum(w * (results[n]["win"] + 0.5 * results[n]["draw"]) / results[n]["matches"]
+                for n, w in args.selection.items()) / total
+    phi = sum(w * results[n]["phi_end_mean"] for n, w in args.selection.items()) / total
+    return score, phi
+
+
 def parse_args(argv):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     g = p.add_argument_group("run")
@@ -109,6 +139,8 @@ def parse_args(argv):
     g = p.add_argument_group("evaluation and logging")
     g.add_argument("--eval-interval", type=int, default=100_000)
     g.add_argument("--eval-target", default="teacher", help="opponent name that selects best.pt")
+    g.add_argument("--eval-select", default=None, metavar="NAME=WEIGHT,...",
+                   help="select best.pt by the weighted score rate over these opponents instead")
     g.add_argument("--eval-target-games", type=int, default=50, help="seeds (x2 sides) against the target")
     g.add_argument("--eval-games", type=int, default=20, help="seeds (x2 sides) against every other opponent")
     g.add_argument("--log-interval", type=int, default=10_000)
@@ -126,6 +158,10 @@ def parse_args(argv):
         p.error(str(error))
     if args.eval_target not in args.opponent_specs:
         p.error(f"--eval-target {args.eval_target!r} is not one of the opponents")
+    try:
+        args.selection = None if args.eval_select is None else parse_selection(args.eval_select, args.opponent_specs)
+    except ValueError as error:
+        p.error(str(error))
     if args.init_from is not None:
         kind, _, arg = args.init_from.partition(":")
         if kind not in ("dqn", "model") or not arg:
@@ -278,7 +314,7 @@ def main(argv=None):
                           net_config.vec_size)
     commit = git_commit()
 
-    config = {k: v for k, v in vars(args).items() if k not in ("opponent_specs", "phases")}
+    config = {k: v for k, v in vars(args).items() if k not in ("opponent_specs", "phases", "selection")}
     config.update({
         "resolved": {
             "device": str(device), "opponent_pool": pool.describe(), "opponent_specs": args.opponent_specs,
@@ -318,16 +354,18 @@ def main(argv=None):
         nonlocal best_key, last_eval_at
         t0 = time.perf_counter()
         results = evaluate(policy, args, base_config, device)
-        target = results[args.eval_target]
-        key = (target["win_rate"], target["phi_end_mean"])
+        key = selection_key(results, args)
         is_best = best_key is None or key > best_key
         save_checkpoint(os.path.join(run_dir, "last.pt"), learner.online, metadata())
         if is_best:
             best_key = key
             save_checkpoint(os.path.join(run_dir, "best.pt"), learner.online, metadata())
         last_eval_at = env.decisions
-        log({"kind": "eval", "decisions": env.decisions, "updates": learner.updates, "best": is_best,
-             "seconds": time.perf_counter() - t0, "elapsed": time.perf_counter() - start, "opponents": results})
+        record = {"kind": "eval", "decisions": env.decisions, "updates": learner.updates, "best": is_best,
+                  "seconds": time.perf_counter() - t0, "elapsed": time.perf_counter() - start, "opponents": results}
+        if args.eval_select is not None:
+            record["selection"] = {"score": key[0], "phi_end_mean": key[1]}
+        log(record)
         summary = "  ".join(f"{n} {r['win']}/{r['loss']}/{r['draw']} phi {r['phi_end_mean']:+.3f}"
                             for n, r in results.items())
         print(f"[eval {env.decisions}] {summary}{'  (best)' if is_best else ''}", flush=True)
