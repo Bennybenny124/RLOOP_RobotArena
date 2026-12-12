@@ -1,6 +1,6 @@
-"""Per-episode arena configurations: matchup roles, learner side and spawn jitter.
+"""Per-episode arena configurations: matchup roles, learner side and spawns (jittered or random).
 
-Python-side randomness (learner side, spawn jitter) is drawn here from a numpy Generator
+Python-side randomness (learner side, spawn jitter or random spawns) is drawn here from a numpy Generator
 seeded with the episode seed. The Core receives the same seed with the ArenaConfig and derives
 only its random box layout from it.
 """
@@ -12,6 +12,9 @@ import numpy as np
 import rloop_native as rn
 
 ROLES = {"tank": rn.RobotType.Tank, "scout": rn.RobotType.Scout, "ranged": rn.RobotType.Ranged}
+SPAWN_MODES = ("fixed", "random")
+SPAWN_ATTEMPTS = 10_000
+SPAWN_CLEARANCE_CM = 1.0  # gap between a random spawn and an authored obstacle
 
 
 def parse_matchup(matchup: str) -> Tuple["rn.RobotType", "rn.RobotType"]:
@@ -90,32 +93,69 @@ class ScenarioSampler:
     [-jitter_cm, jitter_cm], mirrored about x = 0: player 0 moves by (dx, dy) and player 1 by
     (-dx, dy). Mirroring needs mirror-image base spawns. ``jitter_cm=0`` keeps the exact
     spawns (use it for evaluation).
+
+    With ``spawn="random"`` the base spawns and the jitter are ignored: both robots are placed
+    uniformly inside the arena, clear of every authored obstacle (by SPAWN_CLEARANCE_CM) and at
+    least ``min_spawn_distance_cm`` apart (centre to centre), by rejection sampling. The Core
+    keeps its seeded random boxes clear of the spawns.
     """
 
     def __init__(self, matchup: str, jitter_cm: float = 30.0, learner_side: Optional[int] = None,
-                 base_config: Optional["rn.ArenaConfig"] = None):
+                 base_config: Optional["rn.ArenaConfig"] = None, spawn: str = "fixed",
+                 min_spawn_distance_cm: float = 300.0):
         self.matchup = matchup
         self.learner_role, self.opponent_role = parse_matchup(matchup)
         if jitter_cm < 0:
             raise ValueError("jitter_cm must be non-negative")
         if learner_side not in (None, 0, 1):
             raise ValueError("learner_side must be None, 0 or 1")
+        if spawn not in SPAWN_MODES:
+            raise ValueError(f"spawn must be one of {SPAWN_MODES}, got {spawn!r}")
+        if not min_spawn_distance_cm >= 0:
+            raise ValueError("min_spawn_distance_cm must be non-negative")
         self.jitter_cm = float(jitter_cm)
         self.learner_side = learner_side
+        self.spawn = spawn
+        self.min_spawn_distance_cm = float(min_spawn_distance_cm)
         self.base_config = copy.deepcopy(base_config) if base_config is not None else rn.ArenaConfig()
         s0, s1 = (r.spawn for r in self.base_config.map.robots)
-        if self.jitter_cm > 0 and (s1.x != -s0.x or s1.y != s0.y):
+        if spawn == "fixed" and self.jitter_cm > 0 and (s1.x != -s0.x or s1.y != s0.y):
             raise ValueError("spawn jitter is mirrored about x = 0 and needs mirror-image base spawns")
 
     def sample(self, seed: int) -> Scenario:
         rng = np.random.default_rng(seed)
         side = int(rng.integers(0, 2)) if self.learner_side is None else self.learner_side
-        dx, dy = rng.uniform(-self.jitter_cm, self.jitter_cm, size=2) if self.jitter_cm > 0 else (0.0, 0.0)
         config = copy.deepcopy(self.base_config)
         robots = config.map.robots
         robots[side].type = self.learner_role
         robots[1 - side].type = self.opponent_role
+        if self.spawn == "random":
+            robots[0].spawn, robots[1].spawn = self._random_spawns(rng, config)
+            return Scenario(config, side)
+        dx, dy = rng.uniform(-self.jitter_cm, self.jitter_cm, size=2) if self.jitter_cm > 0 else (0.0, 0.0)
         s0, s1 = robots[0].spawn, robots[1].spawn
         robots[0].spawn = rn.Vec2(s0.x + dx, s0.y + dy)
         robots[1].spawn = rn.Vec2(s1.x - dx, s1.y + dy)
         return Scenario(config, side)
+
+    def _random_spawns(self, rng: np.random.Generator, config: "rn.ArenaConfig") -> Tuple["rn.Vec2", "rn.Vec2"]:
+        m = config.map
+        halves = [float(config.robot_types[int(r.type)].half_extent) for r in m.robots]
+        boxes = [(o.center.x, o.center.y, o.half_extent.x, o.half_extent.y) for o in m.obstacles]
+
+        def clear(x, y, h):
+            return all(abs(x - cx) >= h + hx + SPAWN_CLEARANCE_CM or abs(y - cy) >= h + hy + SPAWN_CLEARANCE_CM
+                       for cx, cy, hx, hy in boxes)
+
+        for _ in range(SPAWN_ATTEMPTS):
+            points = []
+            for h in halves:
+                x = rng.uniform(-m.width / 2 + h, m.width / 2 - h)
+                y = rng.uniform(-m.height / 2 + h, m.height / 2 - h)
+                points.append((float(x), float(y)))
+            (x0, y0), (x1, y1) = points
+            if (clear(x0, y0, halves[0]) and clear(x1, y1, halves[1])
+                    and np.hypot(x1 - x0, y1 - y0) >= self.min_spawn_distance_cm):
+                return rn.Vec2(x0, y0), rn.Vec2(x1, y1)
+        raise ValueError(f"no valid random spawns in {SPAWN_ATTEMPTS} attempts "
+                         f"(min_spawn_distance_cm={self.min_spawn_distance_cm})")
