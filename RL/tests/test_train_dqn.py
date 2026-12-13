@@ -97,7 +97,7 @@ def test_a_frozen_dqn_opponent_is_recorded_with_its_provenance(tmp_path):
     result = subprocess.run(
         [sys.executable, TRAIN, "--name", "vs_frozen", "--runs-root", str(tmp_path), "--matchup", "tank_vs_ranged",
          "--opponents", f"frozen=dqn:{frozen},idle=constant:0", "--schedule", "0:frozen=1,idle=1",
-         "--eval-target", "frozen"] + SMALL_RUN,
+         "--eval-target", "frozen", "--eval-select", "frozen=3,idle=1"] + SMALL_RUN,
         capture_output=True, text=True, env=os.environ.copy(), check=True)
     assert "warning" not in result.stderr  # same arena, opponent plays the role it was trained for
     run = tmp_path / "vs_frozen"
@@ -109,6 +109,12 @@ def test_a_frozen_dqn_opponent_is_recorded_with_its_provenance(tmp_path):
     assert meta["matchup"] == "tank_vs_ranged" and meta["opponent_checkpoints"] == expected
     evals = [json.loads(line) for line in (run / "metrics.jsonl").read_text().splitlines() if '"eval"' in line]
     assert evals[-1]["opponents"]["frozen"]["matches"] == 2
+    # best.pt selected by the weighted score rate over frozen (3) and idle (1).
+    assert config["eval_select"] == "frozen=3,idle=1" and "selection" not in config
+    for e in evals:
+        r = e["opponents"]
+        score = sum(w * (r[n]["win"] + 0.5 * r[n]["draw"]) / r[n]["matches"] for n, w in (("frozen", 3), ("idle", 1)))
+        assert e["selection"]["score"] == pytest.approx(score / 4)
 
 
 def test_checkpoint_warnings_for_role_and_arena(tmp_path):
@@ -299,3 +305,14 @@ def test_option_parsing():
             train.parse_args(bad)
     with pytest.raises(ValueError):
         make_policy("dqn:")
+    # --eval-select: weighted score rate (draw = half), ties broken by the weighted phi_end.
+    sel = train.parse_args(["--name", "x", "--eval-target", "random", "--eval-select", "teacher=1,random=3"])
+    assert sel.selection == {"teacher": 1.0, "random": 3.0} and args.eval_select is None
+    results = {"teacher": {"win": 2, "loss": 1, "draw": 1, "matches": 4, "win_rate": 0.5, "phi_end_mean": 0.2},
+               "random": {"win": 1, "loss": 0, "draw": 3, "matches": 4, "win_rate": 0.25, "phi_end_mean": 0.4},
+               "idle": {"win": 4, "loss": 0, "draw": 0, "matches": 4, "win_rate": 1.0, "phi_end_mean": 1.0}}
+    assert train.selection_key(results, sel) == pytest.approx(((0.625 + 3 * 0.625) / 4, (0.2 + 3 * 0.4) / 4))
+    assert train.selection_key(results, args) == (0.5, 0.2)  # default: win rate against the target (teacher)
+    for bad in ("nobody=1", "teacher=0", "teacher=-1", "teacher", "teacher=x", "teacher=1,teacher=2"):
+        with pytest.raises(SystemExit):
+            train.parse_args(["--name", "x", "--eval-select", bad])
