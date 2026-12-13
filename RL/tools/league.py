@@ -66,6 +66,9 @@ def parse_args(argv):
     p.add_argument("--scratch-decisions", action="append", default=[], metavar="[ROLE=]N",
                    help="decisions of a generation that starts from scratch, for every role or for ROLE "
                         "(repeatable; default: --decisions)")
+    p.add_argument("--gen-decisions", action="append", default=[], metavar="GEN=N",
+                   help="decisions of generation GEN, overriding --decisions and --scratch-decisions (repeatable; "
+                        "not part of the settings, so it may be given when a league is resumed or extended)")
     p.add_argument("--envs", type=int, default=64)
     p.add_argument("--threads", type=int, default=4)
     p.add_argument("--seeds", default="1000-1099", help="held-out seeds for cross-play and traces")
@@ -106,6 +109,17 @@ def parse_args(argv):
         for r in ([role] if sep else args.roles):
             scratch[r] = value
     args.scratch_decisions = scratch
+    per_gen = {}
+    for item in args.gen_decisions:
+        gen, sep, n = item.partition("=")
+        try:
+            gen, n = int(gen), int(n)
+        except ValueError:
+            p.error(f"--gen-decisions {item!r}: expected GEN=N")
+        if not sep or gen < 1 or n < 1:
+            p.error(f"--gen-decisions {item!r}: GEN and N must be at least 1")
+        per_gen[gen] = n
+    args.gen_decisions = per_gen
     return args
 
 
@@ -299,7 +313,7 @@ def run_league(args, train=run_train, cross_play=run_cross_play, traces=run_trac
         run_dir = os.path.join(home, run_name)
         log = os.path.join(home, f"{run_name}.log")
         init_from = "scratch" if scratch else learner["label"]
-        decisions = args.scratch_decisions[role] if scratch else args.decisions
+        decisions = args.gen_decisions.get(g, args.scratch_decisions[role] if scratch else args.decisions)
         train_args = args.scratch_train_args if scratch and args.scratch_train_args is not None else args.train_args
         print(f"[gen {g}] {role} from {init_from} against {latest['label']}: "
               + ", ".join(f"{e['name']} {e['envs']}" for e in pool if e["envs"]), flush=True)
@@ -367,6 +381,12 @@ def write_report(home, state):
         score = "" if b.get("selection") is None else f"{b['selection']:.3f}"
         lines.append(f"| {g['gen']} | {g['role']} | `{g['init_from']}` | `{g['eval_target']}` | {b['decisions']:,} | "
                      f"{b['win']}/{b['loss']}/{b['draw']} | {score} | {g['seconds'] / 60:.0f} | {pool} |")
+    usual = {g["gen"]: scratch[g["role"]] if g["init_from"] == "scratch" else s["decisions"]
+             for g in state["generations"]}
+    overrides = [g for g in state["generations"] if g.get("decisions", usual[g["gen"]]) != usual[g["gen"]]]
+    if overrides:
+        lines += ["", "Decisions set per generation (`--gen-decisions`): "
+                  + ", ".join(f"generation {g['gen']} {g['decisions']:,}" for g in overrides) + "."]
     lines += ["", "Training evaluation: seeds 0-49 against the target and 0-19 against the other pool opponents, "
               "both sides. Selection score: the weighted score rate that selected best.pt (`eval_select` in "
               "`league.json`; empty when best.pt was selected by the win rate against the target). Per-side "

@@ -340,6 +340,19 @@ def test_scratch_generations_have_their_own_decisions_and_training_options(tmp_p
     assert len(fakes.train_calls) == 4 and option(fakes.train_calls[3], "--spawn") == "mixed"
     with pytest.raises(SystemExit):
         tool.main([*argv[:-1], "--spawn mixed"], **fakes.hooks())
+    # --gen-decisions is not a setting: a resumed league takes it for the new generations.
+    assert tool.main([*argv[:3], "5", *argv[4:], "--gen-decisions", "5=10000000", "--gen-decisions", "9=1"],
+                     **fakes.hooks()) == 0
+    assert [option(a, "--decisions") for a in fakes.train_calls] == [
+        "12000000", "6000000", "5000000", "5000000", "10000000"]
+    state = json.loads((home / "league.json").read_text())
+    assert [g["decisions"] for g in state["generations"]] == [12_000_000, 6_000_000, 5_000_000, 5_000_000,
+                                                              10_000_000]
+    assert "Decisions set per generation (`--gen-decisions`): generation 5 10,000,000." in (
+        home / "report.md").read_text()
+    for bad in ("5", "0=10", "5=0", "x=10"):
+        with pytest.raises(SystemExit):
+            tool.parse_args(["--name", "x", "--gen-decisions", bad])
 
 
 def test_refusals_and_generation_zero(tmp_path, monkeypatch):
