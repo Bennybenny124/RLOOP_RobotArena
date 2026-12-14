@@ -31,7 +31,7 @@ def test_cpu_smoke_run_writes_outputs_and_the_checkpoint_plays(tmp_path):
          "--decisions", "1024", "--envs", "8", "--max-ticks", "600", "--buffer-size", "2000",
          "--learning-starts", "256", "--batch-size", "32", "--target-update", "10", "--eval-interval", "512",
          "--eval-target-games", "2", "--eval-games", "1", "--log-interval", "256", "--seed", "3",
-         "--random-box-count", "2"],
+         "--random-box-count", "2", "--w-draw", "0.25"],
         capture_output=True, text=True, env=os.environ.copy(), check=True)
     run = tmp_path / "smoke"
     config = json.loads((run / "config.json").read_text())
@@ -53,6 +53,8 @@ def test_cpu_smoke_run_writes_outputs_and_the_checkpoint_plays(tmp_path):
         network, meta = load_checkpoint(str(run / name), repeat=6)
         assert meta["matchup"] == "ranged_vs_tank" and meta["n_step"] == 3 and meta["gamma"] == 0.99
         assert meta["arena"] == arena
+        assert meta["reward_weights"] == {"hp": 0.5, "terminal": 1.0, "wasted_shot": 0.0, "time": 0.0, "draw": 0.25}
+    assert config["w_draw"] == 0.25
     assert load_checkpoint(str(run / "last.pt"))[1]["decisions"] == 1024
     assert isinstance(make_policy(f"dqn:{run / 'best.pt'}", repeat=6), QPolicy)
     with pytest.raises(ValueError):
@@ -306,7 +308,7 @@ def test_option_parsing():
                            (1_000_000, {"teacher": 2.0, "random": 1.0, "idle": 1.0})]
     assert not train.parse_args(["--name", "x", "--no-double"]).double
     assert not args.mirror and train.parse_args(["--name", "x", "--mirror"]).mirror
-    assert args.init_from is None
+    assert args.init_from is None and args.w_draw == 0.0
     assert args.spawn == "fixed" and args.spawn_min_distance == 300.0
     spawn = train.parse_args(["--name", "x", "--spawn", "random", "--spawn-min-distance", "250"])
     assert spawn.spawn == "random" and spawn.spawn_min_distance == 250.0 and spawn.spawn_random_prob == 0.5
@@ -315,6 +317,8 @@ def test_option_parsing():
     # A repeated option takes its last value (league.py --role-train-args relies on it).
     repeated = train.parse_args(["--name", "x", "--w-wasted-shot", "0.002", "--w-wasted-shot", "0.01"])
     assert repeated.w_wasted_shot == 0.01
+    assert train.parse_args(["--name", "x", "--w-draw", "0.25"]).w_draw == 0.25
+    assert train.parse_args(["--name", "x", "--w-terminal", "0"]).w_draw == 0.0
     init = train.parse_args(["--name", "x", "--init-from", "model:ranged_vs_tank_v1"]).init_from
     assert init == "model:ranged_vs_tank_v1"
     for bad in (["--name", "x", "--opponents", "a"], ["--name", "x", "--schedule", "0"],
@@ -322,7 +326,9 @@ def test_option_parsing():
                 ["--name", "x", "--random-box-count", "-1"], ["--name", "x", "--init-from", "teacher"],
                 ["--name", "x", "--init-from", "dqn:"], ["--name", "x", "--init-from", "model:"],
                 ["--name", "x", "--spawn", "anywhere"], ["--name", "x", "--spawn-min-distance", "-1"],
-                ["--name", "x", "--spawn-random-prob", "-0.1"], ["--name", "x", "--spawn-random-prob", "1.5"]):
+                ["--name", "x", "--spawn-random-prob", "-0.1"], ["--name", "x", "--spawn-random-prob", "1.5"],
+                ["--name", "x", "--w-draw", "-0.1"], ["--name", "x", "--w-draw", "1"],
+                ["--name", "x", "--w-terminal", "0.2", "--w-draw", "0.25"]):
         with pytest.raises(SystemExit):
             train.parse_args(bad)
     with pytest.raises(ValueError):

@@ -4,6 +4,7 @@
       + w_term * {+1 win, -1 loss, 0 draw}                       terminal step only
       - w_wasted_shot * (#OutOfRange + #Blocked shots of the learner)
       - w_time                                                   every decision step
+      - w_draw   * {1 draw, 0 otherwise}                         terminal step only
 
 HP is tracked per player from the call statistics as hp + healed - damage_taken (the Core
 reports damage already limited to the target's remaining HP and healing limited to max HP, so
@@ -11,7 +12,8 @@ this equals the Core HP; the extra max(0, .) only guards hand-built inputs). The
 an episode therefore sum to w_hp * phi_end, where phi_end = self_hp/self_max - opp_hp/opp_max
 at the end.
 phi_end always has the sign of the result (win > 0, loss < 0, draw = 0), so the episode total
-w_term * sign(phi_end) + w_hp * phi_end orders outcomes the same way as the win rules.
+w_term * sign(phi_end) + w_hp * phi_end orders outcomes the same way as the win rules. A draw
+penalty 0 <= w_draw < w_term keeps that order (a draw ends between every win and every loss).
 """
 from dataclasses import asdict, dataclass
 from typing import Dict, NamedTuple
@@ -21,6 +23,7 @@ import rloop_native as rn
 
 _P0_WIN = int(rn.MatchResult.Player0Win)
 _P1_WIN = int(rn.MatchResult.Player1Win)
+_DRAW = int(rn.MatchResult.Draw)
 _OUT_OF_RANGE = int(rn.AttackResult.OutOfRange)
 _BLOCKED = int(rn.AttackResult.Blocked)
 
@@ -31,6 +34,7 @@ class RewardWeights:
     terminal: float = 1.0
     wasted_shot: float = 0.0
     time: float = 0.0
+    draw: float = 0.0
 
     def to_dict(self) -> Dict[str, float]:
         return asdict(self)
@@ -38,7 +42,7 @@ class RewardWeights:
 
 class RewardResult(NamedTuple):
     reward: np.ndarray            # float64 [N]
-    terms: Dict[str, np.ndarray]  # 'hp', 'terminal', 'wasted_shot', 'time', each float64 [N]
+    terms: Dict[str, np.ndarray]  # 'hp', 'terminal', 'wasted_shot', 'time', 'draw', each float64 [N]
     hp_after: np.ndarray          # int64 [N, 2] tracked HP by player after this call
 
 
@@ -76,5 +80,9 @@ def compute_reward(outputs, learner_side: np.ndarray, hp_before: np.ndarray, max
 
     time_term = np.full(n, -weights.time, dtype=np.float64)
 
-    terms = {"hp": hp_term, "terminal": terminal_term, "wasted_shot": wasted_term, "time": time_term}
-    return RewardResult(hp_term + terminal_term + wasted_term + time_term, terms, hp_after)
+    drawn = np.asarray(outputs.done, dtype=bool) & (np.asarray(outputs.result) == _DRAW)
+    draw_term = -weights.draw * drawn.astype(np.float64)
+
+    terms = {"hp": hp_term, "terminal": terminal_term, "wasted_shot": wasted_term, "time": time_term,
+             "draw": draw_term}
+    return RewardResult(hp_term + terminal_term + wasted_term + time_term + draw_term, terms, hp_after)

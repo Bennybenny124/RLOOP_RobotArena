@@ -127,6 +127,9 @@ def parse_args(argv):
     g.add_argument("--w-terminal", type=float, default=1.0)
     g.add_argument("--w-wasted-shot", type=float, default=0.0)
     g.add_argument("--w-time", type=float, default=0.0)
+    g.add_argument("--w-draw", type=float, default=0.0,
+                   help="penalty of a drawn episode (timeout with equal HP fractions or double KO); "
+                        "0 <= w_draw < w_terminal keeps draws between wins and losses")
     g = p.add_argument_group("DQN")
     g.add_argument("--gamma", type=float, default=0.99)
     g.add_argument("--n-step", type=int, default=3)
@@ -158,6 +161,8 @@ def parse_args(argv):
                  "updates_per_step", "eval_interval", "eval_target_games", "eval_games", "log_interval", "threads"):
         if getattr(args, name) < 1:
             p.error(f"--{name.replace('_', '-')} must be at least 1")
+    if not 0.0 <= args.w_draw < args.w_terminal and args.w_draw != 0.0:
+        p.error("--w-draw must be at least 0 and less than --w-terminal")
     if args.random_box_count is not None and args.random_box_count < 0:
         p.error("--random-box-count must be non-negative")
     if not args.spawn_min_distance >= 0:
@@ -312,7 +317,8 @@ def main(argv=None):
     checkpoints = opponent_checkpoints(args.opponent_specs, args.matchup.split("_vs_")[1], config_to_dict(base_config))
     pool = OpponentPool({name: make_policy(spec, args.repeat, device) for name, spec in args.opponent_specs.items()},
                         args.phases)
-    weights = RewardWeights(hp=args.w_hp, terminal=args.w_terminal, wasted_shot=args.w_wasted_shot, time=args.w_time)
+    weights = RewardWeights(hp=args.w_hp, terminal=args.w_terminal, wasted_shot=args.w_wasted_shot, time=args.w_time,
+                            draw=args.w_draw)
     env = TrainEnv(args.envs, sampler, pool, weights, repeat=args.repeat, num_threads=args.threads, seed=args.seed)
 
     learner_config = LearnerConfig(gamma=args.gamma, n_step=args.n_step, double=args.double, lr=args.lr,

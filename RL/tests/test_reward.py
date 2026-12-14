@@ -44,13 +44,14 @@ def test_every_term_on_hand_built_outputs():
     np.testing.assert_array_equal(r.terms["terminal"], [0, 0, -1, -1])
     np.testing.assert_allclose(r.terms["wasted_shot"], [-0.3, -0.1, 0, 0])
     np.testing.assert_allclose(r.terms["time"], [-0.01] * 4)
+    np.testing.assert_array_equal(r.terms["draw"], [0, 0, 0, 0])
     np.testing.assert_allclose(r.reward, sum(r.terms.values()))
     np.testing.assert_array_equal(r.hp_after, [[120 * M, 180 * M], [35 * M, 110 * M], [0, 50 * M], [100 * M, 0]])
 
 
 def test_default_weights():
     w = RewardWeights()
-    assert (w.hp, w.terminal, w.wasted_shot, w.time) == (0.5, 1.0, 0.0, 0.0)
+    assert (w.hp, w.terminal, w.wasted_shot, w.time, w.draw) == (0.5, 1.0, 0.0, 0.0, 0.0)
 
 
 def test_draw_and_timeout_terminal_values():
@@ -60,6 +61,24 @@ def test_draw_and_timeout_terminal_values():
                   counts=np.zeros((2, 2, 6)))
     r = compute_reward(out, np.array([1, 1]), hp, max_hp, RewardWeights())
     np.testing.assert_array_equal(r.terms["terminal"], [0, -1])
+    np.testing.assert_array_equal(r.terms["draw"], [0, 0])
+
+
+def test_draw_penalty_only_on_finished_draws_for_both_sides():
+    max_hp = np.array([[120 * M, 200 * M]] * 5)
+    hp = np.array([[60 * M, 100 * M]] * 5)
+    # A Draw result counts only when the env is done; a running env with any result gets nothing.
+    out = outputs(done=[True, True, True, True, False], result=[DRAW, DRAW, P0_WIN, P1_WIN, DRAW],
+                  taken=[[0, 0]] * 5, healed=[[0, 0]] * 5, counts=np.zeros((5, 2, 6)))
+    weights = RewardWeights(draw=0.25)
+    r = compute_reward(out, np.array([0, 1, 0, 0, 0]), hp, max_hp, weights)
+    np.testing.assert_allclose(r.terms["draw"], [-0.25, -0.25, 0, 0, 0])
+    np.testing.assert_array_equal(r.terms["terminal"], [0, 0, 1, -1, 0])
+    np.testing.assert_allclose(r.reward, [-0.25, -0.25, 1, -1, 0])
+    # A double KO is a Draw too: both HP terms and the draw penalty apply.
+    ko = outputs(done=[True], result=[DRAW], taken=[[60 * M, 100 * M]], healed=[[0, 0]], counts=np.zeros((1, 2, 6)))
+    r = compute_reward(ko, np.array([0]), hp[:1], max_hp[:1], weights)
+    np.testing.assert_allclose(r.reward, [0.5 * (-0.5 + 0.5) - 0.25])
 
 
 def test_swapping_sides_gives_the_same_reward():
@@ -72,7 +91,7 @@ def test_swapping_sides_gives_the_same_reward():
     counts = rng.integers(0, 4, size=(n, 2, 6))
     done = rng.integers(0, 2, size=n).astype(bool)
     result = rng.choice([P0_WIN, P1_WIN, DRAW], size=n)
-    weights = RewardWeights(hp=0.5, terminal=1.0, wasted_shot=0.2, time=0.01)
+    weights = RewardWeights(hp=0.5, terminal=1.0, wasted_shot=0.2, time=0.01, draw=0.3)
     a = compute_reward(outputs(done, result, taken, healed, counts), np.zeros(n, dtype=np.int64), hp, max_hp, weights)
     swapped_result = np.where(result == P0_WIN, P1_WIN, np.where(result == P1_WIN, P0_WIN, result))
     b = compute_reward(outputs(done, swapped_result, taken[:, ::-1], healed[:, ::-1], counts[:, ::-1]),
