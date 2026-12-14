@@ -23,7 +23,7 @@ bool FArenaPresentationApiTest::RunTest(const FString&)
     TGuardValue<bool> QuarterTurn(GetMutableDefault<AArenaVisualActor>()->bAllowQuarterTurn, true);
     auto& Theme = Arena->VisualTheme;
     Theme.Tank = Theme.Scout = Theme.Ranged = ARobotVisual::StaticClass();
-    Theme.FloorTile = Theme.WallTile = Theme.WallCorner = AArenaVisualActor::StaticClass();
+    Theme.WallTile = Theme.WallCorner = AArenaVisualActor::StaticClass();
 
     FArenaMapConfig Map;
     Map.Obstacles.Reset();
@@ -161,7 +161,7 @@ bool FArenaPresentationApiTest::RunTest(const FString&)
     TestEqual(TEXT("Restart time"), Arena->GetSimulationTimeSeconds(), 0.0);
 
     // A visual failure does not invalidate the new Core match or emit Ready.
-    Theme.FloorTile = nullptr;
+    Theme.WallTile = nullptr;
     TestTrue(TEXT("Core survives missing visual"), Arena->RestartMatch());
     Expect({TEXT("OnVisualSceneCleared")});
     TestTrue(TEXT("Snapshot still valid"), Arena->HasValidSnapshot());
@@ -171,7 +171,7 @@ bool FArenaPresentationApiTest::RunTest(const FString&)
     Expect({TEXT("OnMatchStateChanged")});
     TestFalse(TEXT("Stopped snapshot invalid"), Arena->TryGetRobotPresentationState(0, State));
 
-    Theme.FloorTile = AArenaVisualActor::StaticClass();
+    Theme.WallTile = AArenaVisualActor::StaticClass();
     TestTrue(TEXT("Restart after stop"), Arena->RestartMatch());
     Expect({TEXT("OnVisualSceneReady"), TEXT("OnMatchStateChanged")});
     FArenaMapConfig Invalid = Map;

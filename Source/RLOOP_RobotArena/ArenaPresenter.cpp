@@ -97,7 +97,8 @@ bool FArenaPresenter::Build(AActor& Owner, const FArenaVisualTheme& Theme,
     if (!ArenaVisualLayout::TryBuildArenaLayout(Snapshot.width, Snapshot.height, Layout, Error))
         return Fail(Error);
 
-    int64 Total = TileCount(Layout.Floor);
+    // The level owns its floor; budget only the tiles the presenter spawns.
+    int64 Total = 0;
     for (const auto& Region : Layout.Walls) Total += TileCount(Region);
     for (const auto& Region : Layout.Corners) Total += TileCount(Region);
 
@@ -145,8 +146,7 @@ bool FArenaPresenter::Build(AActor& Owner, const FArenaVisualTheme& Theme,
         }
         return true;
     };
-    if (!CheckClass(Theme.FloorTile, TileFootprint, TEXT("Floor Tile")) ||
-        !CheckClass(Theme.WallTile, TileFootprint, TEXT("Wall Tile"), true) ||
+    if (!CheckClass(Theme.WallTile, TileFootprint, TEXT("Wall Tile"), true) ||
         !CheckClass(Theme.WallCorner, TileFootprint, TEXT("Wall Corner"), true))
         return Fail(Error);
     for (int32 Slot = 0; Slot < 2; ++Slot)
@@ -175,9 +175,6 @@ bool FArenaPresenter::Build(AActor& Owner, const FArenaVisualTheme& Theme,
     };
 
     TArray<FTransform> Tiles;
-    AppendTiles(Layout.Floor, Tiles);
-    if (!SpawnTiles(Theme.FloorTile, FVector2D::ZeroVector, TEXT("Floor"), Tiles)) return Fail(Error);
-    Tiles.Reset();
     for (const auto& Region : Layout.Walls) AppendTiles(Region, Tiles);
     if (!SpawnTiles(Theme.WallTile, FVector2D::ZeroVector, TEXT("Walls"), Tiles)) return Fail(Error);
     Tiles.Reset();
