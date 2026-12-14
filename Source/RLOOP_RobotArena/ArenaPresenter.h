@@ -22,8 +22,6 @@ struct FArenaVisualTheme
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cover")
     TSubclassOf<AArenaVisualActor> FixedCoverTile;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Environment")
-    TSubclassOf<AArenaVisualActor> FloorTile;
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Environment")
     TSubclassOf<AArenaVisualActor> WallTile;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Environment")
     TSubclassOf<AArenaVisualActor> WallCorner;

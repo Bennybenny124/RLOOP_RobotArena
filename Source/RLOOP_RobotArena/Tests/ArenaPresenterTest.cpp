@@ -99,10 +99,13 @@ bool FArenaSnapshotPresenterTest::RunTest(const FString&)
     Theme.Tank = ARobotVisual::StaticClass();
     Theme.Scout = ARobotVisual::StaticClass();
     Theme.Ranged = ARobotVisual::StaticClass();
-    Theme.FloorTile = AArenaVisualActor::StaticClass();
     Theme.WallTile = AArenaVisualActor::StaticClass();
     Theme.WallCorner = AArenaVisualActor::StaticClass();
     Theme.FixedCoverTile = AArenaVisualActor::StaticClass();
+
+    // A level-authored floor is not part of the presenter's owned scene.
+    TWeakObjectPtr<AActor> LevelFloor = World->SpawnActor<AActor>();
+    TestTrue(TEXT("Level floor exists"), LevelFloor.IsValid());
 
     rloop::ArenaConfig Config;
     Config.map.randomBoxCount = 0; // This fixture has no movable-cover visual class.
@@ -116,14 +119,14 @@ bool FArenaSnapshotPresenterTest::RunTest(const FString&)
         const auto Initial = Core.state();
         if (TestTrue(TEXT("Build scene"), Presenter.Build(*Owner, Theme, Initial)))
         {
-            TestEqual(TEXT("Seven actors (three batches, two fixed covers, two robots)"), Presenter.GetActorCount(), 7);
+            TestEqual(TEXT("Six actors (two boundary batches, two fixed covers, two robots)"), Presenter.GetActorCount(), 6);
             auto* Fixed = Presenter.GetObstacleVisual(1);
             if (TestNotNull(TEXT("Fixed cover ID 1"), Fixed))
                 TestEqual(TEXT("Nine tiles under one fixed cover actor"), Fixed->GetTileInstanceCount(), 9);
             int32 InstanceCount = 0;
             for (TActorIterator<AArenaVisualActor> It(World); It; ++It)
                 if (It->GetOwner() == Owner) InstanceCount += It->GetTileInstanceCount();
-            TestEqual(TEXT("209 static tile instances"), InstanceCount, 209);
+            TestEqual(TEXT("66 generated static tile instances (no floor)"), InstanceCount, 66);
             auto* Robot = Presenter.GetRobotVisual(0);
             if (TestNotNull(TEXT("Player 0 actor"), Robot))
             {
@@ -158,12 +161,12 @@ bool FArenaSnapshotPresenterTest::RunTest(const FString&)
                 Tiny.robots[0].position.x += 1e-8;
                 Presenter.Update(Initial, Tiny, 1.0);
                 TestTrue(TEXT("Tiny movement keeps scene"), Presenter.IsReady());
-                TestEqual(TEXT("All actors retained"), Presenter.GetActorCount(), 7);
+                TestEqual(TEXT("All actors retained"), Presenter.GetActorCount(), 6);
             }
             TWeakObjectPtr<ARobotVisual> OldRobot = Presenter.GetRobotVisual(0);
             TestTrue(TEXT("Rebuild"), Presenter.Build(*Owner, Theme, Initial));
             TestFalse(TEXT("Old visual removed"), OldRobot.IsValid());
-            TestEqual(TEXT("No duplicate tracked actors"), Presenter.GetActorCount(), 7);
+            TestEqual(TEXT("No duplicate tracked actors"), Presenter.GetActorCount(), 6);
             if (auto* Removed = Presenter.GetRobotVisual(0))
             {
                 Removed->Destroy();
@@ -176,10 +179,10 @@ bool FArenaSnapshotPresenterTest::RunTest(const FString&)
         }
 
         auto InvalidTheme = Theme;
-        InvalidTheme.FloorTile = nullptr;
+        InvalidTheme.WallTile = nullptr;
         TestFalse(TEXT("Missing required class fails"), Presenter.Build(*Owner, InvalidTheme, Initial));
         TestFalse(TEXT("Scene invalid"), Presenter.IsReady());
-        TestTrue(TEXT("Useful error"), Presenter.GetLastError().Contains(TEXT("Floor Tile")));
+        TestTrue(TEXT("Useful error"), Presenter.GetLastError().Contains(TEXT("Wall Tile")));
         TestEqual(TEXT("No partial scene"), Presenter.GetActorCount(), 0);
         auto OffGrid = Initial;
         OffGrid.width += 1;
@@ -189,12 +192,16 @@ bool FArenaSnapshotPresenterTest::RunTest(const FString&)
         TooLarge.width = 20000;
         TooLarge.height = 20000;
         TooLarge.obstacles.clear();
+        TestTrue(TEXT("Floor cells do not count toward generated tile budget"), Presenter.Build(*Owner, Theme, TooLarge));
+        TooLarge.width = 1000000;
+        TooLarge.height = 1000000;
         TestFalse(TEXT("Budget before spawn"), Presenter.Build(*Owner, Theme, TooLarge));
         TestTrue(TEXT("Budget diagnostic"), Presenter.GetLastError().Contains(TEXT("limit")));
         TestTrue(TEXT("Recover scene"), Presenter.Build(*Owner, Theme, Initial));
         Presenter.Clear();
         TestEqual(TEXT("Stop clears scene"), Presenter.GetActorCount(), 0);
         TestFalse(TEXT("Stop clears ready"), Presenter.IsReady());
+        TestTrue(TEXT("Level floor survives rebuild and stop"), LevelFloor.IsValid());
     }
     Presenter.Clear();
     Defaults->bAllowQuarterTurn = bOldQuarterTurn;
