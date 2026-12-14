@@ -26,6 +26,12 @@
 
 Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界線為 ±width/2、±height/2。已提供三種角色配置、18 actions、swept AABB 碰撞與箱組推動、同步 hitscan 戰鬥、固定精度 HP／回血與勝負判定。每個 AArena 管理一場對戰，直接持有 CoreArena、雙方持久 Controller 與固定步長計時，提供開始／重啟／暫停／繼續／停止與狀態、結果、錯誤查詢。Snapshot Presenter 由 AArena 持有，依成功 reset 後的唯讀 snapshot 生成視覺 Actor、以 render frame 單向同步機器人與可移動箱子的 XY 位置；可選擇純視覺插值。初始化後不再設定旋轉或縮放，不讀回 Transform 驗證；靜態拼接物件不更新，砲口與動畫由 Blueprint／Rig／視覺邏輯獨立控制。AArena 提供 Blueprint 唯讀機器人狀態（位置、實際速度、角色、一般 HP、冷卻秒數、存活）、模擬秒數與世代 ID，以及視覺場景建立／清除、比賽狀態改變與已提交戰鬥事件批次通知；BP_Arena 可於場景建立完成後取得兩台 Robot Visual 並自行串接對手參考。事件按提交順序通知，不得在 callback 內重入比賽生命週期操作。Debug presentation 讀取已提交的唯讀 snapshots 與逐 tick 有序事件，不驅動 Core；ARobot 提供鍵盤 action 轉換。未來重播可由 Controller 提供已記錄的逐 tick actions，序列化仍屬 #8。正式地圖格線與物件 footprint 見 §1.2.1；其餘暫定幾何及數值列於 v2 契約，並非正式角色平衡。跨模組 replay 序列化／驗證仍屬 #8。
 
+#### UE5 Blueprint 基礎呈現（#83）
+
+`Content/Arena.umap` 為目前 Editor 啟動與遊戲預設關卡。專案內含 `BP_Arena`、共用 `BP_BaseRobot`、三種機器人、箱子與牆／轉角／固定掩體 Blueprint、`BP_LaserBeam`、`BP_TrackingLight` 及其模型與材質。基礎呈現採對手朝向／武器追蹤、帶阻尼的追蹤聚光燈與簡易雷射；地板與固定燈光由關卡持有，機器人、箱子與外牆／掩體由 Presenter 建立。重新開始時重新取得 Robot 參考，不由視覺層修改 Core 位置、碰撞或戰鬥判定。雷射須採用已提交事件的 `To`，冷卻中不播放新射擊。
+
+維持 BeginPlay 自動開局、R 重啟等既有簡單生命週期。進階開火／受傷／回血／死亡特效與音效屬 #34 後續工作；正式選單、地圖流程與 HUD 仍屬獨立 Issues。實際 Blueprint 接線、素材授權及 UE5.6 PIE 驗證以 PR 檢查紀錄為準。
+
 ### 1.2 競技場
 
 - 有界 2D 平面，邊界為牆
