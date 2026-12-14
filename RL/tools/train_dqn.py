@@ -3,7 +3,8 @@
 Writes runs/<name>/config.json (resolved settings), metrics.jsonl (one JSON object per line:
 "train" records every --log-interval decisions, "eval" records every --eval-interval
 decisions and at the end), last.pt and best.pt ("best" = highest win rate against the
---eval-target opponent, ties broken by mean phi_end). With --init-from the network starts from
+--eval-target opponent, ties broken by mean phi_end; with --eval-select, the highest weighted score
+rate over the listed opponents). With --init-from the network starts from
 the weights of a checkpoint and is also evaluated at decision 0. Run with the module on the path, e.g.
 
   RLOOP_NATIVE_DIR=<build>/python python RL/tools/train_dqn.py --name first_run --threads 4
@@ -61,6 +62,35 @@ def parse_schedule(text):
     return phases
 
 
+def parse_selection(text, opponents):
+    """'a=0.5,b=0.25' -> {"a": 0.5, "b": 0.25}: positive weights of pool opponents."""
+    out = {}
+    for item in text.split(","):
+        name, sep, value = item.partition("=")
+        try:
+            weight = float(value)
+        except ValueError:
+            weight = 0.0
+        if not sep or name not in opponents or name in out or not weight > 0:
+            raise ValueError(f"invalid --eval-select entry {item!r}; expected unique opponent=positive weight")
+        out[name] = weight
+    return out
+
+
+def selection_key(results, args):
+    """Sort key of an evaluation for best.pt: (win rate, mean phi_end) against --eval-target, or
+    with --eval-select the weighted means of the score rate (wins plus half the draws) and of
+    phi_end over the listed opponents."""
+    if args.eval_select is None:
+        target = results[args.eval_target]
+        return target["win_rate"], target["phi_end_mean"]
+    total = sum(args.selection.values())
+    score = sum(w * (results[n]["win"] + 0.5 * results[n]["draw"]) / results[n]["matches"]
+                for n, w in args.selection.items()) / total
+    phi = sum(w * results[n]["phi_end_mean"] for n, w in args.selection.items()) / total
+    return score, phi
+
+
 def parse_args(argv):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     g = p.add_argument_group("run")
@@ -78,7 +108,16 @@ def parse_args(argv):
     g.add_argument("--matchup", default="ranged_vs_tank")
     g.add_argument("--envs", type=int, default=64)
     g.add_argument("--repeat", type=int, default=6)
-    g.add_argument("--jitter-cm", type=float, default=30.0, help="spawn jitter for training and evaluation")
+    g.add_argument("--jitter-cm", type=float, default=30.0,
+                   help="spawn jitter for evaluation, and for training with --spawn fixed")
+    g.add_argument("--spawn", choices=("fixed", "random", "mixed"), default="fixed",
+                   help="training spawns: the map's mirrored spawns with --jitter-cm, both robots anywhere "
+                        "clear of obstacles, or per episode random with --spawn-random-prob and fixed otherwise "
+                        "(evaluation always uses the fixed spawns)")
+    g.add_argument("--spawn-min-distance", type=float, default=300.0,
+                   help="minimum distance in cm between the two robots with random spawns")
+    g.add_argument("--spawn-random-prob", type=float, default=0.5,
+                   help="share of the episodes with random spawns with --spawn mixed")
     g.add_argument("--max-ticks", type=int, default=None, help="override the Core default match length")
     g.add_argument("--random-box-count", type=int, default=None,
                    help="override the Core default number of seeded random boxes (0 disables them)")
@@ -88,6 +127,9 @@ def parse_args(argv):
     g.add_argument("--w-terminal", type=float, default=1.0)
     g.add_argument("--w-wasted-shot", type=float, default=0.0)
     g.add_argument("--w-time", type=float, default=0.0)
+    g.add_argument("--w-draw", type=float, default=0.0,
+                   help="penalty of a drawn episode (timeout with equal HP fractions or double KO); "
+                        "0 <= w_draw < w_terminal keeps draws between wins and losses")
     g = p.add_argument_group("DQN")
     g.add_argument("--gamma", type=float, default=0.99)
     g.add_argument("--n-step", type=int, default=3)
@@ -109,6 +151,8 @@ def parse_args(argv):
     g = p.add_argument_group("evaluation and logging")
     g.add_argument("--eval-interval", type=int, default=100_000)
     g.add_argument("--eval-target", default="teacher", help="opponent name that selects best.pt")
+    g.add_argument("--eval-select", default=None, metavar="NAME=WEIGHT,...",
+                   help="select best.pt by the weighted score rate over these opponents instead")
     g.add_argument("--eval-target-games", type=int, default=50, help="seeds (x2 sides) against the target")
     g.add_argument("--eval-games", type=int, default=20, help="seeds (x2 sides) against every other opponent")
     g.add_argument("--log-interval", type=int, default=10_000)
@@ -117,8 +161,14 @@ def parse_args(argv):
                  "updates_per_step", "eval_interval", "eval_target_games", "eval_games", "log_interval", "threads"):
         if getattr(args, name) < 1:
             p.error(f"--{name.replace('_', '-')} must be at least 1")
+    if not 0.0 <= args.w_draw < args.w_terminal and args.w_draw != 0.0:
+        p.error("--w-draw must be at least 0 and less than --w-terminal")
     if args.random_box_count is not None and args.random_box_count < 0:
         p.error("--random-box-count must be non-negative")
+    if not args.spawn_min_distance >= 0:
+        p.error("--spawn-min-distance must be non-negative")
+    if not 0 <= args.spawn_random_prob <= 1:
+        p.error("--spawn-random-prob must be in [0, 1]")
     try:
         args.opponent_specs = parse_opponents(args.opponents)
         args.phases = parse_schedule(args.schedule)
@@ -126,6 +176,10 @@ def parse_args(argv):
         p.error(str(error))
     if args.eval_target not in args.opponent_specs:
         p.error(f"--eval-target {args.eval_target!r} is not one of the opponents")
+    try:
+        args.selection = None if args.eval_select is None else parse_selection(args.eval_select, args.opponent_specs)
+    except ValueError as error:
+        p.error(str(error))
     if args.init_from is not None:
         kind, _, arg = args.init_from.partition(":")
         if kind not in ("dqn", "model") or not arg:
@@ -257,11 +311,14 @@ def main(argv=None):
 
     torch.manual_seed(args.seed)
     rng_explore, rng_sample = (np.random.default_rng(s) for s in np.random.SeedSequence(args.seed).spawn(2))
-    sampler = ScenarioSampler(args.matchup, jitter_cm=args.jitter_cm, base_config=base_config)
+    sampler = ScenarioSampler(args.matchup, jitter_cm=args.jitter_cm, base_config=base_config, spawn=args.spawn,
+                              min_spawn_distance_cm=args.spawn_min_distance,
+                              random_spawn_prob=args.spawn_random_prob)
     checkpoints = opponent_checkpoints(args.opponent_specs, args.matchup.split("_vs_")[1], config_to_dict(base_config))
     pool = OpponentPool({name: make_policy(spec, args.repeat, device) for name, spec in args.opponent_specs.items()},
                         args.phases)
-    weights = RewardWeights(hp=args.w_hp, terminal=args.w_terminal, wasted_shot=args.w_wasted_shot, time=args.w_time)
+    weights = RewardWeights(hp=args.w_hp, terminal=args.w_terminal, wasted_shot=args.w_wasted_shot, time=args.w_time,
+                            draw=args.w_draw)
     env = TrainEnv(args.envs, sampler, pool, weights, repeat=args.repeat, num_threads=args.threads, seed=args.seed)
 
     learner_config = LearnerConfig(gamma=args.gamma, n_step=args.n_step, double=args.double, lr=args.lr,
@@ -278,7 +335,7 @@ def main(argv=None):
                           net_config.vec_size)
     commit = git_commit()
 
-    config = {k: v for k, v in vars(args).items() if k not in ("opponent_specs", "phases")}
+    config = {k: v for k, v in vars(args).items() if k not in ("opponent_specs", "phases", "selection")}
     config.update({
         "resolved": {
             "device": str(device), "opponent_pool": pool.describe(), "opponent_specs": args.opponent_specs,
@@ -318,16 +375,18 @@ def main(argv=None):
         nonlocal best_key, last_eval_at
         t0 = time.perf_counter()
         results = evaluate(policy, args, base_config, device)
-        target = results[args.eval_target]
-        key = (target["win_rate"], target["phi_end_mean"])
+        key = selection_key(results, args)
         is_best = best_key is None or key > best_key
         save_checkpoint(os.path.join(run_dir, "last.pt"), learner.online, metadata())
         if is_best:
             best_key = key
             save_checkpoint(os.path.join(run_dir, "best.pt"), learner.online, metadata())
         last_eval_at = env.decisions
-        log({"kind": "eval", "decisions": env.decisions, "updates": learner.updates, "best": is_best,
-             "seconds": time.perf_counter() - t0, "elapsed": time.perf_counter() - start, "opponents": results})
+        record = {"kind": "eval", "decisions": env.decisions, "updates": learner.updates, "best": is_best,
+                  "seconds": time.perf_counter() - t0, "elapsed": time.perf_counter() - start, "opponents": results}
+        if args.eval_select is not None:
+            record["selection"] = {"score": key[0], "phi_end_mean": key[1]}
+        log(record)
         summary = "  ".join(f"{n} {r['win']}/{r['loss']}/{r['draw']} phi {r['phi_end_mean']:+.3f}"
                             for n, r in results.items())
         print(f"[eval {env.decisions}] {summary}{'  (best)' if is_best else ''}", flush=True)

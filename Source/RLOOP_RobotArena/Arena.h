@@ -199,7 +199,8 @@ private:
     void NotifyLifecycle(EArenaMatchState PreviousState, bool bHadScene,
                          int64 OldGeneration, bool bSceneCreated);
     void NotifyStateChanged(EArenaMatchState PreviousState);
-    void NotifyCombatEvents();
+    void AppendCombatEvents(const FArenaTickEvents& TickEvents, TArray<FArenaCombatEvent>& Events);
+    void NotifyCombatEvents(const TArray<FArenaCombatEvent>& Events);
 
 #if WITH_DEV_AUTOMATION_TESTS
     // Native observation of the same dispatch sites, without binary BP test assets.

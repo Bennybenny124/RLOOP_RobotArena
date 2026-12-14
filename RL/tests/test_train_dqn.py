@@ -31,7 +31,7 @@ def test_cpu_smoke_run_writes_outputs_and_the_checkpoint_plays(tmp_path):
          "--decisions", "1024", "--envs", "8", "--max-ticks", "600", "--buffer-size", "2000",
          "--learning-starts", "256", "--batch-size", "32", "--target-update", "10", "--eval-interval", "512",
          "--eval-target-games", "2", "--eval-games", "1", "--log-interval", "256", "--seed", "3",
-         "--random-box-count", "2"],
+         "--random-box-count", "2", "--w-draw", "0.25"],
         capture_output=True, text=True, env=os.environ.copy(), check=True)
     run = tmp_path / "smoke"
     config = json.loads((run / "config.json").read_text())
@@ -53,6 +53,8 @@ def test_cpu_smoke_run_writes_outputs_and_the_checkpoint_plays(tmp_path):
         network, meta = load_checkpoint(str(run / name), repeat=6)
         assert meta["matchup"] == "ranged_vs_tank" and meta["n_step"] == 3 and meta["gamma"] == 0.99
         assert meta["arena"] == arena
+        assert meta["reward_weights"] == {"hp": 0.5, "terminal": 1.0, "wasted_shot": 0.0, "time": 0.0, "draw": 0.25}
+    assert config["w_draw"] == 0.25
     assert load_checkpoint(str(run / "last.pt"))[1]["decisions"] == 1024
     assert isinstance(make_policy(f"dqn:{run / 'best.pt'}", repeat=6), QPolicy)
     with pytest.raises(ValueError):
@@ -97,7 +99,7 @@ def test_a_frozen_dqn_opponent_is_recorded_with_its_provenance(tmp_path):
     result = subprocess.run(
         [sys.executable, TRAIN, "--name", "vs_frozen", "--runs-root", str(tmp_path), "--matchup", "tank_vs_ranged",
          "--opponents", f"frozen=dqn:{frozen},idle=constant:0", "--schedule", "0:frozen=1,idle=1",
-         "--eval-target", "frozen"] + SMALL_RUN,
+         "--eval-target", "frozen", "--eval-select", "frozen=3,idle=1"] + SMALL_RUN,
         capture_output=True, text=True, env=os.environ.copy(), check=True)
     assert "warning" not in result.stderr  # same arena, opponent plays the role it was trained for
     run = tmp_path / "vs_frozen"
@@ -109,6 +111,12 @@ def test_a_frozen_dqn_opponent_is_recorded_with_its_provenance(tmp_path):
     assert meta["matchup"] == "tank_vs_ranged" and meta["opponent_checkpoints"] == expected
     evals = [json.loads(line) for line in (run / "metrics.jsonl").read_text().splitlines() if '"eval"' in line]
     assert evals[-1]["opponents"]["frozen"]["matches"] == 2
+    # best.pt selected by the weighted score rate over frozen (3) and idle (1).
+    assert config["eval_select"] == "frozen=3,idle=1" and "selection" not in config
+    for e in evals:
+        r = e["opponents"]
+        score = sum(w * (r[n]["win"] + 0.5 * r[n]["draw"]) / r[n]["matches"] for n, w in (("frozen", 3), ("idle", 1)))
+        assert e["selection"]["score"] == pytest.approx(score / 4)
 
 
 def test_checkpoint_warnings_for_role_and_arena(tmp_path):
@@ -277,6 +285,18 @@ def test_mirror_smoke_run_records_the_option(tmp_path):
     assert train[-1]["buffer_size"] > 256 + 64
 
 
+@pytest.mark.parametrize("mode", ["random", "mixed"])
+def test_random_spawn_smoke_run_records_the_option(tmp_path, mode):
+    subprocess.run([sys.executable, TRAIN, "--name", "spawn", "--runs-root", str(tmp_path), "--spawn", mode,
+                    "--spawn-min-distance", "400", "--spawn-random-prob", "0.25", "--opponents", "idle=constant:0",
+                    "--schedule", "0:idle=1", "--eval-target", "idle"] + SMALL_RUN,
+                   capture_output=True, text=True, env=os.environ.copy(), check=True)
+    config = json.loads((tmp_path / "spawn" / "config.json").read_text())
+    assert config["spawn"] == mode and config["spawn_min_distance"] == 400.0
+    assert config["spawn_random_prob"] == 0.25
+    assert (tmp_path / "spawn" / "best.pt").exists()
+
+
 def test_option_parsing():
     train = load_train_module()
     assert train.parse_opponents("a=teacher,b=random:3") == {"a": "teacher", "b": "random:3"}
@@ -288,14 +308,39 @@ def test_option_parsing():
                            (1_000_000, {"teacher": 2.0, "random": 1.0, "idle": 1.0})]
     assert not train.parse_args(["--name", "x", "--no-double"]).double
     assert not args.mirror and train.parse_args(["--name", "x", "--mirror"]).mirror
-    assert args.init_from is None
+    assert args.init_from is None and args.w_draw == 0.0
+    assert args.spawn == "fixed" and args.spawn_min_distance == 300.0
+    spawn = train.parse_args(["--name", "x", "--spawn", "random", "--spawn-min-distance", "250"])
+    assert spawn.spawn == "random" and spawn.spawn_min_distance == 250.0 and spawn.spawn_random_prob == 0.5
+    mixed = train.parse_args(["--name", "x", "--spawn", "mixed", "--spawn-random-prob", "0.3"])
+    assert mixed.spawn == "mixed" and mixed.spawn_random_prob == 0.3
+    # A repeated option takes its last value (league.py --role-train-args relies on it).
+    repeated = train.parse_args(["--name", "x", "--w-wasted-shot", "0.002", "--w-wasted-shot", "0.01"])
+    assert repeated.w_wasted_shot == 0.01
+    assert train.parse_args(["--name", "x", "--w-draw", "0.25"]).w_draw == 0.25
+    assert train.parse_args(["--name", "x", "--w-terminal", "0"]).w_draw == 0.0
     init = train.parse_args(["--name", "x", "--init-from", "model:ranged_vs_tank_v1"]).init_from
     assert init == "model:ranged_vs_tank_v1"
     for bad in (["--name", "x", "--opponents", "a"], ["--name", "x", "--schedule", "0"],
                 ["--name", "x", "--eval-target", "nobody"], ["--name", "x", "--envs", "0"],
                 ["--name", "x", "--random-box-count", "-1"], ["--name", "x", "--init-from", "teacher"],
-                ["--name", "x", "--init-from", "dqn:"], ["--name", "x", "--init-from", "model:"]):
+                ["--name", "x", "--init-from", "dqn:"], ["--name", "x", "--init-from", "model:"],
+                ["--name", "x", "--spawn", "anywhere"], ["--name", "x", "--spawn-min-distance", "-1"],
+                ["--name", "x", "--spawn-random-prob", "-0.1"], ["--name", "x", "--spawn-random-prob", "1.5"],
+                ["--name", "x", "--w-draw", "-0.1"], ["--name", "x", "--w-draw", "1"],
+                ["--name", "x", "--w-terminal", "0.2", "--w-draw", "0.25"]):
         with pytest.raises(SystemExit):
             train.parse_args(bad)
     with pytest.raises(ValueError):
         make_policy("dqn:")
+    # --eval-select: weighted score rate (draw = half), ties broken by the weighted phi_end.
+    sel = train.parse_args(["--name", "x", "--eval-target", "random", "--eval-select", "teacher=1,random=3"])
+    assert sel.selection == {"teacher": 1.0, "random": 3.0} and args.eval_select is None
+    results = {"teacher": {"win": 2, "loss": 1, "draw": 1, "matches": 4, "win_rate": 0.5, "phi_end_mean": 0.2},
+               "random": {"win": 1, "loss": 0, "draw": 3, "matches": 4, "win_rate": 0.25, "phi_end_mean": 0.4},
+               "idle": {"win": 4, "loss": 0, "draw": 0, "matches": 4, "win_rate": 1.0, "phi_end_mean": 1.0}}
+    assert train.selection_key(results, sel) == pytest.approx(((0.625 + 3 * 0.625) / 4, (0.2 + 3 * 0.4) / 4))
+    assert train.selection_key(results, args) == (0.5, 0.2)  # default: win rate against the target (teacher)
+    for bad in ("nobody=1", "teacher=0", "teacher=-1", "teacher", "teacher=x", "teacher=1,teacher=2"):
+        with pytest.raises(SystemExit):
+            train.parse_args(["--name", "x", "--eval-select", bad])

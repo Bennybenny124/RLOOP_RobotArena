@@ -63,10 +63,12 @@ struct RLOOP_ROBOTARENA_API FArenaCombatEvent
     UPROPERTY(BlueprintReadOnly, Category = "Combat")
     int32 TargetSlot = INDEX_NONE;
 
+    // Presentation result: fixed cover on an out-of-range ray takes priority here only.
     UPROPERTY(BlueprintReadOnly, Category = "Combat")
     EArenaAttackResult AttackResult = EArenaAttackResult::None;
 
-    // Committed Core ground-plane endpoints in cm, not mesh sockets.
+    // Committed ground-plane endpoints in cm, not mesh sockets; for Blocked,
+    // To is the nearest fixed-cover entry, even beyond the nominal attack range.
     UPROPERTY(BlueprintReadOnly, Category = "Combat")
     FVector From = FVector::ZeroVector;
 

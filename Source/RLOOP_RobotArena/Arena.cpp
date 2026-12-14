@@ -7,6 +7,7 @@
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Robot.h"
+#include "CoreCombat.h"
 #include "CoreTankTeacher.h"
 #include "CoreScoutTeacher.h"
 #include "CoreRangedTeacher.h"
@@ -314,35 +315,59 @@ void AArena::NotifyStateChanged(EArenaMatchState PreviousState)
     OnMatchStateChanged(PreviousState, MatchState, GetMatchGenerationId());
 }
 
-void AArena::NotifyCombatEvents()
+void AArena::AppendCombatEvents(const FArenaTickEvents& TickEvents, TArray<FArenaCombatEvent>& Events)
 {
-    TArray<FArenaCombatEvent> Events;
-    for (const auto& TickEvents : AdvancedTicks)
-        for (const auto& Event : TickEvents.Events)
-        {
-            if (Event.kind != rloop::EventKind::Attack && Event.kind != rloop::EventKind::Healed)
-                continue;
-            if (Event.player >= CurrentSnapshot.robots.size()) continue;
+    // CurrentSnapshot is this tick's committed post-movement state, not the
+    // final snapshot of a multi-tick advance. Never modify the raw Core events.
+    for (const auto& Event : TickEvents.Events)
+    {
+        if (Event.kind != rloop::EventKind::Attack && Event.kind != rloop::EventKind::Healed)
+            continue;
+        if (Event.player >= CurrentSnapshot.robots.size()) continue;
 
-            FArenaCombatEvent& Out = Events.AddDefaulted_GetRef();
-            Out.Tick = static_cast<int64>(TickEvents.Tick);
-            Out.PlayerSlot = static_cast<int32>(Event.player);
-            Out.From = ToPresentationVector(Event.from);
-            Out.To = ToPresentationVector(Event.to);
-            if (Event.kind == rloop::EventKind::Attack)
+        auto VisualEvent = Event;
+        if (Event.kind == rloop::EventKind::Attack &&
+            Event.resultCode == rloop::AttackResult::OutOfRange)
+        {
+            // Presentation-only precedence: show the nearest fixed cover on
+            // the full shooter-to-target segment, even beyond attack range.
+            // Reuse Core LOS geometry; do not change damage or RL event codes.
+            const auto& Target = CurrentSnapshot.robots[1 - Event.player].position;
+            const auto Los = rloop::computeLineOfSight(Event.from, Target, CurrentSnapshot.obstacles);
+            if (Los.blockedByFixed)
             {
-                Out.Type = EArenaCombatEventType::Attack;
-                Out.TargetSlot = 1 - Out.PlayerSlot;
-                Out.AttackResult = ToPresentationAttackResult(Event.resultCode);
-                Out.ActualDamage = ToPresentationHP(Event.actualDamage);
-            }
-            else
-            {
-                Out.Type = EArenaCombatEventType::Healed;
-                Out.TargetSlot = Out.PlayerSlot;
-                Out.HealedHP = ToPresentationHP(Event.healed);
+                VisualEvent.resultCode = rloop::AttackResult::Blocked;
+                VisualEvent.to = {
+                    Event.from.x + (Target.x - Event.from.x) * Los.fixedEntry,
+                    Event.from.y + (Target.y - Event.from.y) * Los.fixedEntry
+                };
             }
         }
+
+        DebugPresentation.Consume(VisualEvent);
+        FArenaCombatEvent& Out = Events.AddDefaulted_GetRef();
+        Out.Tick = static_cast<int64>(TickEvents.Tick);
+        Out.PlayerSlot = static_cast<int32>(VisualEvent.player);
+        Out.From = ToPresentationVector(VisualEvent.from);
+        Out.To = ToPresentationVector(VisualEvent.to);
+        if (VisualEvent.kind == rloop::EventKind::Attack)
+        {
+            Out.Type = EArenaCombatEventType::Attack;
+            Out.TargetSlot = 1 - Out.PlayerSlot;
+            Out.AttackResult = ToPresentationAttackResult(VisualEvent.resultCode);
+            Out.ActualDamage = ToPresentationHP(VisualEvent.actualDamage);
+        }
+        else
+        {
+            Out.Type = EArenaCombatEventType::Healed;
+            Out.TargetSlot = Out.PlayerSlot;
+            Out.HealedHP = ToPresentationHP(VisualEvent.healed);
+        }
+    }
+}
+
+void AArena::NotifyCombatEvents(const TArray<FArenaCombatEvent>& Events)
+{
     if (Events.IsEmpty()) return;
 #if WITH_DEV_AUTOMATION_TESTS
     if (TestPresentationObserver) TestPresentationObserver(FName(TEXT("OnCombatEventsCommitted")), GetMatchGenerationId(), Events);
@@ -385,6 +410,7 @@ void AArena::AdvanceMatch(double DeltaTime, const rloop::ActionsV2& LocalActions
     KeyboardActions = LocalActions;
     Accumulator += FMath::IsFinite(DeltaTime) ? FMath::Clamp(DeltaTime, 0.0, 0.25) : 0.0;
     const double Dt = 1.0 / MatchConfig.tickRateHz;
+    TArray<FArenaCombatEvent> CombatEvents;
     while (Accumulator >= Dt)
     {
         auto Step = rloop::stepControllers(Simulation, *Controllers[0], *Controllers[1]);
@@ -397,6 +423,7 @@ void AArena::AdvanceMatch(double DeltaTime, const rloop::ActionsV2& LocalActions
         PreviousSnapshot = std::move(CurrentSnapshot);
         CurrentSnapshot = std::move(Step.state);
         AdvancedTicks.push_back({CurrentSnapshot.tick, std::move(Step.events)});
+        AppendCombatEvents(AdvancedTicks.back(), CombatEvents);
         if (Simulation.isTerminal())
         {
             MatchState = EArenaMatchState::Finished;
@@ -407,10 +434,7 @@ void AArena::AdvanceMatch(double DeltaTime, const rloop::ActionsV2& LocalActions
         }
     }
     KeyboardActions = {};
-    for (const auto& TickEvents : AdvancedTicks)
-        for (const auto& Event : TickEvents.Events)
-            DebugPresentation.Consume(Event);
-    NotifyCombatEvents();
+    NotifyCombatEvents(CombatEvents);
     NotifyStateChanged(PreviousState);
 }
 
