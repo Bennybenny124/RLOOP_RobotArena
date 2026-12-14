@@ -4,7 +4,7 @@ Generation 0 is the latest registered agent of each role (or --start). Generatio
 the two roles in turn, each fine-tuned from the previous generation of its role (--init-from)
 with mirror augmentation (with --start ROLE=scratch, generation 0 of that role is its native
 teacher and the role's first generation trains from a random network for --scratch-decisions,
-with --scratch-train-args when given),
+with --scratch-train-args when given; --role-train-args adds options to every generation of one role),
 against an opponent pool weighted by prioritized fictitious self-play
 (rloop_rl.league) from the cross-play matrix, with a floor for the older agents of the other role;
 best.pt is selected by the score rate against the newest opponent generation and, with
@@ -82,6 +82,9 @@ def parse_args(argv):
     p.add_argument("--scratch-train-args", default=None,
                    help="extra train_dqn.py options of the generations that start from scratch, instead of "
                         "--train-args (default: --train-args)")
+    p.add_argument("--role-train-args", action="append", default=[], metavar="ROLE=ARGS",
+                   help="extra train_dqn.py options for every generation of ROLE, appended after --train-args or "
+                        "--scratch-train-args so they take precedence (repeatable, once per role)")
     p.add_argument("--no-plot", action="store_true", help="no heat maps in the per-generation analysis")
     args = p.parse_args(argv)
     if not LABEL.match(args.name):
@@ -120,6 +123,19 @@ def parse_args(argv):
             p.error(f"--gen-decisions {item!r}: GEN and N must be at least 1")
         per_gen[gen] = n
     args.gen_decisions = per_gen
+    per_role = {}
+    for item in args.role_train_args:
+        role, sep, extra = item.partition("=")
+        if not sep or role not in args.roles:
+            p.error(f"--role-train-args {item!r}: expected ROLE=ARGS with ROLE one of {args.roles}")
+        if role in per_role:
+            p.error(f"--role-train-args: {role} given twice")
+        try:
+            shlex.split(extra)
+        except ValueError as error:
+            p.error(f"--role-train-args {item!r}: {error}")
+        per_role[role] = extra
+    args.role_train_args = per_role
     return args
 
 
@@ -261,6 +277,8 @@ def run_league(args, train=run_train, cross_play=run_cross_play, traces=run_trac
                 "scratch_decisions": args.scratch_decisions, "envs": args.envs, "seeds": args.seeds, "floors": floors,
                 "select_history_weight": args.select_history_weight, "recipe": RECIPE, "train_args": args.train_args,
                 "scratch_train_args": args.scratch_train_args}
+    if args.role_train_args:  # only when given, so leagues started before the option still resume
+        settings["role_train_args"] = args.role_train_args
     if os.path.exists(state_path):
         with open(state_path, encoding="utf-8") as f:
             state = json.load(f)
@@ -315,6 +333,8 @@ def run_league(args, train=run_train, cross_play=run_cross_play, traces=run_trac
         init_from = "scratch" if scratch else learner["label"]
         decisions = args.gen_decisions.get(g, args.scratch_decisions[role] if scratch else args.decisions)
         train_args = args.scratch_train_args if scratch and args.scratch_train_args is not None else args.train_args
+        if role in args.role_train_args:
+            train_args = " ".join(a for a in (train_args, args.role_train_args[role]) if a)
         print(f"[gen {g}] {role} from {init_from} against {latest['label']}: "
               + ", ".join(f"{e['name']} {e['envs']}" for e in pool if e["envs"]), flush=True)
         t0 = time.time()
@@ -371,6 +391,9 @@ def write_report(home, state):
              ", ".join(f"{r} `{e['label']}`" for r, e in state["start"].items()) + ".", "",
              *([f"Extra training options: `{s['train_args']}`; from scratch: `{s['scratch_train_args']}`.", ""]
                if s.get("scratch_train_args") is not None else []),
+             *([("Extra training options per role (after the others): "
+                 + "; ".join(f"{r} `{s['role_train_args'][r]}`" for r in s["roles"] if r in s["role_train_args"])
+                 + "."), ""] if s.get("role_train_args") else []),
              "## Generations", "",
              "| Gen | Role | From | Target | Best at | vs target (W/L/D) | Selection score | Minutes "
              "| Pool (env slots) |",

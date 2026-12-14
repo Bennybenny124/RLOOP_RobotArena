@@ -355,6 +355,52 @@ def test_scratch_generations_have_their_own_decisions_and_training_options(tmp_p
             tool.parse_args(["--name", "x", "--gen-decisions", bad])
 
 
+def last_option(argv, name):
+    return argv[len(argv) - 1 - argv[::-1].index(name) + 1]
+
+
+def test_role_training_options_follow_every_generation_of_their_role(tmp_path):
+    tool = load_tool()
+    fakes = Fakes()
+    argv = ["--name", "lg", "--generations", "3", "--root", str(tmp_path / "league"), "--start", "tank=scratch",
+            "--start", "ranged=scratch", "--first-role", "ranged", "--cache", str(tmp_path / "cache"),
+            "--scratch-train-args", "--spawn random",
+            "--train-args", "--spawn mixed --w-wasted-shot 0.002",
+            "--role-train-args", "ranged=--w-wasted-shot 0.01 --spawn-min-distance 100"]
+    assert tool.main(argv, **fakes.hooks()) == 0
+    calls = fakes.train_calls
+    # Appended after the scratch or common options, so the role's values come last and win.
+    assert [last_option(a, "--w-wasted-shot") if "--w-wasted-shot" in a else None for a in calls] == [
+        "0.01", None, "0.01"]
+    assert [option(a, "--spawn") for a in calls] == ["random", "random", "mixed"]
+    assert ["--spawn-min-distance" in a for a in calls] == [True, False, True]
+    home = tmp_path / "league" / "lg"
+    state = json.loads((home / "league.json").read_text())
+    assert state["settings"]["role_train_args"] == {"ranged": "--w-wasted-shot 0.01 --spawn-min-distance 100"}
+    assert [g["train_args"] for g in state["generations"]] == [
+        "--spawn random --w-wasted-shot 0.01 --spawn-min-distance 100", "--spawn random",
+        "--spawn mixed --w-wasted-shot 0.002 --w-wasted-shot 0.01 --spawn-min-distance 100"]
+    assert ("Extra training options per role (after the others): "
+            "ranged `--w-wasted-shot 0.01 --spawn-min-distance 100`.") in (home / "report.md").read_text()
+    # Part of the settings: resuming needs the same per-role options.
+    assert tool.main([*argv[:3], "4", *argv[4:]], **fakes.hooks()) == 0
+    assert last_option(fakes.train_calls[3], "--w-wasted-shot") == "0.002"  # generation 4 is a tank
+    for changed in ([*argv[:-1], "ranged=--w-wasted-shot 0.02"], argv[:-2]):
+        with pytest.raises(SystemExit):
+            tool.main([*changed[:3], "5", *changed[4:]], **fakes.hooks())
+    # Without the option, the settings have no per-role entry (leagues started before it still resume).
+    plain = Fakes()
+    assert tool.main(league_argv(tmp_path / "plain", 1), **plain.hooks()) == 0
+    assert "role_train_args" not in json.loads((tmp_path / "plain" / "league" / "lg" / "league.json").read_text())[
+        "settings"]
+    for bad in (["--role-train-args", "scout=--w-draw 0.1"], ["--role-train-args", "tank"],
+                ["--role-train-args", "tank=--w-draw 0.1", "--role-train-args", "tank=--w-time 0.1"],
+                ["--role-train-args", "tank=--spawn 'random"]):
+        with pytest.raises(SystemExit):
+            tool.parse_args(["--name", "x", *bad])
+    assert tool.parse_args(["--name", "x", "--role-train-args", "tank="]).role_train_args == {"tank": ""}
+
+
 def test_refusals_and_generation_zero(tmp_path, monkeypatch):
     tool = load_tool()
     hooks = {**Fakes().hooks(), "dirty": lambda: True}

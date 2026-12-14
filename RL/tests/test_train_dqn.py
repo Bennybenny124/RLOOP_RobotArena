@@ -314,6 +314,9 @@ def test_option_parsing():
     assert spawn.spawn == "random" and spawn.spawn_min_distance == 250.0 and spawn.spawn_random_prob == 0.5
     mixed = train.parse_args(["--name", "x", "--spawn", "mixed", "--spawn-random-prob", "0.3"])
     assert mixed.spawn == "mixed" and mixed.spawn_random_prob == 0.3
+    # A repeated option takes its last value (league.py --role-train-args relies on it).
+    repeated = train.parse_args(["--name", "x", "--w-wasted-shot", "0.002", "--w-wasted-shot", "0.01"])
+    assert repeated.w_wasted_shot == 0.01
     assert train.parse_args(["--name", "x", "--w-draw", "0.25"]).w_draw == 0.25
     assert train.parse_args(["--name", "x", "--w-terminal", "0"]).w_draw == 0.0
     init = train.parse_args(["--name", "x", "--init-from", "model:ranged_vs_tank_v1"]).init_from
