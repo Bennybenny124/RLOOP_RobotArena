@@ -10,6 +10,7 @@ the weights of a checkpoint and is also evaluated at decision 0. Run with the mo
   RLOOP_NATIVE_DIR=<build>/python python RL/tools/train_dqn.py --name first_run --threads 4
 """
 import argparse
+import copy
 import json
 import os
 import platform
@@ -23,7 +24,8 @@ import numpy as np
 import rloop_native as rn
 import torch
 
-from rloop_rl import OpponentPool, RewardWeights, ScenarioSampler, TrainEnv, config_to_dict, make_policy, run_matches
+from rloop_rl import (OpponentPool, RewardWeights, ScenarioSampler, TrainEnv, apply_role_stats, config_to_dict,
+                      make_policy, parse_matchup, parse_role_stats, run_matches)
 from rloop_rl.mirror import mirror_actions, mirror_probe, mirror_vec
 from rloop_rl.policy_specs import checkpoint_info, checkpoint_warnings
 from rloop_rl.dqn import (DQNLearner, LearnerConfig, NetworkConfig, QNetwork, QPolicy, ReplayBuffer, build_metadata,
@@ -43,6 +45,27 @@ def parse_opponents(text):
             raise ValueError(f"invalid --opponents entry {item!r}; expected unique name=spec")
         out[name] = spec
     return out
+
+
+def parse_opponent_stats(items, opponent_specs):
+    """['slow:cooldown_ms=2400', ...] -> {"slow": {"cooldown_ms": 2400}}; names must be opponents."""
+    out = {}
+    for item in items:
+        name, sep, stats = item.partition(":")
+        if not sep or name not in opponent_specs or name in out:
+            raise ValueError(f"invalid --opponent-stats {item!r}; expected NAME:FIELD=VALUE,... once per opponent "
+                             f"with NAME in {list(opponent_specs)}")
+        out[name] = parse_role_stats(stats)
+    return out
+
+
+def opponent_config(base_config, opponent_role, stats):
+    """``base_config``, or a copy with the opponent role's stats overridden."""
+    if not stats:
+        return base_config
+    config = copy.deepcopy(base_config)
+    apply_role_stats(config, opponent_role, stats)
+    return config
 
 
 def parse_schedule(text):
@@ -123,6 +146,10 @@ def parse_args(argv):
                    help="override the Core default number of seeded random boxes (0 disables them)")
     g.add_argument("--opponents", default=DEFAULT_OPPONENTS, help="name=policy spec,... (see match.py)")
     g.add_argument("--schedule", default=DEFAULT_SCHEDULE, help="from_decision:name=weight,...;... (env slot shares)")
+    g.add_argument("--opponent-stats", action="append", default=[], metavar="NAME:FIELD=VALUE,...",
+                   help="override the opponent role's stats in training and evaluation against opponent NAME "
+                        "(repeatable, once per opponent); fields attack_damage (micro-HP) and cooldown_ms, "
+                        "positive integers, e.g. slow:cooldown_ms=2400")
     g.add_argument("--w-hp", type=float, default=0.5)
     g.add_argument("--w-terminal", type=float, default=1.0)
     g.add_argument("--w-wasted-shot", type=float, default=0.0)
@@ -176,6 +203,10 @@ def parse_args(argv):
         p.error(str(error))
     if args.eval_target not in args.opponent_specs:
         p.error(f"--eval-target {args.eval_target!r} is not one of the opponents")
+    try:
+        args.role_stats = parse_opponent_stats(args.opponent_stats, args.opponent_specs)
+    except ValueError as error:
+        p.error(str(error))
     try:
         args.selection = None if args.eval_select is None else parse_selection(args.eval_select, args.opponent_specs)
     except ValueError as error:
@@ -268,19 +299,24 @@ def opponent_checkpoints(specs, opponent_role, arena):
 def evaluate(policy, args, base_config, device):
     """Greedy policy against every pool opponent (fresh instances, checkpoint opponents on
     ``device``); the target opponent also plays the canonical exact-spawn games."""
-    common = dict(matchup=args.matchup, repeat=args.repeat, num_threads=args.threads, base_config=base_config)
+    opponent_role = parse_matchup(args.matchup)[1]
+    common = dict(matchup=args.matchup, repeat=args.repeat, num_threads=args.threads)
     results = {}
     for name, spec in args.opponent_specs.items():
         games = args.eval_target_games if name == args.eval_target else args.eval_games
         report = run_matches(policy, make_policy(spec, args.repeat, device), seeds=range(games),
-                             jitter_cm=args.jitter_cm, **common)
+                             jitter_cm=args.jitter_cm,
+                             base_config=opponent_config(base_config, opponent_role, args.role_stats.get(name)),
+                             **common)
         s = report.summary
         results[name] = {"matches": s["matches"], "win": s["win"], "loss": s["loss"], "draw": s["draw"],
                          "win_rate": s["win_rate"], "win_rate_ci95": s["win_rate_ci95"],
                          "phi_end_mean": s["phi_end"]["mean"], "end": s["end"], "mean_ticks": s["mean_ticks"],
                          "by_a_side": s["by_a_side"]}
     canonical = run_matches(policy, make_policy(args.opponent_specs[args.eval_target], args.repeat, device),
-                            seeds=[0], jitter_cm=0.0, **common)
+                            seeds=[0], jitter_cm=0.0,
+                            base_config=opponent_config(base_config, opponent_role, args.role_stats.get(args.eval_target)),
+                            **common)
     results[args.eval_target]["canonical"] = [
         {k: r[k] for k in ("a_side", "result", "end", "ticks", "phi_end")} for r in canonical.records]
     return results
@@ -319,7 +355,8 @@ def main(argv=None):
                         args.phases)
     weights = RewardWeights(hp=args.w_hp, terminal=args.w_terminal, wasted_shot=args.w_wasted_shot, time=args.w_time,
                             draw=args.w_draw)
-    env = TrainEnv(args.envs, sampler, pool, weights, repeat=args.repeat, num_threads=args.threads, seed=args.seed)
+    env = TrainEnv(args.envs, sampler, pool, weights, repeat=args.repeat, num_threads=args.threads, seed=args.seed,
+                   opponent_stats=args.role_stats)
 
     learner_config = LearnerConfig(gamma=args.gamma, n_step=args.n_step, double=args.double, lr=args.lr,
                                    huber_delta=args.huber_delta, grad_clip=args.grad_clip,
@@ -335,13 +372,13 @@ def main(argv=None):
                           net_config.vec_size)
     commit = git_commit()
 
-    config = {k: v for k, v in vars(args).items() if k not in ("opponent_specs", "phases", "selection")}
+    config = {k: v for k, v in vars(args).items() if k not in ("opponent_specs", "phases", "selection", "role_stats")}
     config.update({
         "resolved": {
             "device": str(device), "opponent_pool": pool.describe(), "opponent_specs": args.opponent_specs,
             "network": net_config.to_dict(), "learner": learner_config.to_dict(), "reward_weights": weights.to_dict(),
             "opponent_checkpoints": checkpoints, "init_from": init_from, "arena": config_to_dict(base_config),
-            "buffer_bytes": buffer.nbytes,
+            "opponent_role_stats": args.role_stats, "buffer_bytes": buffer.nbytes,
             "observation": {"schema_version": obs_spec["schema_version"], "fingerprint": obs_spec["fingerprint"]},
             "action_schema_version": rn.action_spec()["schema_version"], "git_commit": commit,
             "torch": torch.__version__, "numpy": np.__version__, "python": platform.python_version(),
@@ -355,7 +392,8 @@ def main(argv=None):
                               gamma=args.gamma, n_step=args.n_step, decisions=env.decisions, commit=commit,
                               updates=learner.updates, mirror=args.mirror, opponent_pool=pool.describe(),
                               learner=learner_config.to_dict(), arena=config_to_dict(base_config),
-                              opponent_checkpoints=checkpoints, **({"init_from": init_from} if init_from else {}))
+                              opponent_checkpoints=checkpoints, **({"init_from": init_from} if init_from else {}),
+                              **({"opponent_role_stats": args.role_stats} if args.role_stats else {}))
 
     metrics = open(os.path.join(run_dir, "metrics.jsonl"), "w", encoding="utf-8")
 

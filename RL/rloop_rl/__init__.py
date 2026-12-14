@@ -11,7 +11,8 @@ from .opponents import ChaseFireOpponent, ConstantOpponent, NativeTeacher, Rando
 from .policy import Policy
 from .policy_specs import make_policy
 from .reward import RewardWeights, compute_reward
-from .scenarios import Scenario, ScenarioSampler, arena_differences, config_to_dict, parse_matchup
+from .scenarios import (Scenario, ScenarioSampler, apply_role_stats, arena_differences, config_to_dict, parse_matchup,
+                        parse_role_stats)
 
 __all__ = [
     "ChaseFireOpponent",
@@ -25,11 +26,13 @@ __all__ = [
     "Scenario",
     "ScenarioSampler",
     "TrainEnv",
+    "apply_role_stats",
     "arena_differences",
     "compute_reward",
     "config_to_dict",
     "make_policy",
     "parse_matchup",
+    "parse_role_stats",
     "run_matches",
     "summarize",
 ]
