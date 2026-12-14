@@ -108,7 +108,16 @@ def parse_args(argv):
     g.add_argument("--matchup", default="ranged_vs_tank")
     g.add_argument("--envs", type=int, default=64)
     g.add_argument("--repeat", type=int, default=6)
-    g.add_argument("--jitter-cm", type=float, default=30.0, help="spawn jitter for training and evaluation")
+    g.add_argument("--jitter-cm", type=float, default=30.0,
+                   help="spawn jitter for evaluation, and for training with --spawn fixed")
+    g.add_argument("--spawn", choices=("fixed", "random", "mixed"), default="fixed",
+                   help="training spawns: the map's mirrored spawns with --jitter-cm, both robots anywhere "
+                        "clear of obstacles, or per episode random with --spawn-random-prob and fixed otherwise "
+                        "(evaluation always uses the fixed spawns)")
+    g.add_argument("--spawn-min-distance", type=float, default=300.0,
+                   help="minimum distance in cm between the two robots with random spawns")
+    g.add_argument("--spawn-random-prob", type=float, default=0.5,
+                   help="share of the episodes with random spawns with --spawn mixed")
     g.add_argument("--max-ticks", type=int, default=None, help="override the Core default match length")
     g.add_argument("--random-box-count", type=int, default=None,
                    help="override the Core default number of seeded random boxes (0 disables them)")
@@ -151,6 +160,10 @@ def parse_args(argv):
             p.error(f"--{name.replace('_', '-')} must be at least 1")
     if args.random_box_count is not None and args.random_box_count < 0:
         p.error("--random-box-count must be non-negative")
+    if not args.spawn_min_distance >= 0:
+        p.error("--spawn-min-distance must be non-negative")
+    if not 0 <= args.spawn_random_prob <= 1:
+        p.error("--spawn-random-prob must be in [0, 1]")
     try:
         args.opponent_specs = parse_opponents(args.opponents)
         args.phases = parse_schedule(args.schedule)
@@ -293,7 +306,9 @@ def main(argv=None):
 
     torch.manual_seed(args.seed)
     rng_explore, rng_sample = (np.random.default_rng(s) for s in np.random.SeedSequence(args.seed).spawn(2))
-    sampler = ScenarioSampler(args.matchup, jitter_cm=args.jitter_cm, base_config=base_config)
+    sampler = ScenarioSampler(args.matchup, jitter_cm=args.jitter_cm, base_config=base_config, spawn=args.spawn,
+                              min_spawn_distance_cm=args.spawn_min_distance,
+                              random_spawn_prob=args.spawn_random_prob)
     checkpoints = opponent_checkpoints(args.opponent_specs, args.matchup.split("_vs_")[1], config_to_dict(base_config))
     pool = OpponentPool({name: make_policy(spec, args.repeat, device) for name, spec in args.opponent_specs.items()},
                         args.phases)

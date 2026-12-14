@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "archives": {
+    "league3": {
+      "repo": "ycchiu226/rloop-robotarena-agents",
+      "revision": "4bae44e1de88c76b7ab2e9c7c31f65b476258dc4",
+      "path": "leagues/ranged_tank/league3",
+      "log": "leagues/ranged_tank/league3.log",
+      "matchup": "tank_vs_ranged",
+      "generations": [
+        {
+          "gen": 1,
+          "label": "league3_g01_ranged",
+          "role": "ranged",
+          "decisions": 12000000,
+          "init_from": "scratch",
+          "path": "gen_01_ranged/best.pt",
+          "sha256": "731cb281768db37e36ac9d9285922a8a8ac278d424dc91baa75a15d75654f965",
+          "git_commit": "0489ee607cb2139da06dcb0cbb3050182166593c",
+          "equivalent_commit": "d0f35dacdecf8c532874a27cebf8f7a401837b39"
+        },
+        {
+          "gen": 2,
+          "label": "league3_g02_tank",
+          "role": "tank",
+          "decisions": 6000000,
+          "init_from": "scratch",
+          "path": "gen_02_tank/best.pt",
+          "sha256": "90092cdadb636af812f56c77eb32059cf16efa431d6abf60082d2a6d6e4c0e5b",
+          "git_commit": "0489ee607cb2139da06dcb0cbb3050182166593c",
+          "equivalent_commit": "d0f35dacdecf8c532874a27cebf8f7a401837b39"
+        },
+        {
+          "gen": 3,
+          "label": "league3_g03_ranged",
+          "role": "ranged",
+          "decisions": 5000000,
+          "init_from": "league3_g01_ranged",
+          "path": "gen_03_ranged/best.pt",
+          "sha256": "fb55d3d574275e7a0075ed1944ade3fa519f0466155443377b06b36b4c8ee752",
+          "git_commit": "0489ee607cb2139da06dcb0cbb3050182166593c",
+          "equivalent_commit": "d0f35dacdecf8c532874a27cebf8f7a401837b39"
+        },
+        {
+          "gen": 4,
+          "label": "league3_g04_tank",
+          "role": "tank",
+          "decisions": 5000000,
+          "init_from": "league3_g02_tank",
+          "path": "gen_04_tank/best.pt",
+          "sha256": "957ddd4f2514c7e437987ee60c796fa6c25d3f406298029442f7951909dc0884",
+          "git_commit": "0489ee607cb2139da06dcb0cbb3050182166593c",
+          "equivalent_commit": "d0f35dacdecf8c532874a27cebf8f7a401837b39"
+        },
+        {
+          "gen": 5,
+          "label": "league3_g05_ranged",
+          "role": "ranged",
+          "decisions": 5000000,
+          "init_from": "league3_g03_ranged",
+          "path": "gen_05_ranged/best.pt",
+          "sha256": "3fce47b3b3a9474082fdb06c61bec5a7570d0fc9d43f4eba3774834964cea2cc",
+          "git_commit": "0489ee607cb2139da06dcb0cbb3050182166593c",
+          "equivalent_commit": "d0f35dacdecf8c532874a27cebf8f7a401837b39"
+        },
+        {
+          "gen": 6,
+          "label": "league3_g06_tank",
+          "role": "tank",
+          "decisions": 5000000,
+          "init_from": "league3_g04_tank",
+          "path": "gen_06_tank/best.pt",
+          "sha256": "65f040e0daf90fc1c1a999970530df652ad184051e50aefa8c4429352d77bcde",
+          "git_commit": "0489ee607cb2139da06dcb0cbb3050182166593c",
+          "equivalent_commit": "d0f35dacdecf8c532874a27cebf8f7a401837b39"
+        },
+        {
+          "gen": 7,
+          "label": "league3_g07_ranged",
+          "role": "ranged",
+          "decisions": 10000000,
+          "init_from": "league3_g05_ranged",
+          "path": "gen_07_ranged/best.pt",
+          "sha256": "e161b94d27af7389492b71b9d575039f0751ecf3ffe4b1f6140cf4dfd56ce8a3",
+          "git_commit": "ad20ddd8ce3cfeae031afb28f18c450c83412d57",
+          "equivalent_commit": "81f09c3baec22b1f4d64de5f7cc62bd86166b1cc"
+        },
+        {
+          "gen": 8,
+          "label": "league3_g08_tank",
+          "role": "tank",
+          "decisions": 5000000,
+          "init_from": "league3_g06_tank",
+          "path": "gen_08_tank/best.pt",
+          "sha256": "828364f75e718f2582d65d4f4d1af1bcacf6ba82d31a2276bbf090e296783108",
+          "git_commit": "ad20ddd8ce3cfeae031afb28f18c450c83412d57",
+          "equivalent_commit": "81f09c3baec22b1f4d64de5f7cc62bd86166b1cc"
+        }
+      ]
+    }
+  }
+}

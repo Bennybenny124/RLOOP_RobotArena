@@ -265,6 +265,96 @@ def test_resume_after_an_interrupted_generation(tmp_path):
         tool.main(league_argv(tmp_path, 3, "--decisions", "100"), **Fakes().hooks())
 
 
+def test_generations_from_scratch_start_against_the_teachers(tmp_path):
+    tool = load_tool()
+    fakes = Fakes()
+    argv = ["--name", "lg", "--generations", "4", "--root", str(tmp_path / "league"), "--start", "tank=scratch",
+            "--start", "ranged=scratch", "--first-role", "tank", "--cache", str(tmp_path / "cache"),
+            "--scratch-decisions", "10000000", "--history-floor", "0.3"]
+    assert tool.main(argv, **fakes.hooks()) == 0
+    home = tmp_path / "league" / "lg"
+    models = home / "models"
+    calls = fakes.train_calls
+    # The first generation of each role starts from a random network, for --scratch-decisions.
+    assert ["--init-from" in a for a in calls] == [False, False, True, True]
+    assert [option(a, "--init-from") for a in calls[2:]] == [f"dqn:{models / 'lg_g01_tank.pt'}",
+                                                             f"dqn:{models / 'lg_g02_ranged.pt'}"]
+    assert [option(a, "--decisions") for a in calls] == ["10000000", "10000000", "5000000", "5000000"]
+    assert [option(a, "--eval-target") for a in calls] == ["teacher", "lg_g01_tank", "lg_g02_ranged", "lg_g03_tank"]
+    # Generation 1: the Ranged teacher is the newest opponent (floor 0.3 of the 0.4 in floors) and
+    # the learner has no results, so the pool follows the floors alone: 0.75 / 0.125 / 0.125.
+    assert option(calls[0], "--opponents") == "teacher=teacher,random=random:1,idle=constant:0"
+    assert option(calls[0], "--schedule") == "0:teacher=48,random=8,idle=8"
+    # Generation 2: lg_g01_tank is the newest opponent and the Tank teacher keeps its own floor.
+    assert option(calls[1], "--opponents").startswith(f"lg_g01_tank=dqn:{models / 'lg_g01_tank.pt'},teacher=teacher")
+    assert "--eval-select" not in calls[0] and "--eval-select" not in calls[1] and "--eval-select" not in calls[2]
+    assert option(calls[3], "--eval-select") == "lg_g03_tank=0.5,lg_g01_tank=0.5"
+    last = fakes.cross_calls[-1]
+    includes = [last[k + 1] for k, x in enumerate(last) if x == "--include"]
+    assert includes == [f"{r}=dqn:{models / f'lg_g{g:02d}_{r}.pt'}"
+                        for g, r in enumerate(["tank", "ranged", "tank", "ranged"], 1)]
+    assert option(fakes.trace_calls[0][0], "--b") == "teacher"
+    state = json.loads((home / "league.json").read_text())
+    assert state["start"]["tank"] == {"label": "teacher", "spec": "teacher", "path": None, "scratch": True,
+                                      "role": "tank"}
+    assert [(g["init_from"], g["decisions"]) for g in state["generations"]] == [
+        ("scratch", 10_000_000), ("scratch", 10_000_000), ("lg_g01_tank", 5_000_000), ("lg_g02_ranged", 5_000_000)]
+    report = (home / "report.md").read_text()
+    assert "5,000,000 decisions per generation (10,000,000 from scratch)" in report
+    assert "| 1 | tank | `scratch` | `teacher` | 300 | 30/15/5 |" in report
+    assert "Extra training options" not in report
+    for bad in (["0"], ["tank=0"], ["scout=5"], ["many"], ["tank=x"]):
+        with pytest.raises(SystemExit):
+            tool.parse_args(["--name", "x", *sum((["--scratch-decisions", v] for v in bad), [])])
+    assert tool.parse_args(["--name", "x", "--decisions", "7"]).scratch_decisions == {"tank": 7, "ranged": 7}
+    later = tool.parse_args(["--name", "x", "--scratch-decisions", "9", "--scratch-decisions", "ranged=12"])
+    assert later.scratch_decisions == {"tank": 9, "ranged": 12}
+
+
+def test_scratch_generations_have_their_own_decisions_and_training_options(tmp_path):
+    tool = load_tool()
+    fakes = Fakes()
+    argv = ["--name", "lg", "--generations", "3", "--root", str(tmp_path / "league"), "--start", "tank=scratch",
+            "--start", "ranged=scratch", "--first-role", "ranged", "--cache", str(tmp_path / "cache"),
+            "--scratch-decisions", "ranged=12000000", "--scratch-decisions", "tank=6000000",
+            "--scratch-train-args", "--spawn random --w-time 0.0005",
+            "--train-args", "--spawn mixed --w-time 0.0005 --w-wasted-shot 0.002"]
+    assert tool.main(argv, **fakes.hooks()) == 0
+    calls = fakes.train_calls
+    assert [option(a, "--matchup") for a in calls] == ["ranged_vs_tank", "tank_vs_ranged", "ranged_vs_tank"]
+    assert [option(a, "--decisions") for a in calls] == ["12000000", "6000000", "5000000"]
+    assert [option(a, "--spawn") for a in calls] == ["random", "random", "mixed"]
+    assert ["--w-wasted-shot" in a for a in calls] == [False, False, True]
+    home = tmp_path / "league" / "lg"
+    state = json.loads((home / "league.json").read_text())
+    assert state["settings"]["scratch_decisions"] == {"tank": 6_000_000, "ranged": 12_000_000}
+    assert [g["train_args"] for g in state["generations"]] == [
+        "--spawn random --w-time 0.0005", "--spawn random --w-time 0.0005",
+        "--spawn mixed --w-time 0.0005 --w-wasted-shot 0.002"]
+    report = (home / "report.md").read_text()
+    assert "5,000,000 decisions per generation (from scratch: tank 6,000,000, ranged 12,000,000)" in report
+    assert ("Extra training options: `--spawn mixed --w-time 0.0005 --w-wasted-shot 0.002`; from scratch: "
+            "`--spawn random --w-time 0.0005`.") in report
+    # Resuming with more generations keeps the settings; other training options are refused.
+    assert tool.main([*argv[:3], "4", *argv[4:]], **fakes.hooks()) == 0
+    assert len(fakes.train_calls) == 4 and option(fakes.train_calls[3], "--spawn") == "mixed"
+    with pytest.raises(SystemExit):
+        tool.main([*argv[:-1], "--spawn mixed"], **fakes.hooks())
+    # --gen-decisions is not a setting: a resumed league takes it for the new generations.
+    assert tool.main([*argv[:3], "5", *argv[4:], "--gen-decisions", "5=10000000", "--gen-decisions", "9=1"],
+                     **fakes.hooks()) == 0
+    assert [option(a, "--decisions") for a in fakes.train_calls] == [
+        "12000000", "6000000", "5000000", "5000000", "10000000"]
+    state = json.loads((home / "league.json").read_text())
+    assert [g["decisions"] for g in state["generations"]] == [12_000_000, 6_000_000, 5_000_000, 5_000_000,
+                                                              10_000_000]
+    assert "Decisions set per generation (`--gen-decisions`): generation 5 10,000,000." in (
+        home / "report.md").read_text()
+    for bad in ("5", "0=10", "5=0", "x=10"):
+        with pytest.raises(SystemExit):
+            tool.parse_args(["--name", "x", "--gen-decisions", bad])
+
+
 def test_refusals_and_generation_zero(tmp_path, monkeypatch):
     tool = load_tool()
     hooks = {**Fakes().hooks(), "dirty": lambda: True}
