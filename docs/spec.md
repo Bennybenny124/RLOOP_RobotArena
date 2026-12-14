@@ -104,6 +104,7 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
   4. 未受掩體影響：`hit`、完整傷害。
 - 固定掩體永遠優先。兩層可移動掩體的倍率是 `0.0625`，不是 `0.625`。
 - Core 回傳 `result_code`、`actual_damage`、可供 renderer 使用的射線事件；攻擊幾何邊界定義需有獨立測試。
+- **僅 UE5 呈現層**：若 Core 已發射且結果為 `out_of_range`，但該 tick 位移後的射手至目標連線穿過固定掩體，UE5 Blueprint 戰鬥事件與 Debug 射線改呈現 `Blocked`，`To` 為最近固定掩體的進入點（世界座標 cm、Z=0，即使超出射程）；無固定掩體時仍為 `OutOfRange`、終點截至射程。沿用 Core LOS 幾何，不修改 Core 原始事件、傷害、冷卻、回血、RL 統計或獎勵。可移動掩體不觸發此例外。
 
 ### 1.6 Kinematic 移動、碰撞與連鎖推箱（已確認）
 

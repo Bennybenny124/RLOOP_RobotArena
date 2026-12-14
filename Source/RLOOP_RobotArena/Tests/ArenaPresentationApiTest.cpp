@@ -204,6 +204,102 @@ bool FArenaPresentationApiTest::RunTest(const FString&)
     Expect({});
     Arena->StopMatch();
     Expect({TEXT("OnVisualSceneCleared"), TEXT("OnMatchStateChanged")});
+    // Isolate the presentation contract from Core results and asset layout.
+    Arena->bEnableVisualPresentation = false;
+    FArenaMapConfig RayMap = Map;
+    RayMap.Player0.Position = FVector2D(-300.0, 0.0);
+    RayMap.Player1.Position = FVector2D(300.0, 0.0);
+    FArenaMapObstacle Near;
+    Near.Id = 1;
+    Near.Center = FVector2D(-100.0, 0.0);
+    Near.HalfExtent = FVector2D(50.0, 50.0);
+    FArenaMapObstacle Far = Near;
+    Far.Id = 2;
+    Far.Center = FVector2D(100.0, 0.0);
+    FRobotAbilitySet RayAbilities = Abilities;
+    rloop::ActionsV2 SoloFire{};
+    SoloFire[0] = Fire[0];
+
+    auto CheckRay = [&](double Range, EArenaAttackResult VisualResult,
+                        rloop::AttackResult CoreResult, double EndX)
+    {
+        RayAbilities.Tank.AttackRangeCm = Range;
+        Combat.Reset();
+        if (!TestTrue(TEXT("Start ray fixture"), Arena->StartMatchWithConfig(RayMap, RayAbilities)))
+            return;
+        Expect({TEXT("OnMatchStateChanged")});
+        Arena->AdvanceMatch(0.04, SoloFire);
+        Expect({TEXT("OnCombatEventsCommitted")});
+        TestEqual(TEXT("Shot and cooldown attempt"), Combat.Num(), 2);
+        if (Combat.Num() == 2)
+        {
+            TestTrue(TEXT("Visual attack result"), Combat[0].AttackResult == VisualResult);
+            TestTrue(TEXT("Visual ray origin"), Combat[0].From.Equals(FVector(-300.0, 0.0, 0.0)));
+            TestTrue(TEXT("Visual ray endpoint"), Combat[0].To.Equals(FVector(EndX, 0.0, 0.0)));
+            TestEqual(TEXT("Zero visual damage"), Combat[0].ActualDamage, 0.0);
+            TestTrue(TEXT("Cooldown remains unchanged"), Combat[1].AttackResult == EArenaAttackResult::OnCooldown);
+            TestTrue(TEXT("Cooldown has no ray"), Combat[1].From.Equals(Combat[1].To));
+        }
+        const auto& Ticks = Arena->GetAdvancedTicks();
+        TestEqual(TEXT("Two raw ticks"), static_cast<int32>(Ticks.size()), 2);
+        if (!Ticks.empty())
+        {
+            int32 Attacks = 0;
+            for (const auto& Event : Ticks.front().Events)
+            {
+                if (Event.kind != rloop::EventKind::Attack) continue;
+                ++Attacks;
+                TestTrue(TEXT("Raw Core classification is unchanged"), Event.resultCode == CoreResult);
+                TestEqual(TEXT("Raw damage is zero"), Event.actualDamage, rloop::Hp(0));
+                const double RawEndX = CoreResult == rloop::AttackResult::OutOfRange ? -300.0 + Range : EndX;
+                TestTrue(TEXT("Raw Core ray is unchanged"), FMath::IsNearlyEqual(Event.to.x, RawEndX));
+            }
+            TestEqual(TEXT("One raw fired attack"), Attacks, 1);
+        }
+        TestTrue(TEXT("Target state"), Arena->TryGetRobotPresentationState(1, State));
+        TestEqual(TEXT("Target HP unchanged"), State.CurrentHP, RayAbilities.Scout.MaxHP);
+        TestTrue(TEXT("Shooter state"), Arena->TryGetRobotPresentationState(0, State));
+        TestTrue(TEXT("Shot consumes cooldown"), State.CooldownRemainingSeconds > 0.0);
+        Arena->StopMatch();
+        Expect({TEXT("OnMatchStateChanged")});
+    };
+
+    // Reversed obstacle order; nearest fixed cover wins both before and past range.
+    RayMap.Obstacles = {Far, Near};
+    CheckRay(100.0, EArenaAttackResult::Blocked, rloop::AttackResult::OutOfRange, -150.0);
+    CheckRay(250.0, EArenaAttackResult::Blocked, rloop::AttackResult::OutOfRange, -150.0);
+    CheckRay(700.0, EArenaAttackResult::Blocked, rloop::AttackResult::Blocked, -150.0);
+    RayMap.Obstacles.Reset();
+    CheckRay(100.0, EArenaAttackResult::OutOfRange, rloop::AttackResult::OutOfRange, -200.0);
+    Near.bMovable = true;
+    Near.HalfExtent = FVector2D(40.0, 40.0);
+    RayMap.Obstacles = {Near};
+    CheckRay(100.0, EArenaAttackResult::OutOfRange, rloop::AttackResult::OutOfRange, -200.0);
+
+    // Two fired shots in one advance, while the target moves: each endpoint
+    // must use its own committed tick's target position, not the last snapshot.
+    Near.bMovable = false;
+    Near.HalfExtent = FVector2D(50.0, 50.0);
+    RayMap.Obstacles = {Near};
+    RayAbilities.Tank.AttackRangeCm = 100.0;
+    RayAbilities.Tank.CooldownMs = 1;
+    RayAbilities.Scout.MoveSpeedCmPerSecond = 300.0;
+    Combat.Reset();
+    TestTrue(TEXT("Start moving target fixture"), Arena->StartMatchWithConfig(RayMap, RayAbilities));
+    Expect({TEXT("OnMatchStateChanged")});
+    SoloFire[1] = rloop::encodeAction(0, 1, false);
+    Arena->AdvanceMatch(0.04, SoloFire);
+    Expect({TEXT("OnCombatEventsCommitted")});
+    TestEqual(TEXT("Two fired moving-target events"), Combat.Num(), 2);
+    if (Combat.Num() == 2)
+    {
+        TestTrue(TEXT("First tick blocked"), Combat[0].AttackResult == EArenaAttackResult::Blocked);
+        TestTrue(TEXT("Second tick blocked"), Combat[1].AttackResult == EArenaAttackResult::Blocked);
+        TestTrue(TEXT("First tick contact"), Combat[0].To.Equals(FVector(-150.0, 1.25, 0.0)));
+        TestTrue(TEXT("Second tick contact"), Combat[1].To.Equals(FVector(-150.0, 2.5, 0.0)));
+    }
+    Arena->StopMatch();
+    Expect({TEXT("OnMatchStateChanged")});
     Arena->TestPresentationObserver = nullptr;
     World->DestroyWorld(false);
     return true;
