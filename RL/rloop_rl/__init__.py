@@ -7,7 +7,7 @@ reward live here; the Core only derives its random box layout from the seed it i
 from .env import TrainEnv
 from .match_runner import MatchReport, run_matches, summarize
 from .opponent_pool import OpponentPool
-from .opponents import ChaseFireOpponent, ConstantOpponent, NativeTeacher, RandomOpponent
+from .opponents import ChaseFireOpponent, ConstantOpponent, GuardOpponent, NativeTeacher, RandomOpponent
 from .policy import Policy
 from .policy_specs import make_policy
 from .reward import RewardWeights, compute_reward
@@ -17,6 +17,7 @@ from .scenarios import (Scenario, ScenarioSampler, apply_role_stats, arena_diffe
 __all__ = [
     "ChaseFireOpponent",
     "ConstantOpponent",
+    "GuardOpponent",
     "MatchReport",
     "NativeTeacher",
     "OpponentPool",
