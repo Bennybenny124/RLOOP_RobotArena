@@ -6,7 +6,8 @@ param(
     [ValidatePattern('^v[0-9]+\.[0-9]+\.[0-9]+-internal\.[1-9][0-9]*$')]
     [string]$Version,
     [Parameter(Mandatory=$true)]
-    [string]$EngineRoot
+    [string]$EngineRoot,
+    [string]$ResumeWork = ''
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -27,7 +28,9 @@ try {
     if ($env:OS -ne 'Windows_NT' -or -not [Environment]::Is64BitOperatingSystem) {
         throw 'Win64 packaging requires 64-bit Windows.'
     }
-    foreach ($tool in @('git', 'cmake', 'ctest', 'tar.exe')) {
+    $Tools = @('git', 'tar.exe')
+    if (-not $ResumeWork) { $Tools += @('cmake', 'ctest') }
+    foreach ($tool in $Tools) {
         Get-Command $tool -ErrorAction Stop | Out-Null
     }
     if (Get-Process -Name UnrealEditor -ErrorAction SilentlyContinue) {
@@ -48,26 +51,49 @@ try {
     Require-File (Join-Path $Root 'Content/Arena.umap')
     $Name = "RLOOP-$Version-Win64-Development-$($Commit.Substring(0,12))"
     $Work = Join-Path $Root "Saved/Packages/$Name"
-    if (Test-Path -LiteralPath $Work) { throw "Output already exists: $Work. Preserve it or choose a new internal version." }
-    New-Item -ItemType Directory -Path $Work -Force | Out-Null
-    $Archive = Join-Path $Work 'archive'
-    New-Item -ItemType Directory -Path $Archive | Out-Null
+    if ($ResumeWork) {
+        $Work = (Resolve-Path -LiteralPath $ResumeWork).Path
+        $Name = Split-Path -Leaf $Work
+        $Prefix = "RLOOP-$Version-Win64-Development-"
+        if (-not $Name.StartsWith($Prefix) -or $Name.Substring($Prefix.Length) -notmatch '^[0-9a-f]{12}$') {
+            throw 'ResumeWork must be the original candidate directory matching Version.'
+        }
+        $Commit = (git rev-parse --verify ($Name.Substring($Prefix.Length) + '^{commit}')).Trim()
+        if ($LASTEXITCODE -ne 0 -or $Commit -notmatch '^[0-9a-f]{40}$') { throw 'Cannot resolve original build reference.' }
+        Require-File (Join-Path $Work 'headless-tests.log')
+        if (Test-Path -LiteralPath (Join-Path $Work "$Name.zip")) { throw 'ZIP already exists; preserve it. Resume only an unfinished candidate.' }
+        $Archive = Join-Path $Work 'archive'
+        if (-not (Test-Path -LiteralPath $Archive -PathType Container)) { throw 'Original archive is missing.' }
+        Write-Host 'Resuming existing successful UAT archive; no compilation or cooking.'
+    } else {
+        if (Test-Path -LiteralPath $Work) { throw "Output already exists: $Work. Preserve it or choose a new internal version." }
+        New-Item -ItemType Directory -Path $Work -Force | Out-Null
+        $Archive = Join-Path $Work 'archive'
+        New-Item -ItemType Directory -Path $Archive | Out-Null
+    }
 
     # Do not pull or checkout LFS objects automatically: preserve local inputs.
-    & (Join-Path $PSScriptRoot 'SetupOnnxRuntime.ps1')
+    if (-not $ResumeWork) { & (Join-Path $PSScriptRoot 'SetupOnnxRuntime.ps1') }
     $OrtRelative = 'ThirdParty/ONNXRuntime/1.22.0'
     $OrtFiles = @("$OrtRelative/bin/RloopOnnxRuntime.dll", "$OrtRelative/notices/LICENSE", "$OrtRelative/notices/ThirdPartyNotices.txt")
     $Shared = "$OrtRelative/bin/onnxruntime_providers_shared.dll"
     if (Test-Path -LiteralPath (Join-Path $Root $Shared)) { $OrtFiles += $Shared }
     foreach ($rel in $OrtFiles) { Require-File (Join-Path $Root $rel) }
 
-    # Use actual local model files, matching the Build.cs staging rule.
-    $ModelRoot = Join-Path $Root 'Models'
+    # For resume, validate the archived model pairs rather than today's working tree.
+    $ModelSource = $Root
+    if ($ResumeWork) {
+        $Existing = @(Get-Item -LiteralPath $Archive; Get-ChildItem -LiteralPath $Archive -Directory)
+        $Existing = @($Existing | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'RLOOP_RobotArena.exe') -PathType Leaf })
+        if ($Existing.Count -ne 1) { throw 'Expected exactly one existing archived Windows bootstrap EXE.' }
+        $ModelSource = Join-Path $Existing[0].FullName 'RLOOP_RobotArena'
+    }
+    $ModelRoot = Join-Path $ModelSource 'Models'
     $ModelFiles = @()
     if (Test-Path -LiteralPath $ModelRoot -PathType Container) {
         $ModelFiles = @(Get-ChildItem -LiteralPath $ModelRoot -Recurse -File |
             Where-Object { $_.Extension -cin @('.onnx','.json') } |
-            ForEach-Object { $_.FullName.Substring($Root.Length + 1).Replace('\','/') } |
+            ForEach-Object { $_.FullName.Substring($ModelSource.Length + 1).Replace('\','/') } |
             Sort-Object)
     }
     $OnnxFiles = @($ModelFiles | Where-Object { $_ -match '\.onnx$' })
@@ -79,8 +105,8 @@ try {
         $Id = $Matches[2]
         $JsonRel = $rel -replace '\.onnx$', '.json'
         if ($JsonRel -notin $ModelFiles) { throw "Missing report: $JsonRel" }
-        $Onnx = Join-Path $Root $rel
-        $Json = Join-Path $Root $JsonRel
+        $Onnx = Join-Path $ModelSource $rel
+        $Json = Join-Path $ModelSource $JsonRel
         Require-File $Onnx
         Require-File $Json
         $Report = Get-Content -LiteralPath $Json -Raw | ConvertFrom-Json
@@ -92,6 +118,7 @@ try {
         $Models += [ordered]@{ model_id=$Id; matchup=$Matchup; onnx=$rel; bytes=$Report.onnx_bytes; sha256=$Sha; report=$JsonRel; report_sha256=(Hash $Json) }
     }
 
+    if (-not $ResumeWork) {
     # Keep build caches outside version-specific outputs; never skip tests.
     $Core = Join-Path $Root 'Saved/PackagingCore'
     Invoke-Checked cmake @('-S', $Root, '-B', $Core, '-DCMAKE_BUILD_TYPE=Debug', '-DBUILD_TESTING=ON', '-DRLOOP_BUILD_PYTHON=OFF')
@@ -103,19 +130,40 @@ try {
     Invoke-Checked $Uat @('BuildCookRun', "-project=$Project", '-platform=Win64', '-clientconfig=Development',
         '-noP4', '-unattended', '-utf8output', '-build', '-cook', '-map=/Game/Arena',
         '-stage', '-pak', '-prereqs', '-nodebuginfo', '-archive', "-archivedirectory=$Archive")
+    }
     $Candidates = @(Get-Item -LiteralPath $Archive; Get-ChildItem -LiteralPath $Archive -Directory)
     $Packages = @($Candidates | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'RLOOP_RobotArena.exe') -PathType Leaf })
     if ($Packages.Count -ne 1) { throw 'Expected exactly one archived Windows bootstrap EXE.' }
     $Package = $Packages[0].FullName
     $StagedProject = Join-Path $Package 'RLOOP_RobotArena'
     Require-File (Join-Path $StagedProject 'Binaries/Win64/RLOOP_RobotArena.exe')
-    Require-File (Join-Path $Package 'Engine/Extras/Redist/en-us/UEPrereqSetup_x64.exe')
+    # UE versions may stage the Visual C++ redistributable instead of the legacy bundle.
+    $RedistRelative = 'Engine/Extras/Redist/en-us'
+    $Redist = Join-Path $Package $RedistRelative
+    $KnownInstallers = @('UEPrereqSetup_x64.exe','UE5PrereqSetup_x64.exe','vc_redist.x64.exe')
+    $Prereqs = @($KnownInstallers | Where-Object { Test-Path -LiteralPath (Join-Path $Redist $_) -PathType Leaf })
+    if ($Prereqs.Count -eq 0) {
+        $EngineRedist = Join-Path $EngineRoot $RedistRelative
+        $Available = @($KnownInstallers | Where-Object { Test-Path -LiteralPath (Join-Path $EngineRedist $_) -PathType Leaf })
+        if ($Available.Count -gt 0) {
+            New-Item -ItemType Directory -Path $Redist -Force | Out-Null
+            foreach ($Installer in $Available) {
+                Copy-Item -LiteralPath (Join-Path $EngineRedist $Installer) -Destination $Redist
+            }
+            $Prereqs = $Available
+        } else {
+            Write-Warning 'No recognized prerequisite installer found. Clean-machine test required; install official Microsoft x64 VC++ redistributable if needed.'
+        }
+    }
+    Write-Host ("Prerequisite installers: " + ($Prereqs -join ', '))
     $Paks = @(Get-ChildItem -LiteralPath (Join-Path $StagedProject 'Content/Paks') -File)
     if (@($Paks | Where-Object { $_.Extension -in @('.pak','.utoc') }).Count -eq 0) { throw 'No cooked package containers.' }
     foreach ($rel in ($ModelFiles + $OrtFiles)) {
         $Staged = Join-Path $StagedProject $rel
         Require-File $Staged
-        if ((Hash $Staged) -ne (Hash (Join-Path $Root $rel))) { throw "Staged bytes differ: $rel" }
+        $SourceRoot = $Root
+        if ($rel.StartsWith('Models/')) { $SourceRoot = $ModelSource }
+        if ((Hash $Staged) -ne (Hash (Join-Path $SourceRoot $rel))) { throw "Staged bytes differ: $rel" }
     }
     $StagedModelRoot = Join-Path $StagedProject 'Models'
     $ActualModels = @()
@@ -127,8 +175,9 @@ try {
     $Manifest = [ordered]@{
         version=$Version; commit=$Commit; platform='Win64'; configuration='Development'
         engine=$EngineVersion; native_ort='1.22.0'; startup_map='/Game/Arena'
-        built_utc=[DateTime]::UtcNow.ToString('o'); models=$Models
-        headless_tests='passed (enabled CTest tests only)'
+        finalized_utc=[DateTime]::UtcNow.ToString('o'); models=$Models
+        resumed_archive=[bool]$ResumeWork; prerequisite_installers=$Prereqs
+        headless_tests=$(if ($ResumeWork) { 'prior test log present; owner confirms successful original build' } else { 'passed (enabled CTest tests only)' })
         source_provenance='working_tree'; reproducible_from_commit=$false
         standalone_smoke='pending'; distribution='playtest candidate; manual approval required'
     }

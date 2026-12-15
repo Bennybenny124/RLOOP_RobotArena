@@ -29,12 +29,22 @@ The example version is a suggested identifier, not an approved release number. I
 1. Records HEAD as a reference only, checks UE major/minor version, invokes the existing pinned ONNX Runtime installer, and verifies local ONNX/JSON model IDs, byte lengths and SHA-256. It does not pull LFS automatically or modify the Git index; fetch missing LFS objects deliberately if needed.
 2. Builds and runs the enabled headless tests in Debug (assertions active). This does not enable currently disabled tests or substitute for UE tests.
 3. Invokes Unreal Automation Tool BuildCookRun for Win64 Development, cooks /Game/Arena and its dependencies, stages prerequisites and archives into a new directory. Reuse of local caches is intentional; the build uses the current saved files, not a reproducible Git snapshot. The default startup map remains in DefaultEngine.ini.
-4. Checks the bootstrap and game executables, cooked containers, prerequisite installer, and byte-identical staged native ORT DLL/notices and every local model/report. No model or runtime copy by hand is needed; Build.cs stages these NonUFS files.
+4. Checks the bootstrap and game executables, cooked containers, recognized prerequisite installers (warn if none can be found), and byte-identical staged native ORT DLL/notices and every local model/report. No model or runtime copy by hand is needed; Build.cs stages these NonUFS files.
 5. Writes BUILD_INFO.json with version, reference HEAD, working-tree provenance, engine Build.version, configuration, model inventory and hashes; creates a ZIP of the complete Windows package and a separate SHA-256 file. The manifest marks standalone smoke as pending. Headless test log stays local beside the ZIP.
 
 Find outputs in Saved/Packages/RLOOP-<version>-Win64-Development-<commit12>/. The archive directory contains the unpacked build. The ZIP and .sha256 are the handoff candidates. A failing command or staging check aborts before successful handoff; do not distribute incomplete output. A failed run may leave local files for diagnosis. Use another internal version or move the failed directory away before retrying.
 
 The build script does not upload anything, tag releases, modify game settings or push main. Only the game owner decides when to promote a candidate. The repository is currently public: approved playtest packages will be downloadable by anyone. Review course policy, UE and third-party asset/runtime redistribution rights before public publication; do not distribute unlicensed assets, private logs, credentials, private training checkpoints or source SDKs. Keep the exact tested ZIP immutable.
+
+## Resume after successful UAT archive
+
+If UAT reports BUILD SUCCESSFUL / ExitCode=0 and only the post-build validation or ZIP step failed, keep the original Saved/Packages candidate directory. Use the same engine installation and version, and pass the original candidate directory to -ResumeWork:
+
+    powershell -ExecutionPolicy Bypass -File Scripts/PackageInternal.ps1 -EngineRoot "C:\Program Files\Epic Games\UE_5.6" -Version v0.1.0-internal.1 -ResumeWork "Saved\Packages\<original-candidate-directory>"
+
+Use only after a confirmed successful original UAT run. This skips CMake, UAT and SDK setup, resolves the original reference commit from the directory, checks the prior headless test log exists, validates the archived model pairs and compares staged ORT files to the local SDK. It produces the manifest and ZIP without recooking. Do not use on an incomplete/failed UAT archive. An existing ZIP is not overwritten.
+
+UE5 packaging may supply vc_redist.x64.exe rather than UEPrereqSetup_x64.exe. The finalizer recognizes both and UE5PrereqSetup_x64.exe in Engine/Extras/Redist/en-us, and copies recognized installers from the same UE installation if the archive lacks them. If none exist it warns instead of rejecting a successful game archive; clean-machine prerequisite testing is still required before approval. If needed, use Microsoft's official x64 Visual C++ redistributable (https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist). No prerequisites are installed automatically.
 
 ## Working-tree playtests and Fab assets
 
@@ -47,7 +57,7 @@ The build owner extracts the actual ZIP to a fresh directory, checks its checksu
 | Check | Expected result | Status |
 | --- | --- | --- |
 | ZIP integrity and complete directory | Checksum matches; root bootstrap EXE and nested project/Engine directories present | NOT TESTED |
-| Clean Windows machine, network off after prerequisites | Install included prerequisite if needed; start without Unreal Editor, Python, Git or Git LFS | NOT TESTED |
+| Clean Windows machine, network off after prerequisites | Install included prerequisite or official x64 VC++ redistributable if needed; start without Unreal Editor, Python, Git or Git LFS | NOT TESTED |
 | Startup and exit | Main menu on Arena; normal exit; no missing assets or startup errors | NOT TESTED |
 | PvP | Distinct roles, keyboard inputs, countdown, full match, result, restart and exit | NOT TESTED |
 | PvC and CvC Teacher | Correct roles/controllers; normal match, result and restart | NOT TESTED |
@@ -78,7 +88,7 @@ The explicit --only pathspec commits just the two publication files even if unre
 
 Pull main and git lfs pull, place trusted matching ONNX/JSON into root Models/<matchup>/, then double-click Playtest/Play.bat. The launcher verifies and extracts the ZIP once per digest, validates model files and replaces only the extracted runtime Models mirror on every launch. It never edits the root Models, never downloads automatically and never runs UAT. Close the game before adding/removing models; relaunch to refresh. The archived ZIP includes the original staged model snapshot for standalone smoke testing, but the launcher uses current root Models instead. A model incompatible with the published game's ABI is not guaranteed to run; existing runtime validation remains authoritative. Do not bypass the launcher if testing current root Models.
 
-If prerequisites are missing, run Engine/Extras/Redist/en-us/UEPrereqSetup_x64.exe in the extracted Playtest/.cache version directory. Keep local saves/logs backed up before deleting a cache; each game version has its own cache directory. Report version/commit, environment, mode, roles, model IDs, repro and relevant logs privately. See [Playtest README](../Playtest/README.md).
+If prerequisites are missing, check Engine/Extras/Redist/en-us in the extracted Playtest/.cache version directory for vc_redist.x64.exe, UEPrereqSetup_x64.exe or UE5PrereqSetup_x64.exe; if none is included, use the official Microsoft x64 VC++ redistributable. Keep local saves/logs backed up before deleting a cache; each game version has its own cache directory. Report version/commit, environment, mode, roles, model IDs, repro and relevant logs privately. See [Playtest README](../Playtest/README.md).
 
 ## Follow-up and handoff
 
