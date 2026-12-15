@@ -27,7 +27,7 @@ git lfs pull
 git lfs ls-files
 ```
 
-The committed root .gitattributes tracks ONNX under Models and model UAssets under Content/AI/Models with LFS. Do not manually upload weights through the GitHub web file editor; use Git with LFS installed and confirm storage/bandwidth access with the repository owner. Do not migrate existing history. Check attributes before adding a binary:
+The committed root .gitattributes tracks ONNX under Models and model UAssets under Content/AI/Models with LFS. Do not manually upload weights through the GitHub web file editor; use Git with LFS installed and confirm storage/bandwidth access with the repository owner. Do not migrate existing history. Previously committed ordinary Git UAssets are grandfathered; leave their history intact. New model assets at the canonical path must use the LFS rules. Existing non-model assets are unaffected. Check attributes before adding a binary:
 
 ```sh
 git check-attr filter -- Models/tank_vs_ranged/tank_vs_ranged_v3.onnx
@@ -55,4 +55,4 @@ The CLI infers the release ID from the filename stem, verifies it and its SHA-25
 
 The game developer imports each approved ONNX into the canonical Content/AI/Models/<OwnRole>/ folder as an NNE Model Data asset with the same release ID, then registers its matching metadata and ensures the model is cooked. The JSON beside the ONNX is the source of identity and ABI information; it is not automatically available at runtime just because it is in this directory. Runtime catalog representation, import verification and cook integration belong to #79. A published ONNX pair without an imported, compatible, cooked model is not a selectable runtime release.
 
-The runtime will filter by ordered roles, default to the highest numeric compatible available version and allow older versions per AI slot. Game execution must not depend on Python, Hugging Face, Git/LFS, downloads or internet access. Model binaries are not included in this initial documentation change.
+The runtime will filter by ordered roles, default to the highest numeric compatible available version and allow older versions per AI slot. Game execution must not depend on Python, Hugging Face, Git/LFS, downloads or internet access.

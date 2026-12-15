@@ -205,7 +205,7 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 ### 1.13 Replay 與模型交付
 
 - Replay 包含 schema/core 版本、config/其 hash、seed、每 tick action、事件及可驗證結果。相同 seed/config/actions 在文件指定平台與數值契約下應可逐 tick 重現。
-- 離線模型匯出工具 `RL/tools/export_onnx.py` 將已登記的本機 checkpoint 轉成固定 FP32 ONNX 並產生驗證 JSON；正式發布位置為 `Models/<matchup>/<model_id>.onnx` 與同名 JSON，ONNX 使用 Git LFS。匯入 UE5 的 NNE 模型資產位於 `Content/AI/Models/<OwnRole>/`，模型 UAsset 使用 Git LFS。遊戲執行時不連線下載模型；正式 Controller 與資產登記屬 #79。NNE CPU / ONNX Runtime 的實際相容性與打包仍需 #67 驗證。詳見 [模型發布規範](../Models/README.md)。
+- 離線模型匯出工具 `RL/tools/export_onnx.py` 將已登記的本機 checkpoint 轉成固定 FP32 ONNX 並產生驗證 JSON；正式發布位置為 `Models/<matchup>/<model_id>.onnx` 與同名 JSON，ONNX 使用 Git LFS。匯入 UE5 的 NNE 模型資產位於 `Content/AI/Models/<OwnRole>/`，模型 UAsset 使用 Git LFS。遊戲執行時不連線下載模型；正式 Controller 與資產登記屬 #79。#67 已以 Tank vs Ranged v3 的 UE5.6 Editor 測試（全零及非零合成輸入）確認 NNERuntimeORTCpu 可行，正式推論採同步 FP32 CPU；其餘模型、真實 Core Observation 及雙 AI 效能驗證歸 #79，Standalone 離線打包及授權驗證歸 #80。詳見 [模型發布規範](../Models/README.md)。
 - Observation 由同一份 C++ Core 產生；`ActionV2`、`ObservationV1`、`ReplayV1` 和 model metadata 均須版本化，模型載入時檢查相容性。
 
 ## 2. 已確認的共識與尚未定案事項
@@ -221,7 +221,7 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 | G4-A | 可連鎖推；多個機器人速度向量相加，再對原速度長度上限 clamp |
 | 角色平衡 | 以跨地圖與交換出生側後的 matchup 勝率接近 50:50 為目標；個別地圖可不同 |
 
-**保留待定、暫不討論數值**：角色 HP／傷害／冷卻／射程／移速／回血，地圖大小與掩體佈局，回合時長，脫戰等待時間，箱子速度上限的具體值，其他碰撞邊界與動態物體接觸細節，Observation probe/速度特徵，reward 權重，模型推論方案。原 spec 標記「建議」的預設仍只是候選，不是已核准機制。
+**保留待定、暫不討論數值**：角色 HP／傷害／冷卻／射程／移速／回血，地圖大小與掩體佈局，回合時長，脫戰等待時間，箱子速度上限的具體值，其他碰撞邊界與動態物體接觸細節，Observation probe/速度特徵，reward 權重，正式模型資產登記細節與跨平台打包相容性。原 spec 標記「建議」的預設仍只是候選，不是已核准機制。
 
 ## 3. 里程碑與垂直切片 Roadmap
 
