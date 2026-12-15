@@ -87,8 +87,8 @@ try {
     } finally {
         if (Test-Path -LiteralPath $Next) { Remove-Item -LiteralPath $Next -Recurse -Force }
     }
-    Write-Host "Launching $($Meta.version) / $($Meta.commit)"
-    Start-Process -FilePath $Exe -WorkingDirectory $Package
+    Write-Host "Launching $($Meta.version) / $($Meta.commit) (DX11)"
+    Start-Process -FilePath $Exe -WorkingDirectory $Package -ArgumentList @('-dx11')
 } catch {
     Write-Host $_.Exception.Message -ForegroundColor Red
     exit 1

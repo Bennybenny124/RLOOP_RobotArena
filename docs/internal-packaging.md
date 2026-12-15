@@ -52,7 +52,7 @@ No need to separate Fab content, clean Git, stage source changes or stash assets
 
 ## Gate before team distribution
 
-The build owner extracts the actual ZIP to a fresh directory, checks its checksum, and runs this checklist. Record PASS / FAIL / NOT TESTED with version, commit, Windows version, hardware, tester, and evidence. Do not mark unexecuted checks passed.
+The build owner extracts the actual ZIP to a fresh directory, checks its checksum, and runs this checklist using RLOOP_RobotArena.exe -dx11 -log (the playtest launcher defaults to -dx11). The first archive triggered a background-worker array assertion on default startup; owner reported DX11 startup succeeded. This is a compatibility workaround, not a diagnosed DX12 fix. Record PASS / FAIL / NOT TESTED with version, commit, Windows version, hardware, tester, and evidence. Do not mark unexecuted checks passed.
 
 | Check | Expected result | Status |
 | --- | --- | --- |
@@ -86,7 +86,7 @@ The explicit --only pathspec commits just the two publication files even if unre
 
 ## Tester: no development environment
 
-Pull main and git lfs pull, place trusted matching ONNX/JSON into root Models/<matchup>/, then double-click Playtest/Play.bat. The launcher verifies and extracts the ZIP once per digest, validates model files and replaces only the extracted runtime Models mirror on every launch. It never edits the root Models, never downloads automatically and never runs UAT. Close the game before adding/removing models; relaunch to refresh. The archived ZIP includes the original staged model snapshot for standalone smoke testing, but the launcher uses current root Models instead. A model incompatible with the published game's ABI is not guaranteed to run; existing runtime validation remains authoritative. Do not bypass the launcher if testing current root Models.
+Pull main and git lfs pull, place trusted matching ONNX/JSON into root Models/<matchup>/, then double-click Playtest/Play.bat (DX11 by default). The launcher verifies and extracts the ZIP once per digest, validates model files and replaces only the extracted runtime Models mirror on every launch. It never edits the root Models, never downloads automatically and never runs UAT. Close the game before adding/removing models; relaunch to refresh. The archived ZIP includes the original staged model snapshot for standalone smoke testing, but the launcher uses current root Models instead. A model incompatible with the published game's ABI is not guaranteed to run; existing runtime validation remains authoritative. Do not bypass the launcher if testing current root Models.
 
 If prerequisites are missing, check Engine/Extras/Redist/en-us in the extracted Playtest/.cache version directory for vc_redist.x64.exe, UEPrereqSetup_x64.exe or UE5PrereqSetup_x64.exe; if none is included, use the official Microsoft x64 VC++ redistributable. Keep local saves/logs backed up before deleting a cache; each game version has its own cache directory. Report version/commit, environment, mode, roles, model IDs, repro and relevant logs privately. See [Playtest README](../Playtest/README.md).
 
