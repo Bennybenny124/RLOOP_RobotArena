@@ -9,7 +9,7 @@ Two-robot arena with PvP, PvC, CvC; headless C++ gameplay core, Python DQN train
 - [Observation v1: what an agent sees](docs/observation-v1.md)
 - [Python bindings, VecArena, training environment, match runner and traces, DQN training and model sharing (RL/)](RL/README.md)
 - [UE5.6 local NNE inference smoke test and feasibility results (#67)](docs/ue5-model-inference.md)
-- [ONNX model release and Git LFS conventions](Models/README.md)
+- [ONNX model release, local AI catalog and Git LFS conventions](Models/README.md)
 - [Contributing / Git conventions](CONTRIBUTING.md)
 - [Historical specification v1.0](docs/archive/RLOOP_spec_v1.0.md)
 

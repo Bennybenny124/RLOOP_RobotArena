@@ -97,6 +97,10 @@ public:
     UFUNCTION(BlueprintPure, Category = "Arena|Match")
     EArenaMatchResult GetMatchResult() const;
 
+    // Concrete captured model identity; empty for non-model slots.
+    UFUNCTION(BlueprintPure, Category = "Arena|Match")
+    FString GetModelId(int32 Slot) const { return Slot >= 0 && Slot < 2 ? CapturedModelIds[Slot] : FString{}; }
+
     UFUNCTION(BlueprintPure, Category = "Arena|Match")
     FString GetLastError() const { return LastError; }
 
@@ -233,6 +237,7 @@ private:
 
     rloop::ArenaConfig MatchConfig;
     std::array<ERloopControllerType, 2> ControllerTypes{};
+    std::array<FString, 2> CapturedModelIds{};
     rloop::CoreArena Simulation;
     rloop::ActionsV2 KeyboardActions{};
     std::array<std::unique_ptr<rloop::Controller>, 2> Controllers;
@@ -251,7 +256,8 @@ private:
     FArenaDebugPresentation DebugPresentation;
 
     bool ResetMatch(const rloop::ArenaConfig& Config,
-                    const std::array<ERloopControllerType, 2>& Types, bool bUseCountdown = false);
+                    const std::array<ERloopControllerType, 2>& Types, bool bUseCountdown = false,
+                    const std::array<FString, 2>& ModelIds = {});
     void ClearFrame();
     void InvalidateMatch();
     bool FailStart(const FString& Error);

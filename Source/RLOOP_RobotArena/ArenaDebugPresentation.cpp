@@ -146,6 +146,7 @@ void FArenaDebugPresentation::Draw(UWorld* World, const rloop::WorldStateV3& Sta
         DrawDebugString(World, Center + FVector(0,0,60),
             FString::Printf(TEXT("P%d %s%s | HP %.2f/%.2f | CD %.2fs | quiet %.2fs"),
                 static_cast<int32>(Index), RoleName(Robot.type),
+                ControllerTypes[Index] == ERloopControllerType::AI ? TEXT(" AI") :
                 ControllerTypes[Index] != ERloopControllerType::Keyboard ? TEXT(" Teacher") : TEXT(""),
                 static_cast<double>(Robot.hp)/rloop::hpScale, static_cast<double>(Robot.maxHp)/rloop::hpScale,
                 static_cast<double>(Robot.cooldownTicks)/State.tickRateHz,
@@ -171,9 +172,11 @@ void FArenaDebugPresentation::Draw(UWorld* World, const rloop::WorldStateV3& Sta
         nullptr, FColor::White, 0.0f);
     DrawDebugString(World, FVector(-HalfWidth,HalfHeight+45,80),
         FString::Printf(TEXT("P0 %s | P1 %s"),
+            ControllerTypes[0] == ERloopControllerType::AI ? TEXT("AI Model") :
             ControllerTypes[0] == ERloopControllerType::TankTeacher ? TEXT("Tank Teacher") :
             ControllerTypes[0] == ERloopControllerType::ScoutTeacher ? TEXT("Scout Teacher") :
             ControllerTypes[0] == ERloopControllerType::RangedTeacher ? TEXT("Ranged Teacher") : TEXT("WASD + Space"),
+            ControllerTypes[1] == ERloopControllerType::AI ? TEXT("AI Model") :
             ControllerTypes[1] == ERloopControllerType::TankTeacher ? TEXT("Tank Teacher") :
             ControllerTypes[1] == ERloopControllerType::ScoutTeacher ? TEXT("Scout Teacher") :
             ControllerTypes[1] == ERloopControllerType::RangedTeacher ? TEXT("Ranged Teacher") : TEXT("IJKL + Right Ctrl")),
