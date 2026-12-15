@@ -10,7 +10,7 @@ public class RLOOP_RobotArena : ModuleRules
 	
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "UMG" });
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "NNE" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "NNE", "Json", "AssetRegistry" });
 
         if (Target.bBuildEditor)
         {
