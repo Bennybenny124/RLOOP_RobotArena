@@ -1,6 +1,6 @@
 # Internal Win64 packaging (early #80)
 
-This is the **internal test candidate** workflow, not a production release or completion of #80. It targets the current playable Arena prototype on UE 5.6 / Win64 Development. Keep logs available; no installer, Shipping build, extra platform is implied.
+This is the **internal test candidate** workflow, not a production release or completion of #80. It targets the current playable Arena prototype on UE 5.6 / Win64 Development. Keep logs available; no standalone installer, Shipping build or extra platform is implied.
 
 ## Build owner: one-time setup
 
@@ -11,7 +11,16 @@ This is the **internal test candidate** workflow, not a production release or co
 
 ## Build a candidate
 
-Fetch the desired committed version and check it out in the packaging checkout. From its root:
+For the first candidate, from the existing repository root with Unreal Editor closed, fetch and check out the packaging bootstrap branch while it is under review:
+
+    git status --short
+    git fetch origin
+    git switch chore/80-internal-packaging
+    git pull --ff-only origin chore/80-internal-packaging
+    git lfs install
+    git lfs pull
+
+If the branch does not exist locally, use git switch --track origin/chore/80-internal-packaging instead. Preserve any uncommitted work before switching; do not reset or discard it. After the bootstrap PR merges, start subsequent releases on a short-lived branch from current main instead. Check the actual UE installation path, cmake --version, and git status --short (must be empty). From the repository root:
 
     powershell -ExecutionPolicy Bypass -File Scripts/PackageInternal.ps1 -EngineRoot "C:\Program Files\Epic Games\UE_5.6" -Version v0.1.0-internal.1
 
@@ -59,7 +68,7 @@ This copies the tested candidate into Playtest/Latest/Game.zip and writes matchi
     git commit -m "build(infra): publish playtest v0.1.0-internal.1"
     git push -u origin <release-branch>
 
-Open a focused PR to main per CONTRIBUTING.md. Commit both files together; only merging the approved release PR changes what teammates launch. Model-only PRs do not rebuild or replace the ZIP. Use a new version ID for every promotion. The current design keeps a single latest ZIP via LFS; historical LFS objects still consume storage and repeated downloads consume bandwidth. The promotion script conservatively rejects ZIPs >= 2 GB (GitHub Free per-file limit); review size/quota and use a different distribution design if needed. See https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-git-large-file-storage and https://docs.github.com/en/billing/concepts/product-billing/git-lfs.
+For the first candidate, the existing packaging bootstrap PR may carry the first approved package; subsequent publications use a focused release PR to main per CONTRIBUTING.md. After the approved release merges, tag the publication commit with the version ID. Commit both files together; only merging the approved release PR changes what teammates launch. Model-only PRs do not rebuild or replace the ZIP. Use a new version ID for every promotion. The current design keeps a single latest ZIP via LFS; historical LFS objects still consume storage and repeated downloads consume bandwidth. The promotion script conservatively rejects ZIPs >= 2 GB (GitHub Free per-file limit); review size/quota and use a different distribution design if needed. See https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-git-large-file-storage and https://docs.github.com/en/billing/concepts/product-billing/git-lfs.
 
 ## Tester: no development environment
 
@@ -69,4 +78,4 @@ If prerequisites are missing, run Engine/Extras/Redist/en-us/UEPrereqSetup_x64.e
 
 ## Follow-up and handoff
 
-The current branch is short-lived per CONTRIBUTING.md. Review and merge the packaging tooling into main after the first Win64 smoke evidence is attached; do not use a permanent release branch. Future candidates run the same command from any clean committed checkout containing the tooling. A private distribution location may be added later if required. Do not attach a privileged self-hosted runner to untrusted public PR jobs. Build and promotion are manually triggered; existing GitHub headless/Python CI is unchanged.
+The current branch is short-lived per CONTRIBUTING.md; playtest ownership, version IDs and review requirements are defined there. Review and merge the packaging tooling into main after the first Win64 smoke evidence is attached; do not use a permanent release branch. Future candidates run the same command from any clean committed checkout containing the tooling. A private distribution location may be added later if required. Do not attach a privileged self-hosted runner to untrusted public PR jobs. Build and promotion are manually triggered; existing GitHub headless/Python CI is unchanged.

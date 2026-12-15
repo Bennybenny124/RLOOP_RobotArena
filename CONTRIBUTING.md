@@ -1,6 +1,6 @@
 # Contributing to RLOOP
 
-> Convention v1.1, updated 2026-11-22 (v1.0 confirmed 2026-11-19). Canonical gameplay specification: [docs/spec.md](docs/spec.md).
+> Convention v1.2, updated 2026-12-16 (Taiwan time; v1.1 updated 2026-11-22). Canonical gameplay specification: [docs/spec.md](docs/spec.md).
 
 ## Workflow
 
@@ -12,6 +12,15 @@
 - Request one review from **another team member**, pass applicable CI, resolve blocking conversations, then merge. These are team requirements; repository protection must be configured separately (including allowing only merge commits in the repository's merge settings).
 - Use `Closes #N` only when the PR fully completes Issue N, or `Refs #N` when it only contributes. Keep docs-only issues open until the relevant PR merges.
 - Prefer small, testable changes; no direct pushes to `main` by agreement.
+
+## Playtest ownership and release convention
+
+- The game maintainer alone decides when to build and approve a new playtest game. Ordinary source commits, model releases and CI do not trigger game packaging or publication.
+- The maintainer runs the [manual Win64 packaging workflow](docs/internal-packaging.md) from a clean committed checkout, verifies the actual candidate, and explicitly promotes it using the publish script. Use immutable, increasing identifiers such as `v0.1.0-internal.1`; never reuse a published identifier.
+- Publish only `Playtest/Latest/Game.zip` (Git LFS) and its matching `VERSION.json` together in a focused PR to `main`. The first publication may be included in the packaging bootstrap PR; subsequent publications use short-lived branches, e.g. `build/playtest-v0.1.0-internal.2`. No direct pushes to main, no permanent release branch, and no automatic commit/push. The same teammate review and CI requirements apply. Tag an approved deliverable after its publication PR merges, using the published version ID; do not tag an unapproved candidate.
+- Model contributors independently maintain `Models/<matchup>/` using the existing immutable ONNX + JSON release convention. Model-only PRs must not replace the game ZIP; game-only publication must not overwrite root Models. Model compatibility with the published game's observation/action ABI is required. Coordinate ABI-breaking changes with the game maintainer.
+- Testers pull the approved version and Git LFS objects, then double-click `Playtest/Play.bat`. The launcher mirrors root Models into the local extracted game. Never commit extracted caches, personal saves/logs, SDKs or separate copies of runtime model files.
+- This classroom repository is currently public; playtest is a usage designation, not an access restriction. Confirm course policy, public redistribution rights for engine/runtime/third-party assets, and LFS size/quota before publishing. Never publish credentials or personal logs.
 
 ## Documentation freshness
 
