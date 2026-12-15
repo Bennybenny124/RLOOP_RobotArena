@@ -1,4 +1,4 @@
-# Build an internal, offline-testable Win64 Development package from a committed checkout.
+# Build an internal, offline-testable Win64 Development package from a committed checkout plus explicitly allowed local content.
 # Requires Windows PowerShell 5.1+, Git LFS, CMake 3.20+, MSVC/Windows SDK, UE 5.6 and tar.exe.
 [CmdletBinding()]
 param(
@@ -6,11 +6,13 @@ param(
     [ValidatePattern('^v[0-9]+\.[0-9]+\.[0-9]+-internal\.[1-9][0-9]*$')]
     [string]$Version,
     [Parameter(Mandatory=$true)]
-    [string]$EngineRoot
+    [string]$EngineRoot,
+    [string]$LocalAssetPaths = ''
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $Root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'LocalAssetInputs.ps1')
 function Invoke-Checked {
     param([string]$Program, [string[]]$Arguments)
     & $Program @Arguments
@@ -33,10 +35,9 @@ try {
     if (Get-Process -Name UnrealEditor -ErrorAction SilentlyContinue) {
         throw 'Close Unreal Editor before packaging.'
     }
-    $Dirty = @(git status --porcelain)
-    if ($LASTEXITCODE -ne 0 -or $Dirty.Count -ne 0) {
-        throw 'Package a clean committed checkout; commit or move local changes first.'
-    }
+    $LocalInputs = Get-LocalAssetSnapshot -RepositoryRoot $Root -LocalAssetPaths $LocalAssetPaths
+    $InputSignature = $LocalInputs | ConvertTo-Json -Depth 8 -Compress
+    if ($LocalInputs.paths.Count -gt 0) { Write-Warning 'Local content build: Git commit alone cannot reproduce these assets.' }
     $Commit = (git rev-parse HEAD).Trim()
     if ($LASTEXITCODE -ne 0 -or $Commit -notmatch '^[0-9a-f]{40}$') { throw 'Cannot identify Git commit.' }
     $EngineRoot = (Resolve-Path -LiteralPath $EngineRoot).Path
@@ -88,8 +89,8 @@ try {
         }
         $Models += [ordered]@{ model_id=$Id; matchup=$Matchup; onnx=$rel; bytes=$Report.onnx_bytes; sha256=$Sha; report=$JsonRel; report_sha256=(Hash $Json) }
     }
-    $Dirty = @(git status --porcelain)
-    if ($LASTEXITCODE -ne 0 -or $Dirty.Count -ne 0) { throw 'Dependency setup changed the checkout; abort.' }
+    $AfterSetup = Get-LocalAssetSnapshot -RepositoryRoot $Root -LocalAssetPaths $LocalAssetPaths
+    if (($AfterSetup | ConvertTo-Json -Depth 8 -Compress) -cne $InputSignature) { throw 'Dependency setup changed the checkout or local assets; abort.' }
 
     # Keep build caches outside version-specific outputs; never skip tests.
     $Core = Join-Path $Root 'Saved/PackagingCore'
@@ -120,8 +121,9 @@ try {
     $ActualModels = @(Get-ChildItem -LiteralPath $StagedModelRoot -File -Recurse |
         Where-Object { $_.Extension -in @('.onnx','.json') })
     if ($ActualModels.Count -ne $TrackedModels.Count) { throw 'Unexpected/stale staged models; inspect the staging directory.' }
-    $Dirty = @(git status --porcelain)
-    if ($LASTEXITCODE -ne 0 -or $Dirty.Count -ne 0 -or (git rev-parse HEAD).Trim() -ne $Commit) {
+    $AfterBuild = Get-LocalAssetSnapshot -RepositoryRoot $Root -LocalAssetPaths $LocalAssetPaths
+    $FinalCommit = (git rev-parse HEAD).Trim()
+    if ($LASTEXITCODE -ne 0 -or ($AfterBuild | ConvertTo-Json -Depth 8 -Compress) -cne $InputSignature -or $FinalCommit -ne $Commit) {
         throw 'Checkout changed during build; discard this candidate.'
     }
     $Manifest = [ordered]@{
@@ -129,6 +131,8 @@ try {
         engine=$EngineVersion; native_ort='1.22.0'; startup_map='/Game/Arena'
         built_utc=[DateTime]::UtcNow.ToString('o'); models=$Models
         headless_tests='passed (enabled CTest tests only)'
+        source_provenance=$(if ($LocalInputs.paths.Count -gt 0) { 'commit_plus_local_content' } else { 'commit' })
+        local_content=$LocalInputs
         standalone_smoke='pending'; distribution='playtest candidate; manual approval required'
     }
     $Manifest | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $Package 'BUILD_INFO.json') -Encoding UTF8

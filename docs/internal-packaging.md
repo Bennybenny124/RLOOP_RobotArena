@@ -5,7 +5,7 @@ This is the **internal test candidate** workflow, not a production release or co
 ## Build owner: one-time setup
 
 - Use Windows x64, UE 5.6 (Launcher or compatible installed engine), supported MSVC C++ toolchain and Windows SDK, Windows PowerShell 5.1+, Git + Git LFS, CMake 3.20+ (for ctest --test-dir), and Windows tar.exe. Verify the UE toolchain can build Win64 before the first candidate.
-- Use a dedicated clean checkout/worktree if convenient, separate from ongoing development. Close Unreal Editor and save/commit all intended changes, including map/Blueprint changes. The script refuses a dirty checkout. Do not package uncommitted editor changes.
+- Use a dedicated clean checkout/worktree if convenient, separate from ongoing development. Close Unreal Editor and save/commit all intended changes, including map/Blueprint changes. By default the script refuses a dirty checkout. Commit intended project changes; only explicitly allowed local third-party Content assets may remain uncommitted (see below).
 - Ensure adequate disk space and network for the first dependency/model fetch. Reuse the same checkout, UE Derived Data Cache and CMake cache for later versions. Do not delete caches routinely. Use a fresh checkout or clear only the relevant generated caches if diagnosing a stale build.
 - Keep source history and the build output separate. All generated output lives in ignored Saved/Packages and Saved/PackagingCore.
 
@@ -20,7 +20,7 @@ For the first candidate, from the existing repository root with Unreal Editor cl
     git lfs install
     git lfs pull
 
-If the branch does not exist locally, use git switch --track origin/chore/80-internal-packaging instead. Preserve any uncommitted work before switching; do not reset or discard it. After the bootstrap PR merges, start subsequent releases on a short-lived branch from current main instead. Check the actual UE installation path, cmake --version, and git status --short (must be empty). From the repository root:
+If the branch does not exist locally, use git switch --track origin/chore/80-internal-packaging instead. Preserve any uncommitted work before switching; do not reset or discard it. After the bootstrap PR merges, start subsequent releases on a short-lived branch from current main instead. Check the actual UE installation path, cmake --version, and git status --short (must be empty unless using the explicit local-content exception). From the repository root:
 
     powershell -ExecutionPolicy Bypass -File Scripts/PackageInternal.ps1 -EngineRoot "C:\Program Files\Epic Games\UE_5.6" -Version v0.1.0-internal.1
 
@@ -35,6 +35,16 @@ The example version is a suggested identifier, not an approved release number. I
 Find outputs in Saved/Packages/RLOOP-<version>-Win64-Development-<commit12>/. The archive directory contains the unpacked build. The ZIP and .sha256 are the handoff candidates. A failing command or staging check aborts before successful handoff; do not distribute incomplete output. A failed run may leave local files for diagnosis. Use another internal version or move the failed directory away before retrying.
 
 The build script does not upload anything, tag releases, modify game settings or push main. Only the game owner decides when to promote a candidate. The repository is currently public: approved playtest packages will be downloadable by anyone. Review course policy, UE and third-party asset/runtime redistribution rights before public publication; do not distribute unlicensed assets, private logs, credentials, private training checkpoints or source SDKs. Keep the exact tested ZIP immutable.
+
+## Local third-party / Fab content exception
+
+Do not commit raw third-party assets merely to make Git clean. If the game references locally installed assets, keep them in their original Content subdirectories and explicitly allow those paths for the build. Example only; substitute the actual directories shown by git status --short:
+
+    powershell -ExecutionPolicy Bypass -File Scripts/PackageInternal.ps1 -EngineRoot "C:\Program Files\Epic Games\UE_5.6" -Version v0.1.0-internal.1 -LocalAssetPaths "Content/FabPackA;Content/FabPackB"
+
+A single directory or exact file works too. Separate multiple paths with semicolons inside quotes. The Content root itself, staged changes, deletions, conflicts and unrelated dirty files are rejected. The script checks the allowlisted files (including ignored files inside those paths), records repository-relative paths and SHA-256 in BUILD_INFO.json, and compares inputs before/after dependency setup and build. Such a candidate is a commit plus local content, not reproducible from Git alone. Preserve the licensed source assets separately in authorized storage. Do not use this exception for ordinary uncommitted gameplay Blueprints/code. Avoid stash/clean/reset of required assets; if a Fab pack is not needed, a separate clean checkout is another option.
+
+When promoting from the same checkout, pass the same -LocalAssetPaths value to PublishPlaytest.ps1 and stage only the two Latest files. Never use git add . for this publication. Confirm the license for every included asset permits distribution in cooked games; do not publish standalone/raw assets or packs with incompatible rights. Verify the actual cooked package before uploading.
 
 ## Gate before team distribution
 
@@ -57,7 +67,7 @@ For rapid subsequent candidates repeat the core gate; prioritize changed areas, 
 
 ## Owner-only manual promotion
 
-After the candidate passes the smoke checklist and public redistribution review, execute in a clean checkout containing the packaging tooling (prefer a short-lived release branch from main):
+After the candidate passes the smoke checklist and public redistribution review, execute in a clean checkout (or with the explicit local-content exception) containing the packaging tooling (prefer a short-lived release branch from main):
 
     powershell -ExecutionPolicy Bypass -File Scripts/PublishPlaytest.ps1 -CandidateZip "Saved\Packages\<candidate>\<candidate>.zip" -Approved
 

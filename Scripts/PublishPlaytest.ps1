@@ -2,12 +2,14 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$CandidateZip,
-    [switch]$Approved
+    [switch]$Approved,
+    [string]$LocalAssetPaths = ''
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if (-not $Approved) { throw 'Review smoke results and public redistribution rights, then explicitly pass -Approved.' }
 $Root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'LocalAssetInputs.ps1')
 $Zip = (Resolve-Path -LiteralPath $CandidateZip).Path
 if ([IO.Path]::GetExtension($Zip) -ne '.zip') { throw 'Choose a candidate ZIP.' }
 $Info = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $Zip) 'BUILD_INFO.json') -Raw | ConvertFrom-Json
@@ -20,8 +22,7 @@ if ($Info.version -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+-internal\.[1-9][0-9]*$' -o
     $Info.commit -notmatch '^[0-9a-f]{40}$' -or $Info.platform -ne 'Win64' -or $Info.configuration -ne 'Development') { throw 'Invalid candidate identity.' }
 Push-Location $Root
 try {
-    $Dirty = @(git status --porcelain)
-    if ($LASTEXITCODE -ne 0 -or $Dirty.Count -ne 0) { throw 'Use a clean release checkout before promotion.' }
+    $null = Get-LocalAssetSnapshot -RepositoryRoot $Root -LocalAssetPaths $LocalAssetPaths
     & git lfs version
     if ($LASTEXITCODE -ne 0) { throw 'Git LFS is required.' }
     $Attr = git check-attr filter -- Playtest/Latest/Game.zip
