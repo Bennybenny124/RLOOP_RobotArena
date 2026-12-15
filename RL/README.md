@@ -420,3 +420,7 @@ Outputs in `<--root>/<--name>/` (default `runs/league/<name>/`):
 ## Core reference
 
 Use `CoreArena::step(ActionsV2)` (two discrete values, each 0-17), `WorldStateV3`, `EventV2` and `StepResultV3` as described in [Core simulation v2](../docs/core-simulation-v2.md). Headless callers configure `ArenaConfig.map` and `ArenaConfig.robotTypes`; default role stats live in `CoreRobotConfig.h` and are provisional. Unreal Data Assets are editor-side only; export/import of edited values for training is not yet implemented. Replay serialization remains separate work.
+
+## Local ONNX export for UE5
+
+For registered local checkpoints, the offline `RL/tools/export_onnx.py` tool exports the fixed ObservationV1/ActionV2 ABI without the native binding, checks SHA-256, and compares PyTorch with ONNX Runtime on synthetic inputs. See [UE5 inference spike](../docs/ue5-model-inference.md#offline-checkpoint-export-windows-powershell) for the command and dependencies. It does not download models or change training behavior.

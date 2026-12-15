@@ -4,7 +4,7 @@ This is a diagnostic actor, not the production AI controller. It neither starts 
 
 ## Model contract
 
-Obtain a trusted, single-file FP32 ONNX export from the RL team, along with the release ID, original checkpoint SHA-256, ONNX SHA-256, checkpoint metadata (observation schema/fingerprint, action schema/count, matchup, repeat), original and exported file sizes, and reference inputs/Q-values. Use fixed batch size one, no external ONNX data files. The test expects exact tensor names and dimensions:
+Obtain the trusted local registered best.pt checkpoint from the RL team and export it using the command below, or obtain an equivalent validated ONNX export and reference report directly. Use fixed batch size one, no external ONNX data files. The test expects exact tensor names and dimensions:
 
 | Name | Direction | Shape | Type |
 | --- | --- | --- | --- |
@@ -13,6 +13,21 @@ Obtain a trusted, single-file FP32 ONNX export from the RL team, along with the 
 | q_values | output | [1,18] | float32 |
 
 The probe is flattened as channel, row, column in Core ObservationV1 order, with values 0 or 1. The vector follows the exact existing observation field order. Q-values are in ActionV2 index order; first index wins an exact argmax tie. The smoke test checks tensor contracts but does not validate training metadata or model identity itself. Keep those artifacts for the later production catalog and parity report.
+
+## Offline checkpoint export (Windows PowerShell)
+
+Only the developer converting checkpoints needs Python. Python 3.11 or 3.12 x64 and a CPU PyTorch wheel are recommended; no native binding or CMake build is required for this fixed ObservationV1 export tool.
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+.\.venv\Scripts\python.exe -m pip install numpy onnx onnxruntime
+.\.venv\Scripts\python.exe RL/tools/export_onnx.py --checkpoint "D:\Models\tank_vs_ranged_v3\best.pt" --model tank_vs_ranged_v3
+```
+
+Use the actual local checkpoint path and exact registered model ID. The script checks the registry SHA-256, checkpoint metadata and network shape, reuses QNetwork, exports a fixed FP32 ONNX opset 17 file, checks the ONNX graph and compares PyTorch vs CPU ONNX Runtime for zero input and eight deterministic synthetic cases. It refuses mismatched weights or reference actions. Output is the .onnx and .json pair in Saved/RLOOP/ModelExports (ignored by Git); exact sizes and zero-input reference Q-values are printed. It refuses to overwrite an existing pair. Use PyTorch 2.6 or newer with the explicit legacy exporter and embedded weights. Package installation may require internet, but conversion and game execution do not. No Hugging Face calls are made. The fixed metadata contract must be revisited when Core schemas change; synthetic input tests do not replace actual Core-observation parity.
+
+Optional test: install pytest and run `python -m pytest RL/tests/test_export_onnx.py` using the export environment. The ordinary Python CI without Torch/ONNX skips this test.
 
 ## Editor smoke test
 
