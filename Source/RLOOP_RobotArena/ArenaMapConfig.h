@@ -29,7 +29,8 @@ enum class ERloopControllerType : uint8
     Keyboard,
     TankTeacher UMETA(DisplayName = "Tank Teacher"),
     ScoutTeacher UMETA(DisplayName = "Scout Teacher"),
-    RangedTeacher UMETA(DisplayName = "Ranged Teacher")
+    RangedTeacher UMETA(DisplayName = "Ranged Teacher"),
+    AI UMETA(DisplayName = "AI Model")
 };
 
 USTRUCT(BlueprintType)
@@ -41,8 +42,12 @@ struct FArenaRobotSpawn
     ERloopControllerType ControllerType = ERloopControllerType::Keyboard;
 
     // Teachers always use their corresponding role ability configuration.
-    UPROPERTY(EditAnywhere, Category = "Spawn", meta = (EditCondition = "ControllerType == ERloopControllerType::Keyboard", EditConditionHides))
+    UPROPERTY(EditAnywhere, Category = "Spawn", meta = (EditCondition = "ControllerType == ERloopControllerType::Keyboard || ControllerType == ERloopControllerType::AI", EditConditionHides))
     ERloopRobotType RobotType = ERloopRobotType::Tank;
+
+    // Empty selects the highest compatible local numeric release.
+    UPROPERTY(EditAnywhere, Category = "Spawn", meta = (EditCondition = "ControllerType == ERloopControllerType::AI", EditConditionHides))
+    FString ModelId;
 
     UPROPERTY(EditAnywhere, Category = "Spawn")
     FVector2D Position = FVector2D::ZeroVector;

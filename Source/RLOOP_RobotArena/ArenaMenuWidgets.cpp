@@ -13,6 +13,8 @@
 #include "Components/OverlaySlot.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "ArenaMenuLayout.h"
+#include "RloopModelCatalog.h"
+#include "Templates/UnrealTemplate.h"
 
 namespace
 {
@@ -81,6 +83,8 @@ TSharedRef<SWidget> UArenaMatchSetupMenu::RebuildWidget()
         ModeComboBox = Cast<UComboBoxString>(WidgetTree->FindWidget(TEXT("ModeComboBox")));
         Player0RoleComboBox = Cast<UComboBoxString>(WidgetTree->FindWidget(TEXT("Player0RoleComboBox")));
         Player1RoleComboBox = Cast<UComboBoxString>(WidgetTree->FindWidget(TEXT("Player1RoleComboBox")));
+        Player0ComputerComboBox = Cast<UComboBoxString>(WidgetTree->FindWidget(TEXT("Player0ComputerComboBox")));
+        Player1ComputerComboBox = Cast<UComboBoxString>(WidgetTree->FindWidget(TEXT("Player1ComputerComboBox")));
         Player0ControllerText = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("Player0ControllerText")));
         Player1ControllerText = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("Player1ControllerText")));
         ErrorText = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("ErrorText")));
@@ -102,6 +106,8 @@ void UArenaMatchSetupMenu::NativeConstruct()
         Player0RoleComboBox->OnSelectionChanged.AddUniqueDynamic(this, &UArenaMatchSetupMenu::HandleSelectionChanged);
         Player1RoleComboBox->OnSelectionChanged.AddUniqueDynamic(this, &UArenaMatchSetupMenu::HandleSelectionChanged);
     }
+    if (Player0ComputerComboBox) Player0ComputerComboBox->OnSelectionChanged.AddUniqueDynamic(this, &UArenaMatchSetupMenu::HandleSelectionChanged);
+    if (Player1ComputerComboBox) Player1ComputerComboBox->OnSelectionChanged.AddUniqueDynamic(this, &UArenaMatchSetupMenu::HandleSelectionChanged);
     if (StartMatchButton) StartMatchButton->OnClicked.AddUniqueDynamic(this, &UArenaMatchSetupMenu::HandleStart);
     if (BackButton) BackButton->OnClicked.AddUniqueDynamic(this, &UArenaMatchSetupMenu::HandleBack);
     RefreshSelection();
@@ -112,6 +118,8 @@ void UArenaMatchSetupMenu::NativeDestruct()
     if (ModeComboBox) ModeComboBox->OnSelectionChanged.RemoveDynamic(this, &UArenaMatchSetupMenu::HandleSelectionChanged);
     if (Player0RoleComboBox) Player0RoleComboBox->OnSelectionChanged.RemoveDynamic(this, &UArenaMatchSetupMenu::HandleSelectionChanged);
     if (Player1RoleComboBox) Player1RoleComboBox->OnSelectionChanged.RemoveDynamic(this, &UArenaMatchSetupMenu::HandleSelectionChanged);
+    if (Player0ComputerComboBox) Player0ComputerComboBox->OnSelectionChanged.RemoveDynamic(this, &UArenaMatchSetupMenu::HandleSelectionChanged);
+    if (Player1ComputerComboBox) Player1ComputerComboBox->OnSelectionChanged.RemoveDynamic(this, &UArenaMatchSetupMenu::HandleSelectionChanged);
     if (StartMatchButton) StartMatchButton->OnClicked.RemoveDynamic(this, &UArenaMatchSetupMenu::HandleStart);
     if (BackButton) BackButton->OnClicked.RemoveDynamic(this, &UArenaMatchSetupMenu::HandleBack);
     Super::NativeDestruct();
@@ -127,6 +135,21 @@ bool UArenaMatchSetupMenu::ReadSelection(FArenaMatchSetup& Out) const
     Out.Mode = static_cast<ERloopMatchMode>(Mode);
     Out.Player0Role = static_cast<ERloopRobotType>(Role0);
     Out.Player1Role = static_cast<ERloopRobotType>(Role1);
+    const auto ReadComputer = [](const UComboBoxString* Combo, ERloopComputerSource& Source, FString& Id)
+    {
+        if (!Combo)
+        {
+            Source = ERloopComputerSource::Teacher;
+            Id.Reset();
+            return;
+        }
+        const FString Option = Combo->GetSelectedOption();
+        if (Option.IsEmpty()) return; // initial construction; preserve default
+        Source = Option == TEXT("Teacher") ? ERloopComputerSource::Teacher : ERloopComputerSource::AI;
+        Id = Source == ERloopComputerSource::Teacher || Option == TEXT("AI (Latest)") ? FString{} : Option;
+    };
+    ReadComputer(Player0ComputerComboBox.Get(), Out.Player0Computer, Out.Player0ModelId);
+    ReadComputer(Player1ComputerComboBox.Get(), Out.Player1Computer, Out.Player1ModelId);
     return true;
 }
 
@@ -135,18 +158,86 @@ void UArenaMatchSetupMenu::SetError(const FString& Message)
     if (ErrorText) ErrorText->SetText(FText::FromString(Message));
 }
 
+void UArenaMatchSetupMenu::RefreshComputerOptions(int32 PlayerIndex)
+{
+    UComboBoxString* Combo = PlayerIndex == 0 ? Player0ComputerComboBox.Get() : Player1ComputerComboBox.Get();
+    UTextBlock* Label = PlayerIndex == 0 ? Player0ControllerText.Get() : Player1ControllerText.Get();
+    const bool bComputer = PlayerIndex == 0 ? Selection.Mode == ERloopMatchMode::CvC : Selection.Mode != ERloopMatchMode::PvP;
+    if (Combo) Combo->SetVisibility(bComputer ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    if (!bComputer)
+    {
+        if (Label) Label->SetText(FText::FromString(TEXT("Human")));
+        return;
+    }
+
+    ERloopComputerSource& Source = PlayerIndex == 0 ? Selection.Player0Computer : Selection.Player1Computer;
+    FString& Id = PlayerIndex == 0 ? Selection.Player0ModelId : Selection.Player1ModelId;
+    if (!Combo)
+    {
+        Source = ERloopComputerSource::Teacher;
+        Id.Reset();
+        if (Label) Label->SetText(FText::FromString(TEXT("Teacher")));
+        return;
+    }
+
+    const ERloopRobotType Own = PlayerIndex == 0 ? Selection.Player0Role : Selection.Player1Role;
+    const ERloopRobotType Opponent = PlayerIndex == 0 ? Selection.Player1Role : Selection.Player0Role;
+    TArray<FRloopModelRelease> Releases;
+    FString CatalogError;
+    RloopModelCatalog::List(Own, Opponent, Releases, CatalogError);
+
+    Combo->ClearOptions();
+    Combo->AddOption(TEXT("Teacher"));
+    // Keep AI selectable even if no model exists: validation displays an
+    // explicit error rather than silently switching to Teacher.
+    Combo->AddOption(TEXT("AI (Latest)"));
+    bool bExplicitCompatible = false;
+    for (const auto& Release : Releases)
+    {
+        Combo->AddOption(Release.Id);
+        bExplicitCompatible |= Release.Id == Id;
+    }
+    // A removed/corrupt explicit selection in the same pair must not silently
+    // fall back to latest or Teacher. Keep the ID visible; validation rejects it.
+    if (Source == ERloopComputerSource::AI && !Id.IsEmpty() && !bExplicitCompatible)
+        Combo->AddOption(Id);
+    const FString Option = Source == ERloopComputerSource::Teacher ? TEXT("Teacher")
+        : Id.IsEmpty() ? FString(TEXT("AI (Latest)")) : Id;
+    Combo->SetSelectedOption(Option);
+
+    if (Label)
+    {
+        FString Description = TEXT("Teacher");
+        if (Source == ERloopComputerSource::AI)
+            Description = Releases.IsEmpty() ? TEXT("AI - no compatible model")
+                : !Id.IsEmpty() && !bExplicitCompatible ? FString(TEXT("AI - missing: ")) + Id
+                : FString(TEXT("AI - ")) + (Id.IsEmpty() ? Releases[0].Id : Id);
+        Label->SetText(FText::FromString(Description));
+    }
+}
+
 void UArenaMatchSetupMenu::RefreshSelection()
 {
+    if (bRefreshingSelection) return;
+    TGuardValue<bool> RefreshGuard(bRefreshingSelection, true);
     FString Error;
+    const auto OldRole0 = Selection.Player0Role;
+    const auto OldRole1 = Selection.Player1Role;
     const bool bRead = ReadSelection(Selection);
     if (!bRead) Error = TEXT("Select a mode and both roles");
+    if (bRead)
+    {
+        if (OldRole0 != Selection.Player0Role || OldRole1 != Selection.Player1Role)
+        {
+            Selection.Player0ModelId.Reset();
+            Selection.Player1ModelId.Reset();
+        }
+        RefreshComputerOptions(0);
+        RefreshComputerOptions(1);
+    }
     const bool bValid = bRead && Selection.Validate(Error);
     if (StartMatchButton) StartMatchButton->SetIsEnabled(bValid && IsValid(Arena));
     SetError(Error);
-    if (Player0ControllerText)
-        Player0ControllerText->SetText(FText::FromString(Selection.Mode == ERloopMatchMode::CvC ? TEXT("Teacher") : TEXT("Human")));
-    if (Player1ControllerText)
-        Player1ControllerText->SetText(FText::FromString(Selection.Mode == ERloopMatchMode::PvP ? TEXT("Human") : TEXT("Teacher")));
 }
 
 void UArenaMatchSetupMenu::HandleSelectionChanged(FString, ESelectInfo::Type)
@@ -310,6 +401,7 @@ void AArena::OpenMatchSetup()
     HideMenus();
     MatchSetupMenu->SetVisibility(ESlateVisibility::Visible);
     if (!MatchSetupMenu->IsInViewport()) MatchSetupMenu->AddToViewport(10);
+    MatchSetupMenu->RefreshModels();
     ApplyMenuInput();
 }
 

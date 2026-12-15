@@ -87,3 +87,6 @@ __pycache__/
 # Local Python environment and training outputs (checkpoints, metrics)
 /.venv/
 /runs/
+
+# Local pinned native ONNX Runtime SDK (installed by Scripts/SetupOnnxRuntime.ps1)
+/ThirdParty/ONNXRuntime/

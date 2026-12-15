@@ -1,5 +1,6 @@
 #include "Arena.h"
 #include "ArenaMenuWidgets.h"
+#include "RloopOrtController.h"
 #include "Engine/World.h"
 #include "Misc/Guid.h"
 #include "Templates/UnrealTemplate.h"
@@ -118,7 +119,8 @@ bool AArena::StartMatchWithConfig(const FArenaMapConfig& Map, const FRobotAbilit
         return FailStart(FString(TEXT("Robot abilities: ")) + Error);
     if (!Map.ToCore(Config.map, Error))
         return FailStart(FString(TEXT("Arena map: ")) + Error);
-    return ResetMatch(Config, {Map.Player0.ControllerType, Map.Player1.ControllerType});
+    return ResetMatch(Config, {Map.Player0.ControllerType, Map.Player1.ControllerType}, false,
+                      {Map.Player0.ModelId, Map.Player1.ModelId});
 }
 
 bool AArena::StartConfiguredMatch(const FArenaMatchSetup& Setup)
@@ -140,7 +142,8 @@ bool AArena::StartConfiguredMatch(const FArenaMatchSetup& Setup)
     if (!ResolvedMap.ToCore(Config.map, Error))
         return FailStart(FString(TEXT("Arena map: ")) + Error);
     return ResetMatch(Config, {ResolvedMap.Player0.ControllerType,
-                              ResolvedMap.Player1.ControllerType}, true);
+                              ResolvedMap.Player1.ControllerType}, true,
+                      {ResolvedMap.Player0.ModelId, ResolvedMap.Player1.ModelId});
 }
 
 bool AArena::RestartMatch()
@@ -152,11 +155,13 @@ bool AArena::RestartMatch()
     // Copies avoid aliasing member data while the previous match is invalidated.
     const auto Config = MatchConfig;
     const auto Types = ControllerTypes;
-    return ResetMatch(Config, Types, bCapturedUsesCountdown);
+    const auto ModelIds = CapturedModelIds;
+    return ResetMatch(Config, Types, bCapturedUsesCountdown, ModelIds);
 }
 
 bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
-                        const std::array<ERloopControllerType, 2>& Types, bool bUseCountdown)
+                        const std::array<ERloopControllerType, 2>& Types, bool bUseCountdown,
+                        const std::array<FString, 2>& ModelIds)
 {
     rloop::CoreArena Candidate;
     // A new seed for each start/restart; headless callers supply their own seed.
@@ -166,6 +171,24 @@ bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
     if (Candidate.reset(Seed, Config) != rloop::ResetStatus::Ready)
         return FailStart(FString(TEXT("Arena config: ")) + UTF8_TO_TCHAR(Candidate.lastError().c_str()));
 
+    // Load selected AI models before capturing the new configuration. A failed
+    // load leaves the previous successfully captured restart config intact.
+    std::array<std::unique_ptr<rloop::Controller>, 2> AIControllers;
+    std::array<FString, 2> ConcreteIds;
+    for (std::size_t Index = 0; Index < Types.size(); ++Index)
+    {
+        if (Types[Index] != ERloopControllerType::AI) continue;
+        FRloopModelRelease Release;
+        FString Error;
+        const auto Own = ToPresentationRole(Config.map.robots[Index].type);
+        const auto Opponent = ToPresentationRole(Config.map.robots[1 - Index].type);
+        if (!RloopModelCatalog::Resolve(Own, Opponent, ModelIds[Index], Release, Error))
+            return FailStart(Error);
+        AIControllers[Index] = CreateRloopOrtController(Release, Config, Error);
+        if (!AIControllers[Index]) return FailStart(Error);
+        ConcreteIds[Index] = Release.Id;
+    }
+
     const bool bFirstValidMatch = !bHasSnapshot;
     const auto PreviousState = MatchState;
     const bool bHadScene = Presenter.IsReady();
@@ -174,6 +197,7 @@ bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
     Simulation = std::move(Candidate);
     MatchConfig = Config;
     ControllerTypes = Types;
+    CapturedModelIds = MoveTemp(ConcreteIds);
     bHasCapturedConfig = true;
     bCapturedUsesCountdown = bUseCountdown;
     for (std::size_t Index = 0; Index < Controllers.size(); ++Index)
@@ -188,6 +212,9 @@ bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
                 break;
             case ERloopControllerType::RangedTeacher:
                 Controllers[Index] = std::make_unique<rloop::RangedTeacherController>(MatchConfig);
+                break;
+            case ERloopControllerType::AI:
+                Controllers[Index] = MoveTemp(AIControllers[Index]);
                 break;
             case ERloopControllerType::Keyboard:
                 Controllers[Index] = std::make_unique<FBufferedRobotController>(KeyboardActions[Index]);

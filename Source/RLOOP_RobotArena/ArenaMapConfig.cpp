@@ -40,7 +40,7 @@ bool FArenaMapConfig::ToCore(rloop::MapConfig& Out, FString& Error) const
         const auto Controller = Spawns[Index]->ControllerType;
         if (Controller != ERloopControllerType::Keyboard && Controller != ERloopControllerType::TankTeacher &&
             Controller != ERloopControllerType::ScoutTeacher &&
-            Controller != ERloopControllerType::RangedTeacher)
+            Controller != ERloopControllerType::RangedTeacher && Controller != ERloopControllerType::AI)
         {
             Error = TEXT("Invalid controller selection");
             return false;

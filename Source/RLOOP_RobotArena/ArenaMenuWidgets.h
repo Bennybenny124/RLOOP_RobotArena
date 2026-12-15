@@ -54,6 +54,8 @@ class RLOOP_ROBOTARENA_API UArenaMatchSetupMenu : public UUserWidget
 
 public:
     void SetArena(AArena* InArena);
+    // Refresh loose model availability each time the setup page is opened.
+    void RefreshModels() { RefreshSelection(); }
 
 protected:
     UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Menu")
@@ -74,6 +76,14 @@ protected:
     UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
     TObjectPtr<UTextBlock> ErrorText;
 
+    // Optional for existing Blueprint layouts. Native fallback includes both.
+    // Options: Teacher, AI (Latest), and concrete compatible release IDs.
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
+    TObjectPtr<UComboBoxString> Player0ComputerComboBox;
+
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
+    TObjectPtr<UComboBoxString> Player1ComputerComboBox;
+
     // Optional labels; update automatically based on the selected mode.
     UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
     TObjectPtr<UTextBlock> Player0ControllerText;
@@ -90,7 +100,9 @@ private:
     TObjectPtr<AArena> Arena;
 
     FArenaMatchSetup Selection;
+    bool bRefreshingSelection = false;
 
+    void RefreshComputerOptions(int32 PlayerIndex);
     bool ReadSelection(FArenaMatchSetup& Out) const;
     void RefreshSelection();
     void SetError(const FString& Message);

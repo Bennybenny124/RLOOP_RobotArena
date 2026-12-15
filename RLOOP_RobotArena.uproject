@@ -23,7 +23,7 @@
 		},
 		{
 			"Name": "NNERuntimeORT",
-			"Enabled": true
+			"Enabled": false
 		}
 	]
 }
