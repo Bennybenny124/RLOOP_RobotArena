@@ -353,11 +353,16 @@ void AArena::NotifyLifecycle(EArenaMatchState PreviousState, bool bHadScene,
 void AArena::NotifyStateChanged(EArenaMatchState PreviousState)
 {
     if (PreviousState == MatchState) return;
-    SyncMenuForMatchState();
+    // Let Blueprint finish its HUD cleanup before attaching the result menu.
+    // A BP callback may remove widgets from the viewport on terminal transitions.
+    const bool bTerminalMenu = MatchState == EArenaMatchState::Finished ||
+        MatchState == EArenaMatchState::Error;
+    if (!bTerminalMenu) SyncMenuForMatchState();
 #if WITH_DEV_AUTOMATION_TESTS
     if (TestPresentationObserver) TestPresentationObserver(FName(TEXT("OnMatchStateChanged")), GetMatchGenerationId(), {});
 #endif
     OnMatchStateChanged(PreviousState, MatchState, GetMatchGenerationId());
+    if (bTerminalMenu) SyncMenuForMatchState();
 }
 
 void AArena::AppendCombatEvents(const FArenaTickEvents& TickEvents, TArray<FArenaCombatEvent>& Events)
@@ -548,6 +553,13 @@ void AArena::Tick(float DeltaTime)
     }
 
     UpdateVisualPresentation();
+    // Recover if a BP HUD removes the result menu after the terminal callback.
+    // Do not re-run Core or change the committed result.
+    if (bEnableGameMenus && MatchState == EArenaMatchState::Finished &&
+        PC && PC->IsLocalController() &&
+        (!IsValid(MatchResultMenu) || !MatchResultMenu->IsInViewport() ||
+         MatchResultMenu->GetVisibility() != ESlateVisibility::Visible))
+        ShowResultMenu();
     if (bHasSnapshot && bDrawDebugArena)
         DebugPresentation.Draw(GetWorld(), CurrentSnapshot, MatchConfig, ControllerTypes, DebugShapeHeightCm);
 }

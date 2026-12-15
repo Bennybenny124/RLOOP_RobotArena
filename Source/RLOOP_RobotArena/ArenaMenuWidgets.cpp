@@ -238,32 +238,26 @@ void UArenaMatchResultMenu::HandleExitMatch()
 bool AArena::EnsureMenus()
 {
     if (!bEnableGameMenus) return false;
-    if (bMenusInitialized) return IsValid(MainMenu) && IsValid(MatchSetupMenu) && IsValid(MatchResultMenu);
+    if (bMenusInitialized) return IsValid(MainMenu) && IsValid(MatchSetupMenu);
     auto* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
     if (!PC || !PC->IsLocalController()) return false;
     UClass* MainClass = MainMenuClass ? MainMenuClass.Get() : UArenaMainMenu::StaticClass();
     UClass* SetupClass = MatchSetupMenuClass ? MatchSetupMenuClass.Get() : UArenaMatchSetupMenu::StaticClass();
-    UClass* ResultClass = MatchResultMenuClass ? MatchResultMenuClass.Get() : UArenaMatchResultMenu::StaticClass();
     MainMenu = CreateWidget<UArenaMainMenu>(PC, MainClass);
     MatchSetupMenu = CreateWidget<UArenaMatchSetupMenu>(PC, SetupClass);
-    MatchResultMenu = CreateWidget<UArenaMatchResultMenu>(PC, ResultClass);
-    if (!MainMenu || !MatchSetupMenu || !MatchResultMenu)
+    if (!MainMenu || !MatchSetupMenu)
     {
         UE_LOG(LogTemp, Error, TEXT("Unable to construct arena menus"));
         MainMenu = nullptr;
         MatchSetupMenu = nullptr;
-        MatchResultMenu = nullptr;
         return false;
     }
     MainMenu->SetArena(this);
     MatchSetupMenu->SetArena(this);
-    MatchResultMenu->SetArena(this);
     MainMenu->SetVisibility(ESlateVisibility::Collapsed);
     MatchSetupMenu->SetVisibility(ESlateVisibility::Collapsed);
-    MatchResultMenu->SetVisibility(ESlateVisibility::Collapsed);
     MainMenu->AddToViewport(10);
     MatchSetupMenu->AddToViewport(10);
-    MatchResultMenu->AddToViewport(20);
     bMenusInitialized = true;
     return true;
 }
@@ -290,7 +284,11 @@ void AArena::HideMenus()
 {
     if (MainMenu) MainMenu->SetVisibility(ESlateVisibility::Collapsed);
     if (MatchSetupMenu) MatchSetupMenu->SetVisibility(ESlateVisibility::Collapsed);
-    if (MatchResultMenu) MatchResultMenu->SetVisibility(ESlateVisibility::Collapsed);
+    if (MatchResultMenu)
+    {
+        MatchResultMenu->SetVisibility(ESlateVisibility::Collapsed);
+        MatchResultMenu->RemoveFromParent();
+    }
 }
 
 void AArena::OpenMainMenu()
@@ -300,6 +298,7 @@ void AArena::OpenMainMenu()
         MatchState == EArenaMatchState::Finished || !EnsureMenus()) return;
     HideMenus();
     MainMenu->SetVisibility(ESlateVisibility::Visible);
+    if (!MainMenu->IsInViewport()) MainMenu->AddToViewport(10);
     ApplyMenuInput();
 }
 
@@ -310,6 +309,7 @@ void AArena::OpenMatchSetup()
         MatchState == EArenaMatchState::Finished || !EnsureMenus()) return;
     HideMenus();
     MatchSetupMenu->SetVisibility(ESlateVisibility::Visible);
+    if (!MatchSetupMenu->IsInViewport()) MatchSetupMenu->AddToViewport(10);
     ApplyMenuInput();
 }
 
@@ -321,9 +321,47 @@ void AArena::ExitMatchToSetup()
     OpenMatchSetup();
 }
 
+void AArena::ShowResultMenu()
+{
+    if (!bEnableGameMenus || (MatchState != EArenaMatchState::Finished &&
+        MatchState != EArenaMatchState::Error)) return;
+    auto* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+    if (!PC || !PC->IsLocalController()) return;
+
+    if (!IsValid(MatchResultMenu))
+    {
+        UClass* ResultClass = MatchResultMenuClass ? MatchResultMenuClass.Get() : UArenaMatchResultMenu::StaticClass();
+        MatchResultMenu = CreateWidget<UArenaMatchResultMenu>(PC, ResultClass);
+        if (!IsValid(MatchResultMenu) && ResultClass != UArenaMatchResultMenu::StaticClass())
+        {
+            UE_LOG(LogTemp, Warning, TEXT("Configured result menu creation failed; using native fallback"));
+            MatchResultMenu = CreateWidget<UArenaMatchResultMenu>(PC, UArenaMatchResultMenu::StaticClass());
+        }
+        if (!IsValid(MatchResultMenu))
+        {
+            UE_LOG(LogTemp, Warning, TEXT("Arena could not create result menu"));
+            return;
+        }
+        MatchResultMenu->SetArena(this);
+    }
+
+    // Attach only when actually needed, after HUD callbacks. Re-add if a BP
+    // removed it; do not rely on a widget inserted and collapsed at BeginPlay.
+    const bool bWasInViewport = MatchResultMenu->IsInViewport();
+    MatchResultMenu->SetVisibility(ESlateVisibility::Visible);
+    if (!bWasInViewport) MatchResultMenu->AddToViewport(100);
+    MatchResultMenu->RefreshResult();
+    PC->SetInputMode(FInputModeGameAndUI{});
+    PC->bShowMouseCursor = true;
+    if (!bWasInViewport)
+        UE_LOG(LogTemp, Display, TEXT("Arena result menu: state=%s result=%s class=%s inViewport=%d"),
+            *UEnum::GetValueAsString(MatchState), *UEnum::GetValueAsString(GetMatchResult()),
+            *GetNameSafe(MatchResultMenu->GetClass()), MatchResultMenu->IsInViewport() ? 1 : 0);
+}
+
 void AArena::SyncMenuForMatchState()
 {
-    if (!bEnableGameMenus || !bMenusInitialized) return;
+    if (!bEnableGameMenus) return;
     if (MatchState == EArenaMatchState::Countdown || MatchState == EArenaMatchState::Running)
     {
         HideMenus();
@@ -333,22 +371,14 @@ void AArena::SyncMenuForMatchState()
     {
         // A failed setup remains editable; terminal/runtime errors use the result menu.
         if (MatchState == EArenaMatchState::Error && MatchSetupMenu &&
+            MatchSetupMenu->IsInViewport() &&
             MatchSetupMenu->GetVisibility() == ESlateVisibility::Visible)
         {
             ApplyMenuInput();
             return;
         }
         HideMenus();
-        if (MatchResultMenu)
-        {
-            MatchResultMenu->RefreshResult();
-            MatchResultMenu->SetVisibility(ESlateVisibility::Visible);
-        }
-        if (auto* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
-        {
-            PC->SetInputMode(FInputModeGameAndUI{});
-            PC->bShowMouseCursor = true;
-        }
+        ShowResultMenu();
     }
     else if (MatchState == EArenaMatchState::Stopped)
     {

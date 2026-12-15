@@ -223,6 +223,7 @@ private:
     void ApplyGameplayInput();
     void SyncMenuForMatchState();
     void HideMenus();
+    void ShowResultMenu();
 
     double CountdownRemaining = 0.0;
     bool bCapturedUsesCountdown = false;
