@@ -1,6 +1,6 @@
 # Internal Win64 packaging (early #80)
 
-This is the **internal test candidate** workflow, not a public release or completion of #80. It targets the current playable Arena prototype on UE 5.6 / Win64 Development. Keep logs available; no installer, Shipping build, extra platform or public distribution is implied.
+This is the **internal test candidate** workflow, not a production release or completion of #80. It targets the current playable Arena prototype on UE 5.6 / Win64 Development. Keep logs available; no installer, Shipping build, extra platform is implied.
 
 ## Build owner: one-time setup
 
@@ -25,7 +25,7 @@ The example version is a suggested identifier, not an approved release number. I
 
 Find outputs in Saved/Packages/RLOOP-<version>-Win64-Development-<commit12>/. The archive directory contains the unpacked build. The ZIP and .sha256 are the handoff candidates. A failing command or staging check aborts before successful handoff; do not distribute incomplete output. A failed run may leave local files for diagnosis. Use another internal version or move the failed directory away before retrying.
 
-The script deliberately does not upload anything, tag releases, modify game settings or push main. This repository is public: **do not put internal binaries or private logs in GitHub Releases, public Actions artifacts, issues or Git history.** Share approved ZIP + checksum only through the team's restricted storage, with access checked. Keep the exact tested ZIP immutable; archive any evidence separately. Review all asset/runtime redistribution rights even for internal sharing; do not distribute unlicensed assets, credentials, private training checkpoints or source SDKs.
+The build script does not upload anything, tag releases, modify game settings or push main. Only the game owner decides when to promote a candidate. The repository is currently public: approved playtest packages will be downloadable by anyone. Review course policy, UE and third-party asset/runtime redistribution rights before public publication; do not distribute unlicensed assets, private logs, credentials, private training checkpoints or source SDKs. Keep the exact tested ZIP immutable.
 
 ## Gate before team distribution
 
@@ -42,17 +42,31 @@ The build owner extracts the actual ZIP to a fresh directory, checks its checksu
 | Repeat sessions | Finish, restart, stop/exit repeatedly; no terminal-session crash | NOT TESTED |
 | Loose model drop-in | Add trusted compatible new ID pair under RLOOP_RobotArena/Models/<matchup>; reopen setup; no rebuild; missing/corrupt selection rejected without silent fallback | NOT TESTED |
 | Writable data/logs | Run from normal user-writable directory; collect logs, check relaunch persistence for features present in this build | NOT TESTED |
-| Distribution review | Verify third-party asset/runtime rights, absence of unintended secrets/editor/training files and private sharing permissions | NOT TESTED |
+| Distribution review | Verify third-party asset/runtime rights, absence of unintended secrets/editor/training files and public redistribution rights | NOT TESTED |
 
 For rapid subsequent candidates repeat the core gate; prioritize changed areas, but always exercise startup, representative full matches and native AI on the actual extracted candidate. Test all six current model releases and wider #80 flows before final acceptance. Record unimplemented or untested features explicitly. Replay/map management, production camera policy, parity/timing, Shipping and full #80 acceptance remain separate; do not imply they have passed.
 
+## Owner-only manual promotion
+
+After the candidate passes the smoke checklist and public redistribution review, execute in a clean checkout containing the packaging tooling (prefer a short-lived release branch from main):
+
+    powershell -ExecutionPolicy Bypass -File Scripts/PublishPlaytest.ps1 -CandidateZip "Saved\Packages\<candidate>\<candidate>.zip" -Approved
+
+This copies the tested candidate into Playtest/Latest/Game.zip and writes matching VERSION.json. No automatic commit, push or upload. Review the two changed files, then:
+
+    git add -- Playtest/Latest/Game.zip Playtest/Latest/VERSION.json
+    git lfs status
+    git commit -m "build(infra): publish playtest v0.1.0-internal.1"
+    git push -u origin <release-branch>
+
+Open a focused PR to main per CONTRIBUTING.md. Commit both files together; only merging the approved release PR changes what teammates launch. Model-only PRs do not rebuild or replace the ZIP. Use a new version ID for every promotion. The current design keeps a single latest ZIP via LFS; historical LFS objects still consume storage and repeated downloads consume bandwidth. The promotion script conservatively rejects ZIPs >= 2 GB (GitHub Free per-file limit); review size/quota and use a different distribution design if needed. See https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-git-large-file-storage and https://docs.github.com/en/billing/concepts/product-billing/git-lfs.
+
 ## Tester: no development environment
 
-1. Download the ZIP and checksum from the restricted team location; compare Get-FileHash -Algorithm SHA256 <zip> against the supplied checksum. Extract the entire ZIP to a new user-writable directory. Do not copy only the EXE or mix files from builds.
-2. If prerequisites are missing, run Engine/Extras/Redist/en-us/UEPrereqSetup_x64.exe from the extracted directory; follow Windows prompts. Launch RLOOP_RobotArena.exe (the root bootstrap) or use the same executable with -log for troubleshooting. No network, UE, Python or LFS needed at runtime.
-3. Keep the unmodified candidate and any experimental model additions separate. Use the nested project Models directory for drop-in tests; see [model release instructions](../Models/README.md). Save logs before replacing a build; check the nested project's Saved/Logs or the user's local app data RLOOP_RobotArena/Saved/Logs (actual path depends on UE runtime configuration).
-4. Report a reproducible bug privately: BUILD_INFO version/commit, environment, mode, roles, controller/model IDs, steps, expected/actual behavior, frequency, and relevant log excerpt or crash report. Do not post private logs publicly; redact local paths or personal data where appropriate.
+Pull main and git lfs pull, place trusted matching ONNX/JSON into root Models/<matchup>/, then double-click Playtest/Play.bat. The launcher verifies and extracts the ZIP once per digest, validates model files and replaces only the extracted runtime Models mirror on every launch. It never edits the root Models, never downloads automatically and never runs UAT. Close the game before adding/removing models; relaunch to refresh. The archived ZIP includes the original staged model snapshot for standalone smoke testing, but the launcher uses current root Models instead. A model incompatible with the published game's ABI is not guaranteed to run; existing runtime validation remains authoritative. Do not bypass the launcher if testing current root Models.
+
+If prerequisites are missing, run Engine/Extras/Redist/en-us/UEPrereqSetup_x64.exe in the extracted Playtest/.cache version directory. Keep local saves/logs backed up before deleting a cache; each game version has its own cache directory. Report version/commit, environment, mode, roles, model IDs, repro and relevant logs privately. See [Playtest README](../Playtest/README.md).
 
 ## Follow-up and handoff
 
-The current branch is short-lived per CONTRIBUTING.md. Review and merge the packaging tooling into main after the first Win64 smoke evidence is attached; do not use a permanent release branch. Future candidates run the same command from any clean committed checkout containing the tooling. A restricted dedicated Windows runner or private artifact store may be added later, after agreeing on access, UE licensing, storage and budget. Do not attach a privileged self-hosted runner to untrusted public PR jobs. The current local script is the only packaging automation; existing GitHub headless/Python CI is unchanged.
+The current branch is short-lived per CONTRIBUTING.md. Review and merge the packaging tooling into main after the first Win64 smoke evidence is attached; do not use a permanent release branch. Future candidates run the same command from any clean committed checkout containing the tooling. A private distribution location may be added later if required. Do not attach a privileged self-hosted runner to untrusted public PR jobs. Build and promotion are manually triggered; existing GitHub headless/Python CI is unchanged.

@@ -258,4 +258,4 @@ UE5 Core 串接與 ONNX inference 以**早期 feasibility spike** 驗證，不�
 
 ## 內部測試打包流程（#80）
 
-早期 Win64 Development 測試候選版使用 `Scripts/PackageInternal.ps1` 從乾淨的 Git commit 建置、執行已啟用的 headless tests、Cook Arena、驗證鬆散 ONNX/JSON 與 Native ORT DLL/授權文件的 staged bytes，並輸出完整 ZIP、SHA-256 及版本 manifest。組內分享須通過實際解壓後的離線 smoke test 與授權檢查，僅使用受限儲存空間；不公開發布測試包。流程與驗收紀錄見 [內部打包指南](internal-packaging.md)。此流程不代表 #80 完整驗收或 Shipping 已驗證。
+早期 Win64 Development 測試候選版使用 `Scripts/PackageInternal.ps1` 從乾淨的 Git commit 建置、執行已啟用的 headless tests、Cook Arena、驗證鬆散 ONNX/JSON 與 Native ORT DLL/授權文件的 staged bytes，並輸出完整 ZIP、SHA-256 及版本 manifest。遊戲維護者通過離線 smoke test 與公開再散布授權檢查後，手動用 `Scripts/PublishPlaytest.ps1` 更新 `Playtest/Latest/Game.zip`（Git LFS）及 `VERSION.json`，再提交發布 PR。課堂專案目前為公開 repository，測試包非存取受限。組員獨立維護根目錄 Models，執行 `Playtest/Play.bat` 自動同步至本機解壓遊戲；模型更新不觸發遊戲打包。流程與驗收紀錄見 [內部打包指南](internal-packaging.md)。此流程不代表 #80 完整驗收或 Shipping 已驗證。

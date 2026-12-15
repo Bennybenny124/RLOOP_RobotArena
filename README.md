@@ -11,6 +11,7 @@ Two-robot arena with PvP, PvC, CvC; headless C++ gameplay core, Python DQN train
 - [UE5.6 local NNE inference smoke test and feasibility results (#67)](docs/ue5-model-inference.md)
 - [Model export (.pt → .onnx), release management and drop-in game testing](Models/README.md)
 - [Local AI controller and match setup (#79)](docs/ue5-ai-controller.md)
+- [Playtest: launch the latest approved game](Playtest/README.md)
 - [Internal Win64 packaging and test handoff (#80)](docs/internal-packaging.md)
 - [Contributing / Git conventions](CONTRIBUTING.md)
 - [Historical specification v1.0](docs/archive/RLOOP_spec_v1.0.md)

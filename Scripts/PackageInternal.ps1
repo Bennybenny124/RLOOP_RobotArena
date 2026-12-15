@@ -1,5 +1,5 @@
 # Build an internal, offline-testable Win64 Development package from a committed checkout.
-# Requires Windows PowerShell 5.1+, Git LFS, CMake, MSVC/Windows SDK, UE 5.6 and tar.exe.
+# Requires Windows PowerShell 5.1+, Git LFS, CMake 3.20+, MSVC/Windows SDK, UE 5.6 and tar.exe.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)]
@@ -129,7 +129,7 @@ try {
         engine=$EngineVersion; native_ort='1.22.0'; startup_map='/Game/Arena'
         built_utc=[DateTime]::UtcNow.ToString('o'); models=$Models
         headless_tests='passed (enabled CTest tests only)'
-        standalone_smoke='pending'; distribution='internal only; manual approval required'
+        standalone_smoke='pending'; distribution='playtest candidate; manual approval required'
     }
     $Manifest | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $Package 'BUILD_INFO.json') -Encoding UTF8
     Copy-Item -LiteralPath (Join-Path $Package 'BUILD_INFO.json') -Destination (Join-Path $Work 'BUILD_INFO.json')
@@ -140,7 +140,7 @@ try {
     "$(Hash $Zip)  $Name.zip" | Set-Content -LiteralPath "$Zip.sha256" -Encoding ASCII
     Write-Host "Candidate (NOT smoke-tested or approved): $Zip"
     Write-Host "SHA-256: $Zip.sha256"
-    Write-Host 'Complete docs/internal-packaging.md checklist before sharing privately.'
+    Write-Host 'Complete docs/internal-packaging.md checklist before promoting the package.'
 } finally {
     Pop-Location
 }
