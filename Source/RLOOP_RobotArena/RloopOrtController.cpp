@@ -75,21 +75,87 @@ bool RloopOrtSha256(TArray<uint8>& Bytes, FString& Out)
     return true;
 }
 
+// Process-wide runtime, shared by all matches and PIE worlds. ORT can retain
+// thread-local/process-global state beyond an individual Session's lifetime.
+// Never unload its DLL while the engine's threads are still running. Keep one
+// handle and one Env until process exit, not one extra allocation per match.
+// Creation and inference are game-thread only (including editor automation).
+struct FRloopOrtRuntime
+{
+    void* Dll = nullptr;
+    const OrtApi* Api = nullptr;
+    OrtEnv* Env = nullptr;
+
+    bool Acquire(FString& Error)
+    {
+        if (Env) return true;
+        if (!Dll)
+        {
+            const FString DllPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(
+                FPaths::ProjectDir(), TEXT("ThirdParty/ONNXRuntime/1.22.0/bin/RloopOnnxRuntime.dll")));
+            Dll = FPlatformProcess::GetDllHandle(*DllPath);
+            if (!Dll)
+            {
+                Error = FString(TEXT("Native ORT DLL missing or failed to load: ")) + DllPath;
+                return false;
+            }
+        }
+
+        const auto GetBase = reinterpret_cast<decltype(&OrtGetApiBase)>(
+            FPlatformProcess::GetDllExport(Dll, TEXT("OrtGetApiBase")));
+        if (!GetBase)
+        {
+            Error = TEXT("Native ORT export OrtGetApiBase missing");
+            return false;
+        }
+        const OrtApiBase* Base = GetBase();
+        if (!Base || FCStringAnsi::Strcmp(Base->GetVersionString(), "1.22.0") != 0)
+        {
+            Error = TEXT("Expected native ONNX Runtime 1.22.0");
+            return false;
+        }
+        Api = Base->GetApi(ORT_API_VERSION);
+        if (!Api)
+        {
+            Error = TEXT("Native ORT C API version mismatch");
+            return false;
+        }
+        OrtEnv* Candidate = nullptr;
+        OrtStatus* Status = Api->CreateEnv(ORT_LOGGING_LEVEL_WARNING, "RLOOP", &Candidate);
+        if (!Status) Status = Api->DisableTelemetryEvents(Candidate);
+        if (Status)
+        {
+            Error = UTF8_TO_TCHAR(Api->GetErrorMessage(Status));
+            Api->ReleaseStatus(Status);
+            if (Candidate) Api->ReleaseEnv(Candidate);
+            return false;
+        }
+        Env = Candidate;
+        UE_LOG(LogRloopAI, Display, TEXT("NativeORT 1.22.0 process runtime initialized (DLL/Env retained across matches)"));
+        return true;
+    }
+};
+
+FRloopOrtRuntime& RloopOrtRuntime()
+{
+    static FRloopOrtRuntime Runtime;
+    return Runtime;
+}
+
 class FRloopOrtPolicy final : public rloop::Policy
 {
 public:
     ~FRloopOrtPolicy() override
     {
-        if (Api)
-        {
-            if (Output) Api->ReleaseValue(Output);
-            for (OrtValue* Input : Inputs) if (Input) Api->ReleaseValue(Input);
-            if (Memory) Api->ReleaseMemoryInfo(Memory);
-            if (Session) Api->ReleaseSession(Session);
-            if (Options) Api->ReleaseSessionOptions(Options);
-            if (Env) Api->ReleaseEnv(Env);
-        }
-        if (Dll) FPlatformProcess::FreeDllHandle(Dll);
+        if (!Api) return;
+        UE_LOG(LogRloopAI, Display, TEXT("NativeORT releasing session resources: %s"), *Id);
+        if (Output) Api->ReleaseValue(Output);
+        for (OrtValue* Input : Inputs) if (Input) Api->ReleaseValue(Input);
+        if (Session) Api->ReleaseSession(Session);
+        if (Memory) Api->ReleaseMemoryInfo(Memory);
+        if (Options) Api->ReleaseSessionOptions(Options);
+        // Env and DLL are borrowed from the process-wide runtime.
+        UE_LOG(LogRloopAI, Display, TEXT("NativeORT session resources released: %s"), *Id);
     }
 
     bool Initialize(const FRloopModelRelease& Release, FString& Error)
@@ -104,27 +170,17 @@ public:
             Hash != Release.OnnxSha256)
             return Fail(Error, TEXT("Loose ONNX file missing, unreadable, or SHA-256/size mismatch (git lfs pull if developing)"));
 
-        const FString DllPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(
-            FPaths::ProjectDir(), TEXT("ThirdParty/ONNXRuntime/1.22.0/bin/RloopOnnxRuntime.dll")));
-        Dll = FPlatformProcess::GetDllHandle(*DllPath);
-        if (!Dll) return Fail(Error, FString(TEXT("Native ORT DLL missing or failed to load: ")) + DllPath);
-        const auto GetBase = reinterpret_cast<decltype(&OrtGetApiBase)>(
-            FPlatformProcess::GetDllExport(Dll, TEXT("OrtGetApiBase")));
-        if (!GetBase) return Fail(Error, TEXT("Native ORT export OrtGetApiBase missing"));
-        const OrtApiBase* Base = GetBase();
-        if (!Base || FCStringAnsi::Strcmp(Base->GetVersionString(), "1.22.0") != 0)
-            return Fail(Error, TEXT("Expected native ONNX Runtime 1.22.0"));
-        Api = Base->GetApi(ORT_API_VERSION);
-        if (!Api) return Fail(Error, TEXT("Native ORT C API version mismatch"));
+        auto& Runtime = RloopOrtRuntime();
+        FString RuntimeError;
+        if (!Runtime.Acquire(RuntimeError)) return Fail(Error, RuntimeError);
+        Api = Runtime.Api;
 
-        if (!Check(Api->CreateEnv(ORT_LOGGING_LEVEL_WARNING, "RLOOP", &Env), Error) ||
-            !Check(Api->DisableTelemetryEvents(Env), Error) ||
-            !Check(Api->CreateSessionOptions(&Options), Error) ||
+        if (!Check(Api->CreateSessionOptions(&Options), Error) ||
             !Check(Api->SetIntraOpNumThreads(Options, 1), Error) ||
             !Check(Api->SetInterOpNumThreads(Options, 1), Error) ||
             !Check(Api->SetSessionExecutionMode(Options, ORT_SEQUENTIAL), Error) ||
             !Check(Api->SetSessionGraphOptimizationLevel(Options, ORT_ENABLE_ALL), Error) ||
-            !Check(Api->CreateSessionFromArray(Env, Bytes.GetData(), static_cast<size_t>(Bytes.Num()),
+            !Check(Api->CreateSessionFromArray(Runtime.Env, Bytes.GetData(), static_cast<size_t>(Bytes.Num()),
                 Options, &Session), Error))
             return false;
 
@@ -244,9 +300,7 @@ private:
     }
 
     FString Id;
-    void* Dll = nullptr;
     const OrtApi* Api = nullptr;
-    OrtEnv* Env = nullptr;
     OrtSessionOptions* Options = nullptr;
     OrtSession* Session = nullptr;
     OrtMemoryInfo* Memory = nullptr;
@@ -286,6 +340,11 @@ private:
 std::unique_ptr<rloop::Controller> CreateRloopOrtController(
     const FRloopModelRelease& Release, const rloop::ArenaConfig& Config, FString& Error)
 {
+    if (!IsInGameThread())
+    {
+        Error = TEXT("Native ORT controllers must be created on the game thread");
+        return nullptr;
+    }
     if (Release.Repeat < 1)
     {
         Error = TEXT("Invalid AI decision repeat");

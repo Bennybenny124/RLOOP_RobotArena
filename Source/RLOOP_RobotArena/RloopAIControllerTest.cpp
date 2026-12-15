@@ -77,6 +77,28 @@ bool FRloopLocalAIModelTest::RunTest(const FString& Parameters)
         if (!TestTrue(TEXT("Dual model tick advanced"), rloop::stepControllers(DualArena, *Tank, *Ranged).status == rloop::StepStatus::Advanced))
             return false;
 
+    // Regression: release both sessions at a terminal match, then create
+    // fresh ones in the same process. Destroy one and keep using the other.
+    Tank.reset();
+    const auto SurvivingAction = Ranged->action(DualArena.state(), 1);
+    TestTrue(TEXT("Other session remains valid after first release"), SurvivingAction.value >= 0 && SurvivingAction.value < 18);
+    Ranged.reset();
+    DualConfig.maxTicks = 12;
+    for (int32 Match = 0; Match < 3; ++Match)
+    {
+        if (!TestTrue(TEXT("Lifecycle Core reset"), DualArena.reset(0, DualConfig) == rloop::ResetStatus::Ready)) return false;
+        Tank = CreateRloopOrtController(TankRelease, DualConfig, Error);
+        if (!Tank) { AddError(Error); return false; }
+        Ranged = CreateRloopOrtController(RangedRelease, DualConfig, Error);
+        if (!Ranged) { AddError(Error); return false; }
+        for (int32 Tick = 0; Tick < 12 && !DualArena.isTerminal(); ++Tick)
+            if (!TestTrue(TEXT("Lifecycle tick advanced"), rloop::stepControllers(DualArena, *Tank, *Ranged).status == rloop::StepStatus::Advanced))
+                return false;
+        if (!TestTrue(TEXT("Match reached terminal"), DualArena.isTerminal())) return false;
+        Tank.reset();
+        Ranged.reset();
+    }
+
     FArenaMatchSetup Setup;
     Setup.Mode = ERloopMatchMode::CvC;
     Setup.Player0Computer = ERloopComputerSource::AI;

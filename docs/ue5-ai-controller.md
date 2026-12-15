@@ -1,6 +1,6 @@
 # Local AI controllers (#79) — loose ONNX files
 
-Production inference is native ONNX Runtime 1.22.0 CPU (Win64), not UE NNE. The existing Core Controller/PolicyController, ObservationV1 and ActionV2 contracts are unchanged. A model receives the probe in channel/row/column FP32 order and the vector unchanged; first maximum Q-value selects the action. Each slot owns an independent ORT session and decision-repeat state. At repeat=6 the first decision is made at tick zero and held for six simulation steps; countdown and pause do not consume ticks. Restart recreates sessions for the captured concrete release IDs.
+Production inference is native ONNX Runtime 1.22.0 CPU (Win64), not UE NNE. The existing Core Controller/PolicyController, ObservationV1 and ActionV2 contracts are unchanged. A model receives the probe in channel/row/column FP32 order and the vector unchanged; first maximum Q-value selects the action. Each slot owns an independent ORT session and decision-repeat state. The native DLL and ORT Env are initialized once and intentionally remain resident until process exit (including across PIE stop/start); per-match teardown releases tensors, session, memory info and options, not the shared runtime. This avoids unloading native code while UE threads may retain ORT thread-local state. At repeat=6 the first decision is made at tick zero and held for six simulation steps; countdown and pause do not consume ticks. Restart recreates sessions for the captured concrete release IDs.
 
 ## One-time Win64 developer setup
 
@@ -28,7 +28,7 @@ The source of truth is the existing unmodified export JSON and ONNX pair under `
 1. Select CvC, Tank and Ranged, AI (Latest) for both.
 2. Output Log filter LogRloopAI. Expect NativeORT 1.22.0 CPU SHA256/reference PASS, Ready: ... backend=NativeORT repeat=6 onnx=<absolute .onnx path>, and First gameplay decision: ... backend=NativeORT action=... for both after countdown.
 3. To prove file-backed behavior, exit the match, temporarily move the desired ONNX file out of Models (leave its JSON) and reopen setup. Its explicit selection must be unavailable/rejected; AI (Latest) may legitimately select the next available version. Restore the file afterward. No UAsset is required. Adding a new compatible, trusted export pair then reopening setup should make that version selectable.
-4. Existing optional automation RLOOP.AI.DecisionRepeat and RLOOP.AI.LocalModels can check repeat and the released native models; no need to run them before the first PIE test.
+4. Complete a match and verify both NativeORT session resources released messages and the result menu. Restart and finish again, exit to setup, then stop/restart PIE. The process runtime initialized line should only appear on the first successful load in a fresh Editor process. Optional automation RLOOP.AI.DecisionRepeat and RLOOP.AI.LocalModels also cover repeat, released native models and repeated terminal-match session destruction/recreation. A crash at match completion was reported after the first native PIE success; the shared lifetime change targets DLL/Env teardown, but the exact crash site requires a call stack or successful retest.
 
 ## Packaging
 
