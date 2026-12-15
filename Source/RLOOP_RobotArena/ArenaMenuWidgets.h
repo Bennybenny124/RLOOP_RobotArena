@@ -74,6 +74,14 @@ protected:
     UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
     TObjectPtr<UTextBlock> ErrorText;
 
+    // Optional for existing Blueprint layouts. Native fallback includes both.
+    // Options: Teacher, AI (Latest), and concrete compatible release IDs.
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
+    TObjectPtr<UComboBoxString> Player0ComputerComboBox;
+
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
+    TObjectPtr<UComboBoxString> Player1ComputerComboBox;
+
     // Optional labels; update automatically based on the selected mode.
     UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
     TObjectPtr<UTextBlock> Player0ControllerText;
@@ -90,7 +98,9 @@ private:
     TObjectPtr<AArena> Arena;
 
     FArenaMatchSetup Selection;
+    bool bRefreshingSelection = false;
 
+    void RefreshComputerOptions(int32 Slot);
     bool ReadSelection(FArenaMatchSetup& Out) const;
     void RefreshSelection();
     void SetError(const FString& Message);

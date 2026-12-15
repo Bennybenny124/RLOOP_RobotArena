@@ -72,9 +72,11 @@ void BuildSetup(UWidgetTree& Tree)
     AddText(Tree, Panel, TEXT("Player0Label"), TEXT("Player 0"));
     AddControl<UComboBoxString>(Tree, Panel, TEXT("Player0RoleComboBox"));
     AddText(Tree, Panel, TEXT("Player0ControllerText"), TEXT("Human"));
+    AddControl<UComboBoxString>(Tree, Panel, TEXT("Player0ComputerComboBox"));
     AddText(Tree, Panel, TEXT("Player1Label"), TEXT("Player 1"));
     AddControl<UComboBoxString>(Tree, Panel, TEXT("Player1RoleComboBox"));
     AddText(Tree, Panel, TEXT("Player1ControllerText"), TEXT("Human"));
+    AddControl<UComboBoxString>(Tree, Panel, TEXT("Player1ComputerComboBox"));
     AddText(Tree, Panel, TEXT("ErrorText"), TEXT(""))->SetAutoWrapText(true);
     AddButton(Tree, Panel, TEXT("StartMatchButton"), TEXT("Start"));
     AddButton(Tree, Panel, TEXT("BackButton"), TEXT("Back"));
