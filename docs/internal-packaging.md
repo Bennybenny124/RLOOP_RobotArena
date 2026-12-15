@@ -4,7 +4,7 @@ This is the **internal test candidate** workflow, not a public release or comple
 
 ## Build owner: one-time setup
 
-- Use Windows x64, UE 5.6 (Launcher or compatible installed engine), supported MSVC C++ toolchain and Windows SDK, Windows PowerShell 5.1+, Git + Git LFS, CMake 3.16+, and Windows tar.exe. Verify the UE toolchain can build Win64 before the first candidate.
+- Use Windows x64, UE 5.6 (Launcher or compatible installed engine), supported MSVC C++ toolchain and Windows SDK, Windows PowerShell 5.1+, Git + Git LFS, CMake 3.20+ (for ctest --test-dir), and Windows tar.exe. Verify the UE toolchain can build Win64 before the first candidate.
 - Use a dedicated clean checkout/worktree if convenient, separate from ongoing development. Close Unreal Editor and save/commit all intended changes, including map/Blueprint changes. The script refuses a dirty checkout. Do not package uncommitted editor changes.
 - Ensure adequate disk space and network for the first dependency/model fetch. Reuse the same checkout, UE Derived Data Cache and CMake cache for later versions. Do not delete caches routinely. Use a fresh checkout or clear only the relevant generated caches if diagnosing a stale build.
 - Keep source history and the build output separate. All generated output lives in ignored Saved/Packages and Saved/PackagingCore.
