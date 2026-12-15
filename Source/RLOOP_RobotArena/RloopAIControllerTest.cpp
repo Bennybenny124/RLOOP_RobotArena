@@ -58,6 +58,25 @@ bool FRloopLocalAIModelTest::RunTest(const FString& Parameters)
     FRloopModelRelease Missing;
     TestFalse(TEXT("Unknown model rejected"), RloopModelCatalog::Resolve(Roles[0], Roles[1], TEXT("missing"), Missing, Error));
 
+    // Exercise two independent NNE controllers on the same actual pre-step
+    // snapshots, with no render frames or keyboard dependency.
+    FRloopModelRelease TankRelease, RangedRelease;
+    if (!TestTrue(TEXT("Tank latest"), RloopModelCatalog::Resolve(Roles[0], Roles[1], FString{}, TankRelease, Error)) ||
+        !TestTrue(TEXT("Ranged latest"), RloopModelCatalog::Resolve(Roles[1], Roles[0], FString{}, RangedRelease, Error))) return false;
+    rloop::ArenaConfig DualConfig;
+    DualConfig.map.robots[0].type = rloop::RobotType::Tank;
+    DualConfig.map.robots[1].type = rloop::RobotType::Ranged;
+    DualConfig.map.randomBoxCount = 0;
+    rloop::CoreArena DualArena;
+    if (!TestTrue(TEXT("Dual Core reset"), DualArena.reset(0, DualConfig) == rloop::ResetStatus::Ready)) return false;
+    auto Tank = CreateRloopNNEController(TankRelease, DualConfig, Error);
+    if (!Tank) { AddError(Error); return false; }
+    auto Ranged = CreateRloopNNEController(RangedRelease, DualConfig, Error);
+    if (!Ranged) { AddError(Error); return false; }
+    for (int32 Tick = 0; Tick < 30 && !DualArena.isTerminal(); ++Tick)
+        if (!TestTrue(TEXT("Dual model tick advanced"), rloop::stepControllers(DualArena, *Tank, *Ranged).status == rloop::StepStatus::Advanced))
+            return false;
+
     FArenaMatchSetup Setup;
     Setup.Mode = ERloopMatchMode::CvC;
     Setup.Player0Computer = ERloopComputerSource::AI;

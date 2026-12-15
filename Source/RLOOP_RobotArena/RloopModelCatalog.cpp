@@ -1,5 +1,6 @@
 #include "RloopModelCatalog.h"
 #include "CoreObservation.h"
+#include "NNEModelData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
@@ -133,7 +134,8 @@ bool List(ERloopRobotType Own, ERloopRobotType Opponent, TArray<FRloopModelRelea
             return false;
         }
         Seen.Add(Release.Id);
-        if (!Registry.GetAssetByObjectPath(FSoftObjectPath(Release.AssetPath)).IsValid()) continue;
+        const FAssetData Asset = Registry.GetAssetByObjectPath(FSoftObjectPath(Release.AssetPath));
+        if (!Asset.IsValid() || Asset.AssetClassPath != UNNEModelData::StaticClass()->GetClassPathName()) continue;
         Out.Add(MoveTemp(Release));
     }
     Out.Sort([](const FRloopModelRelease& A, const FRloopModelRelease& B) { return A.Version > B.Version; });

@@ -7,6 +7,9 @@
 #include "UObject/SoftObjectPath.h"
 #include "UObject/StrongObjectPtr.h"
 #include <limits>
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogRloopAI, Log, All);
 
@@ -146,7 +149,7 @@ private:
 class FRloopRepeatController final : public rloop::Controller
 {
 public:
-    FRloopRepeatController(std::unique_ptr<FRloopNNEPolicy> InPolicy,
+    FRloopRepeatController(std::unique_ptr<rloop::Policy> InPolicy,
                           const rloop::ArenaConfig& Config, int32 InRepeat)
         : Policy(MoveTemp(InPolicy)), Adapter(*Policy, Config), Repeat(InRepeat) {}
     rloop::ActionV2 action(const rloop::WorldStateV3& State, std::size_t Player) override
@@ -160,7 +163,7 @@ public:
         return Held;
     }
 private:
-    std::unique_ptr<FRloopNNEPolicy> Policy;
+    std::unique_ptr<rloop::Policy> Policy;
     rloop::PolicyController Adapter;
     int32 Repeat;
     int32 Remaining = 0;
@@ -181,3 +184,41 @@ std::unique_ptr<rloop::Controller> CreateRloopNNEController(
     UE_LOG(LogRloopAI, Display, TEXT("Ready: %s repeat=%d"), *Release.Id, Release.Repeat);
     return std::make_unique<FRloopRepeatController>(MoveTemp(Policy), Config, Release.Repeat);
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+namespace
+{
+class FRloopCountedTestPolicy final : public rloop::Policy
+{
+public:
+    rloop::ActionV2 act(const rloop::ObservationV1&) override { return {Calls++}; }
+    int32 Calls = 0;
+};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRloopAIDecisionRepeatTest,
+    "RLOOP.AI.DecisionRepeat",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRloopAIDecisionRepeatTest::RunTest(const FString& Parameters)
+{
+    rloop::ArenaConfig Config;
+    Config.map.randomBoxCount = 0;
+    rloop::CoreArena Arena;
+    if (!TestTrue(TEXT("Core reset"), Arena.reset(0, Config) == rloop::ResetStatus::Ready)) return false;
+    auto Policy0 = std::make_unique<FRloopCountedTestPolicy>();
+    auto Policy1 = std::make_unique<FRloopCountedTestPolicy>();
+    const auto* Count0 = Policy0.get();
+    const auto* Count1 = Policy1.get();
+    FRloopRepeatController Controller0(MoveTemp(Policy0), Config, 6);
+    FRloopRepeatController Controller1(MoveTemp(Policy1), Config, 3);
+    for (int32 Tick = 0; Tick < 13; ++Tick)
+    {
+        TestEqual(TEXT("P0 held decision"), Controller0.action(Arena.state(), 0).value, Tick / 6);
+        TestEqual(TEXT("P1 held decision"), Controller1.action(Arena.state(), 1).value, Tick / 3);
+        TestEqual(TEXT("P0 actual policy calls"), Count0->Calls, Tick / 6 + 1);
+        TestEqual(TEXT("P1 actual policy calls"), Count1->Calls, Tick / 3 + 1);
+    }
+    return true;
+}
+#endif
