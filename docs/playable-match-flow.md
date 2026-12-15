@@ -3,13 +3,20 @@
 ## Run the native fallback
 
 1. Build the Development Editor target with the editor closed (new reflected classes and UMG module dependency require a full build rather than relying on Live Coding).
-2. Open Content/Arena.umap. Select its BP_Arena actor. In Arena Menu enable Enable Game Menus; leave Main Menu Class and Match Setup Menu Class unset to use the native fallback layout. Keep Local PvP enabled for automatic advancement. Retain the existing visual theme and camera settings.
+2. Open Content/Arena.umap. Select its BP_Arena actor. In Arena Menu enable Enable Game Menus; leave Main Menu Class, Match Setup Menu Class and Match Result Menu Class unset to use the native fallback layout. Keep Local PvP enabled for automatic advancement. Retain the existing visual theme and camera settings.
 3. Play in Editor or Standalone. Start Game opens setup; Manage Replays and Manage Maps are disabled placeholders. Exit Game uses QuitGame (in PIE it ends the play session).
 4. Choose mode and two different roles. PvP = both keyboard, PvC = Player0 keyboard and Player1 teacher, CvC = both teachers. Teacher selection is role-derived. Start Match initializes the inline map and abilities, hides the menus and runs a three-second countdown. No countdown artwork is provided; use the query below in a BP HUD.
 
-## Replace only the layout
+## Generate editable Widget Blueprints (recommended)
 
-Create two Widget Blueprints via Pick Parent Class (All Classes if necessary). Choose ArenaMainMenu for WBP_MainMenu and ArenaMatchSetupMenu for WBP_MatchSetup. In Designer, give controls the following exact names (mark Is Variable). Required BindWidget controls must exist with compatible types; no graph bindings are needed.
+1. Stop PIE, select the placed BP_Arena in Arena.umap, and expand Arena Menu in Details.
+2. Click Generate Menu Widget Blueprints. This editor-only action creates starter assets under /Game/UI/Generated: WBP_MainMenu, WBP_MatchSetup and WBP_MatchResult. Each contains actual editable Designer controls with the required names, types and Is Variable flags. The runtime fallback uses the same layout builders.
+3. Compatible generated classes are assigned to empty menu class slots on the selected actor. Existing assets and existing assigned classes are not overwritten. If a class was already assigned, keep it or manually choose the generated alternative. Use Save All to persist the new assets and actor settings.
+4. Open the assets in Designer and change layout, styling or captions without renaming bound controls. No event wiring is necessary. If creation or compilation fails, inspect Output Log and Compiler Results. The generator does not run during PIE or packaged play. Existing native fallback remains available by leaving the corresponding class unset.
+
+### Manual alternative / binding reference
+
+Create Widget Blueprints via Pick Parent Class (All Classes if necessary). Choose ArenaMainMenu, ArenaMatchSetupMenu and ArenaMatchResultMenu respectively. In Designer, give controls the following exact names (mark Is Variable). Required BindWidget controls must exist with compatible types; no graph bindings are needed.
 
 | Parent | Type | Widget name |
 | --- | --- | --- |
@@ -25,14 +32,17 @@ Create two Widget Blueprints via Pick Parent Class (All Classes if necessary). C
 | ArenaMatchSetupMenu | TextBlock (optional) | ErrorText |
 | ArenaMatchSetupMenu | TextBlock (optional) | Player0ControllerText |
 | ArenaMatchSetupMenu | TextBlock (optional) | Player1ControllerText |
+| ArenaMatchResultMenu | TextBlock | ResultText |
+| ArenaMatchResultMenu | Button | RestartButton |
+| ArenaMatchResultMenu | Button | ExitMatchButton |
 
-Set button captions by placing Text children; C++ populates dropdown options, validates selection, disables Start on duplicate roles, manages menu visibility, disables placeholders and wires click handlers. Do not add duplicate OnClicked or OnSelectionChanged graph handlers. In the placed BP_Arena (or Class Defaults) set Arena Menu > Main Menu Class and Match Setup Menu Class to your two Widget Blueprints. Do not manually create/add the same widgets to the viewport. AArena retains the widgets for the session, so returning to setup preserves selection. The existing floor/camera are unchanged.
+Set button captions by placing Text children; C++ populates dropdown options, validates selection, disables Start on duplicate roles, manages menu visibility, disables placeholders and wires click handlers. Do not add duplicate OnClicked or OnSelectionChanged graph handlers. In the placed BP_Arena (or Class Defaults) set Arena Menu > Main Menu Class, Match Setup Menu Class and Match Result Menu Class to your three Widget Blueprints. Do not manually create/add the same widgets to the viewport. AArena retains the widgets for the session, so returning to setup preserves selection. The existing floor/camera are unchanged.
 
 ## Blueprint HUD and terminal navigation
 
-Use a BP HUD or existing BP_Arena to create your own gameplay and result widgets. The following are Blueprint-callable or Blueprint-pure on Arena:
+Use a BP HUD or existing BP_Arena to create your own gameplay HP/time widget. AArena owns and automatically displays the result menu; do not create a duplicate result widget or bind the two result buttons yourself. The following are Blueprint-callable or Blueprint-pure on Arena:
 
-- OnMatchStateChanged (event on BP_Arena): Countdown shows HUD and optional countdown; Running hides countdown/result; Finished shows result while retaining HP/time; Stopped hides HUD. Error should show an error/return option as appropriate.
+- OnMatchStateChanged (event on BP_Arena): Countdown shows HUD and optional countdown; Running hides countdown text; Finished retains HP/time and native C++ shows the result menu; Stopped hides HUD. Runtime errors show the native result/error menu; failed setup remains editable.
 - TryGetRobotPresentationState(0/1): CurrentHP and MaxHP. Guard return value; progress = CurrentHP / MaxHP (guard zero).
 - GetRemainingTimeSeconds(): simulation remaining seconds, frozen during countdown/terminal.
 - GetCountdownRemainingSeconds(): display ceil of remaining countdown only during Countdown.
@@ -40,13 +50,14 @@ Use a BP HUD or existing BP_Arena to create your own gameplay and result widgets
 - RestartMatch(): result button (or existing R key) restarts last successfully captured setup, including new random boxes when configured, and runs countdown again.
 - ExitMatchToSetup(): result/error button stops match and returns to the retained setup; it does not exit the application. Do not invoke lifecycle mutation from OnMatchStateChanged or other Arena lifecycle callbacks. Button clicks after callbacks are safe.
 
-The terminal state leaves the scene/snapshot available and enables the cursor using Game And UI input mode. The menu uses UI Only; live play uses Game Only. Camera restrictions, pause UI, recording, map/replay libraries and learned models are not part of this slice. Legacy debug can be restored by disabling Enable Game Menus; direct StartMatch/StartMatchWithConfig remain immediate.
+The terminal state leaves the scene/snapshot available and automatically displays Player 0 Wins / Player 1 Wins / Draw, Restart and Exit Match above the gameplay HUD, and enables the cursor using Game And UI input mode. The result menu is hidden on restart or exit; R remains supported. Restart uses the captured setup; Exit Match returns to the setup with previous selections. The menu uses UI Only; live play uses Game Only. Camera restrictions, pause UI, recording, map/replay libraries and learned models are not part of this slice. Legacy debug can be restored by disabling Enable Game Menus; direct StartMatch/StartMatchWithConfig remain immediate.
 
 ## Validation checklist
 
 - Native and custom menus: start at main menu without a snapshot; exit works; two placeholders disabled; Back returns to main.
 - All modes: correct controller mapping, PvC human always slot 0, reject same role, change selections repeatedly, start once.
 - Countdown: tick zero, HP and match clock unchanged through GO; no old delta or input advances the GO frame; R only during Running/Finished.
-- Result: terminal snapshot remains available, restart resets and counts down, ExitMatchToSetup clears scene and preserves choices, start another match.
+- Result: terminal snapshot remains available; result menu appears automatically with correct winner/draw. Restart button and R reset and count down; Exit Match clears scene and preserves choices. Start another match and verify no duplicate menus.
+- Generator: create three assets with one click, check Designer names and class assignments, Save All, reopen and test. Click again and confirm no existing layout/class is overwritten.
 - Debug: disable menus, auto-start and existing keyboard/controller/debug controls continue to work.
-- Run Unreal Editor automation `RLOOP.Arena.ProductionMatchSetup`, `RLOOP.Arena.ProductionCountdown`, `RLOOP.Arena.MatchLifecycle` and `RLOOP.Arena.BlueprintPresentationAPI`. Headless Core is unchanged. Actual UMG rendering and packaged runtime should be tested locally.
+- Run Unreal Editor automation `RLOOP.Arena.MenuLayout`, `RLOOP.Arena.ProductionMatchSetup`, `RLOOP.Arena.ProductionCountdown`, `RLOOP.Arena.MatchLifecycle` and `RLOOP.Arena.BlueprintPresentationAPI`. Headless Core is unchanged. Actual UMG rendering and packaged runtime should be tested locally.
