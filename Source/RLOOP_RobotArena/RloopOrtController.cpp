@@ -42,11 +42,35 @@ bool RloopOrtSha256(TArray<uint8>& Bytes, FString& Out)
     BCRYPT_ALG_HANDLE Algorithm = nullptr;
     if (BCryptOpenAlgorithmProvider(&Algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0)
         return false;
+
+    // Use the standard CNG hash lifecycle rather than BCryptHash, whose
+    // one-shot declaration depends on the Windows SDK target version.
+    unsigned long ObjectLength = 0;
+    unsigned long ResultLength = 0;
+    BCRYPT_HASH_HANDLE Hash = nullptr;
+    TArray<uint8> HashObject;
     uint8 Digest[32]{};
-    const auto Status = BCryptHash(Algorithm, nullptr, 0, Bytes.GetData(),
-        static_cast<unsigned long>(Bytes.Num()), Digest, sizeof(Digest));
+    auto Status = BCryptGetProperty(Algorithm, BCRYPT_OBJECT_LENGTH,
+        reinterpret_cast<uint8*>(&ObjectLength), sizeof(ObjectLength), &ResultLength, 0);
+    bool bSuccess = false;
+    if (Status >= 0 && ResultLength == sizeof(ObjectLength) &&
+        ObjectLength > 0 && ObjectLength <= MAX_int32)
+    {
+        HashObject.SetNumUninitialized(static_cast<int32>(ObjectLength));
+        Status = BCryptCreateHash(Algorithm, &Hash, HashObject.GetData(), ObjectLength, nullptr, 0, 0);
+        if (Status >= 0)
+        {
+            Status = BCryptHashData(Hash, Bytes.GetData(), static_cast<unsigned long>(Bytes.Num()), 0);
+            if (Status >= 0)
+            {
+                Status = BCryptFinishHash(Hash, Digest, sizeof(Digest), 0);
+                bSuccess = Status >= 0;
+            }
+        }
+    }
+    if (Hash) BCryptDestroyHash(Hash);
     BCryptCloseAlgorithmProvider(Algorithm, 0);
-    if (Status < 0) return false;
+    if (!bSuccess) return false;
     Out = BytesToHex(Digest, UE_ARRAY_COUNT(Digest)).ToLower();
     return true;
 }
