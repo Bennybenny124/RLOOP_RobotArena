@@ -12,48 +12,10 @@
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "ArenaMenuLayout.h"
 
 namespace
 {
-// A minimal native layout only when a UMG child has supplied no widget tree.
-UVerticalBox* MakeFallbackPanel(UWidgetTree& Tree)
-{
-    auto* Root = Tree.ConstructWidget<UOverlay>();
-    Tree.RootWidget = Root;
-    auto* Size = Tree.ConstructWidget<USizeBox>();
-    Size->SetWidthOverride(320.0f);
-    auto* Slot = Root->AddChildToOverlay(Size);
-    Slot->SetHorizontalAlignment(HAlign_Center);
-    Slot->SetVerticalAlignment(VAlign_Center);
-    auto* Panel = Tree.ConstructWidget<UVerticalBox>();
-    Size->AddChild(Panel);
-    return Panel;
-}
-
-template<class T>
-T* AddControl(UWidgetTree& Tree, UVerticalBox& Panel, FName Name)
-{
-    T* Control = Tree.ConstructWidget<T>(T::StaticClass(), Name);
-    Panel.AddChildToVerticalBox(Control)->SetPadding(FMargin(4.0f));
-    return Control;
-}
-
-UTextBlock* AddText(UWidgetTree& Tree, UVerticalBox& Panel, FName Name, const TCHAR* Text)
-{
-    auto* Label = AddControl<UTextBlock>(Tree, Panel, Name);
-    Label->SetText(FText::FromString(Text));
-    return Label;
-}
-
-UButton* AddButton(UWidgetTree& Tree, UVerticalBox& Panel, FName Name, const TCHAR* Text)
-{
-    auto* Button = AddControl<UButton>(Tree, Panel, Name);
-    auto* Label = Tree.ConstructWidget<UTextBlock>();
-    Label->SetText(FText::FromString(Text));
-    Button->AddChild(Label);
-    return Button;
-}
-
 void Populate(UComboBoxString& Combo, std::initializer_list<const TCHAR*> Options, int32 Selected)
 {
     Combo.ClearOptions();
@@ -71,13 +33,11 @@ TSharedRef<SWidget> UArenaMainMenu::RebuildWidget()
 {
     if (WidgetTree && !WidgetTree->RootWidget)
     {
-        auto& Tree = *WidgetTree;
-        auto& Panel = *MakeFallbackPanel(Tree);
-        AddText(Tree, Panel, TEXT("TitleText"), TEXT("RLOOP ROBOT ARENA"));
-        StartGameButton = AddButton(Tree, Panel, TEXT("StartGameButton"), TEXT("Start Game"));
-        ManageReplaysButton = AddButton(Tree, Panel, TEXT("ManageReplaysButton"), TEXT("Manage Replays (Coming Soon)"));
-        ManageMapsButton = AddButton(Tree, Panel, TEXT("ManageMapsButton"), TEXT("Manage Maps (Coming Soon)"));
-        ExitGameButton = AddButton(Tree, Panel, TEXT("ExitGameButton"), TEXT("Exit Game"));
+        ArenaMenuLayout::BuildMain(*WidgetTree);
+        StartGameButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("StartGameButton")));
+        ManageReplaysButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("ManageReplaysButton")));
+        ManageMapsButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("ManageMapsButton")));
+        ExitGameButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("ExitGameButton")));
     }
     return Super::RebuildWidget();
 }
@@ -117,21 +77,15 @@ TSharedRef<SWidget> UArenaMatchSetupMenu::RebuildWidget()
 {
     if (WidgetTree && !WidgetTree->RootWidget)
     {
-        auto& Tree = *WidgetTree;
-        auto& Panel = *MakeFallbackPanel(Tree);
-        AddText(Tree, Panel, TEXT("TitleText"), TEXT("Start Game"));
-        AddText(Tree, Panel, TEXT("ModeLabel"), TEXT("Mode"));
-        ModeComboBox = AddControl<UComboBoxString>(Tree, Panel, TEXT("ModeComboBox"));
-        AddText(Tree, Panel, TEXT("Player0Label"), TEXT("Player 0"));
-        Player0RoleComboBox = AddControl<UComboBoxString>(Tree, Panel, TEXT("Player0RoleComboBox"));
-        Player0ControllerText = AddText(Tree, Panel, TEXT("Player0ControllerText"), TEXT(""));
-        AddText(Tree, Panel, TEXT("Player1Label"), TEXT("Player 1"));
-        Player1RoleComboBox = AddControl<UComboBoxString>(Tree, Panel, TEXT("Player1RoleComboBox"));
-        Player1ControllerText = AddText(Tree, Panel, TEXT("Player1ControllerText"), TEXT(""));
-        ErrorText = AddText(Tree, Panel, TEXT("ErrorText"), TEXT(""));
-        ErrorText->SetAutoWrapText(true);
-        StartMatchButton = AddButton(Tree, Panel, TEXT("StartMatchButton"), TEXT("Start"));
-        BackButton = AddButton(Tree, Panel, TEXT("BackButton"), TEXT("Back"));
+        ArenaMenuLayout::BuildSetup(*WidgetTree);
+        ModeComboBox = Cast<UComboBoxString>(WidgetTree->FindWidget(TEXT("ModeComboBox")));
+        Player0RoleComboBox = Cast<UComboBoxString>(WidgetTree->FindWidget(TEXT("Player0RoleComboBox")));
+        Player1RoleComboBox = Cast<UComboBoxString>(WidgetTree->FindWidget(TEXT("Player1RoleComboBox")));
+        Player0ControllerText = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("Player0ControllerText")));
+        Player1ControllerText = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("Player1ControllerText")));
+        ErrorText = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("ErrorText")));
+        StartMatchButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("StartMatchButton")));
+        BackButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("BackButton")));
     }
     return Super::RebuildWidget();
 }
@@ -218,29 +172,98 @@ void UArenaMatchSetupMenu::HandleBack()
     if (IsValid(Arena)) Arena->OpenMainMenu();
 }
 
+void UArenaMatchResultMenu::SetArena(AArena* InArena)
+{
+    Arena = InArena;
+}
+
+TSharedRef<SWidget> UArenaMatchResultMenu::RebuildWidget()
+{
+    if (WidgetTree && !WidgetTree->RootWidget)
+    {
+        ArenaMenuLayout::BuildResult(*WidgetTree);
+        ResultText = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("ResultText")));
+        RestartButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("RestartButton")));
+        ExitMatchButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("ExitMatchButton")));
+    }
+    return Super::RebuildWidget();
+}
+
+void UArenaMatchResultMenu::NativeConstruct()
+{
+    Super::NativeConstruct();
+    if (RestartButton) RestartButton->OnClicked.AddUniqueDynamic(this, &UArenaMatchResultMenu::HandleRestart);
+    if (ExitMatchButton) ExitMatchButton->OnClicked.AddUniqueDynamic(this, &UArenaMatchResultMenu::HandleExitMatch);
+}
+
+void UArenaMatchResultMenu::NativeDestruct()
+{
+    if (RestartButton) RestartButton->OnClicked.RemoveDynamic(this, &UArenaMatchResultMenu::HandleRestart);
+    if (ExitMatchButton) ExitMatchButton->OnClicked.RemoveDynamic(this, &UArenaMatchResultMenu::HandleExitMatch);
+    Super::NativeDestruct();
+}
+
+void UArenaMatchResultMenu::RefreshResult()
+{
+    if (!IsValid(Arena)) return;
+    FString Message = TEXT("Match Finished");
+    if (Arena->GetMatchState() == EArenaMatchState::Error)
+        Message = FString(TEXT("Match Error: ")) + Arena->GetLastError();
+    else
+    {
+        switch (Arena->GetMatchResult())
+        {
+            case EArenaMatchResult::Player0Win: Message = TEXT("Player 0 Wins"); break;
+            case EArenaMatchResult::Player1Win: Message = TEXT("Player 1 Wins"); break;
+            case EArenaMatchResult::Draw: Message = TEXT("Draw"); break;
+            default: break;
+        }
+    }
+    if (ResultText) ResultText->SetText(FText::FromString(Message));
+}
+
+void UArenaMatchResultMenu::HandleRestart()
+{
+    if (!IsValid(Arena)) return;
+    if (Arena->GetMatchState() != EArenaMatchState::Finished &&
+        Arena->GetMatchState() != EArenaMatchState::Error) return;
+    if (!Arena->RestartMatch()) RefreshResult();
+}
+
+void UArenaMatchResultMenu::HandleExitMatch()
+{
+    if (IsValid(Arena)) Arena->ExitMatchToSetup();
+}
+
 bool AArena::EnsureMenus()
 {
     if (!bEnableGameMenus) return false;
-    if (bMenusInitialized) return IsValid(MainMenu) && IsValid(MatchSetupMenu);
+    if (bMenusInitialized) return IsValid(MainMenu) && IsValid(MatchSetupMenu) && IsValid(MatchResultMenu);
     auto* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
     if (!PC || !PC->IsLocalController()) return false;
     UClass* MainClass = MainMenuClass ? MainMenuClass.Get() : UArenaMainMenu::StaticClass();
     UClass* SetupClass = MatchSetupMenuClass ? MatchSetupMenuClass.Get() : UArenaMatchSetupMenu::StaticClass();
+    UClass* ResultClass = MatchResultMenuClass ? MatchResultMenuClass.Get() : UArenaMatchResultMenu::StaticClass();
     MainMenu = CreateWidget<UArenaMainMenu>(PC, MainClass);
     MatchSetupMenu = CreateWidget<UArenaMatchSetupMenu>(PC, SetupClass);
-    if (!MainMenu || !MatchSetupMenu)
+    MatchResultMenu = CreateWidget<UArenaMatchResultMenu>(PC, ResultClass);
+    if (!MainMenu || !MatchSetupMenu || !MatchResultMenu)
     {
         UE_LOG(LogTemp, Error, TEXT("Unable to construct arena menus"));
         MainMenu = nullptr;
         MatchSetupMenu = nullptr;
+        MatchResultMenu = nullptr;
         return false;
     }
     MainMenu->SetArena(this);
     MatchSetupMenu->SetArena(this);
+    MatchResultMenu->SetArena(this);
     MainMenu->SetVisibility(ESlateVisibility::Collapsed);
     MatchSetupMenu->SetVisibility(ESlateVisibility::Collapsed);
+    MatchResultMenu->SetVisibility(ESlateVisibility::Collapsed);
     MainMenu->AddToViewport(10);
     MatchSetupMenu->AddToViewport(10);
+    MatchResultMenu->AddToViewport(20);
     bMenusInitialized = true;
     return true;
 }
@@ -267,6 +290,7 @@ void AArena::HideMenus()
 {
     if (MainMenu) MainMenu->SetVisibility(ESlateVisibility::Collapsed);
     if (MatchSetupMenu) MatchSetupMenu->SetVisibility(ESlateVisibility::Collapsed);
+    if (MatchResultMenu) MatchResultMenu->SetVisibility(ESlateVisibility::Collapsed);
 }
 
 void AArena::OpenMainMenu()
@@ -307,14 +331,27 @@ void AArena::SyncMenuForMatchState()
     }
     else if (MatchState == EArenaMatchState::Finished || MatchState == EArenaMatchState::Error)
     {
-        // A Blueprint result HUD owns the buttons. Keep game input for R.
-        // Start errors leave the setup menu available for correction.
-        if (MatchSetupMenu && MatchSetupMenu->GetVisibility() == ESlateVisibility::Visible)
+        // A failed setup remains editable; terminal/runtime errors use the result menu.
+        if (MatchState == EArenaMatchState::Error && MatchSetupMenu &&
+            MatchSetupMenu->GetVisibility() == ESlateVisibility::Visible)
+        {
             ApplyMenuInput();
-        else if (auto* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+            return;
+        }
+        HideMenus();
+        if (MatchResultMenu)
+        {
+            MatchResultMenu->RefreshResult();
+            MatchResultMenu->SetVisibility(ESlateVisibility::Visible);
+        }
+        if (auto* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
         {
             PC->SetInputMode(FInputModeGameAndUI{});
             PC->bShowMouseCursor = true;
         }
+    }
+    else if (MatchState == EArenaMatchState::Stopped)
+    {
+        HideMenus();
     }
 }

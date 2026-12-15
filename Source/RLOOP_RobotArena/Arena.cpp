@@ -94,8 +94,11 @@ void AArena::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     if (MainMenu) MainMenu->RemoveFromParent();
     if (MatchSetupMenu) MatchSetupMenu->RemoveFromParent();
+    if (MatchResultMenu) MatchResultMenu->RemoveFromParent();
     MainMenu = nullptr;
     MatchSetupMenu = nullptr;
+    MatchResultMenu = nullptr;
+    bMenusInitialized = false;
     StopMatch();
     Super::EndPlay(EndPlayReason);
 }

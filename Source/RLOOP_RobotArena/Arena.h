@@ -17,6 +17,7 @@ class UCameraComponent;
 class USceneComponent;
 class UArenaMainMenu;
 class UArenaMatchSetupMenu;
+class UArenaMatchResultMenu;
 
 UENUM(BlueprintType)
 enum class EArenaMatchState : uint8
@@ -67,6 +68,10 @@ public:
     // Result Widget calls this outside lifecycle callbacks; never quits the application.
     UFUNCTION(BlueprintCallable, Category = "Arena|Menu")
     void ExitMatchToSetup();
+
+    // Creates editable starter WBP assets in the editor, never overwrites assets.
+    UFUNCTION(CallInEditor, Category = "Arena Menu")
+    void GenerateMenuWidgetBlueprints();
 
     UFUNCTION(BlueprintPure, Category = "Arena|Match")
     double GetCountdownRemainingSeconds() const { return CountdownRemaining; }
@@ -201,11 +206,17 @@ private:
     UPROPERTY(EditAnywhere, Category = "Arena Menu")
     TSubclassOf<UArenaMatchSetupMenu> MatchSetupMenuClass;
 
+    UPROPERTY(EditAnywhere, Category = "Arena Menu")
+    TSubclassOf<UArenaMatchResultMenu> MatchResultMenuClass;
+
     UPROPERTY(Transient)
     TObjectPtr<UArenaMainMenu> MainMenu;
 
     UPROPERTY(Transient)
     TObjectPtr<UArenaMatchSetupMenu> MatchSetupMenu;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UArenaMatchResultMenu> MatchResultMenu;
 
     bool EnsureMenus();
     void ApplyMenuInput();

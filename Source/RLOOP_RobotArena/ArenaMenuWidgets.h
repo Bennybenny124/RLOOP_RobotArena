@@ -104,3 +104,38 @@ private:
     UFUNCTION()
     void HandleBack();
 };
+
+UCLASS(Blueprintable)
+class RLOOP_ROBOTARENA_API UArenaMatchResultMenu : public UUserWidget
+{
+    GENERATED_BODY()
+
+public:
+    void SetArena(AArena* InArena);
+    // Called after the terminal state and final snapshot are committed.
+    void RefreshResult();
+
+protected:
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Menu")
+    TObjectPtr<UTextBlock> ResultText;
+
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Menu")
+    TObjectPtr<UButton> RestartButton;
+
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Menu")
+    TObjectPtr<UButton> ExitMatchButton;
+
+    virtual TSharedRef<SWidget> RebuildWidget() override;
+    virtual void NativeConstruct() override;
+    virtual void NativeDestruct() override;
+
+private:
+    UPROPERTY(Transient)
+    TObjectPtr<AArena> Arena;
+
+    UFUNCTION()
+    void HandleRestart();
+
+    UFUNCTION()
+    void HandleExitMatch();
+};
