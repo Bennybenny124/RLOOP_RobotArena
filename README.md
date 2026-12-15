@@ -9,7 +9,7 @@ Two-robot arena with PvP, PvC, CvC; headless C++ gameplay core, Python DQN train
 - [Observation v1: what an agent sees](docs/observation-v1.md)
 - [Python bindings, VecArena, training environment, match runner and traces, DQN training and model sharing (RL/)](RL/README.md)
 - [UE5.6 local NNE inference smoke test and feasibility results (#67)](docs/ue5-model-inference.md)
-- [ONNX model release, loose-file AI and Git LFS conventions](Models/README.md)
+- [Model export (.pt → .onnx), release management and drop-in game testing](Models/README.md)
 - [Local AI controller and match setup (#79)](docs/ue5-ai-controller.md)
 - [Contributing / Git conventions](CONTRIBUTING.md)
 - [Historical specification v1.0](docs/archive/RLOOP_spec_v1.0.md)
@@ -46,7 +46,7 @@ In a BP_Arena child, implement OnVisualSceneReady(Generation) to query GetRobotV
 
 Open `Content/Arena.umap` (also the configured editor startup/game default map) and run PIE. The repository includes the baseline arena presentation: `Content/Blueprints/BP_Arena`, `BP_BaseRobot`, the Tank/Scout/Ranged child assets, box/cover/wall/corner assets, `BP_LaserBeam` and `BP_TrackingLight`, with meshes and materials in `Content/Meshes` and `Content/Materials`. Use the existing level rather than rebuilding the theme from scratch. The level owns the floor and persistent lighting; the presenter owns the generated robot/cover/boundary visuals. By default Arena Menu > Enable Game Menus shows the native main menu at BeginPlay; disable it to retain the automatic Debug match. R restarts the captured match. Configure geometry and abilities in the Arena settings as before. For setup, event wiring and verification see [authored arena baseline](docs/core-simulation-v2.md#authored-arena-baseline-ue56).
 
-The baseline includes robot facing/weapon tracking, damped tracking lights and basic laser presentation. Additional firing/impact/healing/death effects and combat audio are tracked separately in #34; the production match flow and HUD are separate work. Do not distribute third-party raw assets without permission. The current small authored assets use regular Git; Git LFS is not configured.
+The baseline includes robot facing/weapon tracking, damped tracking lights and basic laser presentation. Additional firing/impact/healing/death effects and combat audio are tracked separately in #34; the production match flow and HUD are separate work. Do not distribute third-party raw assets without permission. The current small authored assets use regular Git; published ONNX models use Git LFS (run git lfs pull).
 
 ## Playable menu prototype (UE5.6)
 
