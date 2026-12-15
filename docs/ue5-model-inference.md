@@ -22,10 +22,10 @@ Only the developer converting checkpoints needs Python. Python 3.11 or 3.12 x64 
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install torch --index-url https://download.pytorch.org/whl/cpu
 .\.venv\Scripts\python.exe -m pip install numpy onnx onnxruntime
-.\.venv\Scripts\python.exe RL/tools/export_onnx.py --checkpoint "D:\Models\tank_vs_ranged_v3\best.pt" --model tank_vs_ranged_v3
+.\.venv\Scripts\python.exe RL/tools/export_onnx.py --checkpoint "Saved/RLOOP/Checkpoints/tank_vs_ranged_v3.pt"
 ```
 
-Use the actual local checkpoint path and exact registered model ID. The script checks the registry SHA-256, checkpoint metadata and network shape, reuses QNetwork, exports a fixed FP32 ONNX opset 17 file, checks the ONNX graph and compares PyTorch vs CPU ONNX Runtime for zero input and eight deterministic synthetic cases. It refuses mismatched weights or reference actions. Output is the .onnx and .json pair in Saved/RLOOP/ModelExports (ignored by Git); exact sizes and zero-input reference Q-values are printed. It refuses to overwrite an existing pair. Use PyTorch 2.6 or newer with the explicit legacy exporter and embedded weights. Package installation may require internet, but conversion and game execution do not. No Hugging Face calls are made. The fixed metadata contract must be revisited when Core schemas change; synthetic input tests do not replace actual Core-observation parity.
+Use the actual local checkpoint path, named after the registered release (e.g. tank_vs_ranged_v3.pt). The CLI infers the ID from the stem; for an original best.pt pass --model explicitly. For a reviewed release use --publish to write the ONNX + JSON into Models/<matchup>/ under Git LFS; see [release conventions](../Models/README.md). The script checks the registry SHA-256, checkpoint metadata and network shape, reuses QNetwork, exports a fixed FP32 ONNX opset 17 file, checks the ONNX graph and compares PyTorch vs CPU ONNX Runtime for zero input and eight deterministic synthetic cases. It refuses mismatched weights or reference actions. Output is the .onnx and .json pair in Saved/RLOOP/ModelExports (ignored by Git); exact sizes and zero-input reference Q-values are printed. It refuses to overwrite an existing pair. Use PyTorch 2.6 or newer with the explicit legacy exporter and embedded weights. Package installation may require internet, but conversion and game execution do not. No Hugging Face calls are made. The fixed metadata contract must be revisited when Core schemas change; synthetic input tests do not replace actual Core-observation parity.
 
 Optional test: install pytest and run `python -m pytest RL/tests/test_export_onnx.py` using the export environment. The ordinary Python CI without Torch/ONNX skips this test.
 
@@ -46,7 +46,7 @@ Benchmarking reuses one model instance and the same buffers. It measures synchro
 
 ## Packaged Development smoke test
 
-Create a temporary test map containing the actor with a saved hard reference to the local model asset, set Run On Begin Play, and include the test map in the cook. Package a Development build for the target platform, launch the test map with logging enabled and network disabled, and check the saved log for LogRloopNNE. Verify the same tensor results and reference cases. Do not commit temporary levels, trained model assets or ONNX weights to ordinary Git history. Remove the temporary map from production packaging/startup settings when finished.
+Create a temporary test map containing the actor with a saved hard reference to the local model asset, set Run On Begin Play, and include the test map in the cook. Package a Development build for the target platform, launch the test map with logging enabled and network disabled, and check the saved log for LogRloopNNE. Verify the same tensor results and reference cases. Do not commit temporary levels or test assets. Approved ONNX and imported model UAssets use Git LFS at the canonical paths in [release conventions](../Models/README.md), not ordinary Git history. Remove the temporary map from production packaging/startup settings when finished.
 
 ## Limitations / outstanding evidence
 

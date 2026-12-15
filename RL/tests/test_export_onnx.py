@@ -33,3 +33,18 @@ def test_export_roundtrip(tmp_path, dueling):
     assert (tmp_path / "out" / (name + ".json")).is_file()
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
         exporter.export_model(source, name, tmp_path / "bad", {name: {**registry[name], "sha256": "0" * 64}})
+
+
+def test_export_destination(tmp_path):
+    name = "tank_vs_ranged_v3"
+    registry = {name: {"matchup": "tank_vs_ranged"}}
+    checkpoint = tmp_path / (name + ".pt")
+    assert exporter.export_destination(checkpoint, registry=registry) == (
+        name, exporter.RL.parent / "Saved" / "RLOOP" / "ModelExports")
+    assert exporter.export_destination(checkpoint, publish=True, registry=registry) == (
+        name, exporter.RL.parent / "Models" / "tank_vs_ranged")
+    assert exporter.export_destination(tmp_path / "best.pt", name, tmp_path, registry=registry) == (name, tmp_path)
+    with pytest.raises(ValueError, match="Unregistered model"):
+        exporter.export_destination(tmp_path / "best.pt", registry=registry)
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        exporter.export_destination(checkpoint, output_dir=tmp_path, publish=True, registry=registry)

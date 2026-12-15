@@ -179,7 +179,7 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 5. Curriculum learning：逐步增加戰場複雜度
 6. 若難以訓練，再於 observation 加入高階戰場指標
 
-- 演算法：手寫 PyTorch DQN（`RL/rloop_rl/dqn/`、`RL/tools/train_dqn.py`，細節見 [RL/README.md](../RL/README.md#dqn-training)）。Double DQN 與 n-step（n = 3）預設開啟，各為一個開關；Dueling 預設關閉；不實作 PER 與 ONNX 匯出（留待 UE 推論工作，見 §1.13）。
+- 演算法：手寫 PyTorch DQN（`RL/rloop_rl/dqn/`、`RL/tools/train_dqn.py`，細節見 [RL/README.md](../RL/README.md#dqn-training)）。Double DQN 與 n-step（n = 3）預設開啟，各為一個開關；Dueling 預設關閉；不實作 PER；ONNX 匯出由獨立工具 `RL/tools/export_onnx.py` 負責（見 §1.13）。
   - 網路：probe CNN（Conv 32 → Conv 64 stride 2 → Conv 64 stride 2 → 256）＋ vec MLP（128 → 128），串接後 → 256 → 18 個 Q 值。
   - 超參數：γ 0.99、Adam lr 1e-4、Huber loss、梯度範數上限 10、batch 256、replay buffer 50 萬筆（probe 以 packbits 壓縮）、儲存 5 萬筆後開始學習、每 2,000 次梯度更新硬同步 target 網路。64 個 env，每次 env step 更新 1 次；ε 在前 100 萬個 learner 決策步由 1.0 線性降到 0.05。
   - 超時為真正終局，不 bootstrap；n-step 回報在 done 處截斷，不跨越 auto-reset。Observation v1 已含雙方速度，不疊多幀。
@@ -205,7 +205,7 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 ### 1.13 Replay 與模型交付
 
 - Replay 包含 schema/core 版本、config/其 hash、seed、每 tick action、事件及可驗證結果。相同 seed/config/actions 在文件指定平台與數值契約下應可逐 tick 重現。
-- 模型匯出 ONNX 與 UE5 C++ 推論（NNE 或 ONNX Runtime）是候選方案，應在早期進行技術可行性驗證。
+- 離線模型匯出工具 `RL/tools/export_onnx.py` 將已登記的本機 checkpoint 轉成固定 FP32 ONNX 並產生驗證 JSON；正式發布位置為 `Models/<matchup>/<model_id>.onnx` 與同名 JSON，ONNX 使用 Git LFS。匯入 UE5 的 NNE 模型資產位於 `Content/AI/Models/<OwnRole>/`，模型 UAsset 使用 Git LFS。遊戲執行時不連線下載模型；正式 Controller 與資產登記屬 #79。NNE CPU / ONNX Runtime 的實際相容性與打包仍需 #67 驗證。詳見 [模型發布規範](../Models/README.md)。
 - Observation 由同一份 C++ Core 產生；`ActionV2`、`ObservationV1`、`ReplayV1` 和 model metadata 均須版本化，模型載入時檢查相容性。
 
 ## 2. 已確認的共識與尚未定案事項

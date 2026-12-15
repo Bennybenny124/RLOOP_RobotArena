@@ -130,14 +130,33 @@ def export_model(checkpoint, model_id, output_dir, registry=None):
     return report
 
 
+def export_destination(checkpoint, model_id=None, output_dir=None, publish=False, registry=None):
+    """Resolve a registered release and its destination without downloads."""
+    checkpoint = Path(checkpoint)
+    entries = load_registry() if registry is None else registry
+    name = model_id if model_id is not None else checkpoint.stem
+    if name not in entries:
+        raise ValueError(f"Unregistered model ID: {name}; name the file after its release or use --model")
+    if publish and output_dir is not None:
+        raise ValueError("--publish and --output-dir are mutually exclusive")
+    if publish:
+        output_dir = RL.parent / "Models" / entries[name]["matchup"]
+    elif output_dir is None:
+        output_dir = RL.parent / "Saved" / "RLOOP" / "ModelExports"
+    return name, Path(output_dir)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--checkpoint", required=True, type=Path, help="Local best.pt file")
-    parser.add_argument("--model", required=True, help="Exact release ID from RL/models.json")
-    parser.add_argument("--output-dir", type=Path, default=RL.parent / "Saved" / "RLOOP" / "ModelExports")
+    parser.add_argument("--checkpoint", required=True, type=Path, help="Local .pt file, preferably named after its release")
+    parser.add_argument("--model", help="Exact release ID from RL/models.json (defaults to checkpoint filename stem)")
+    destination = parser.add_mutually_exclusive_group()
+    destination.add_argument("--output-dir", type=Path, help="Custom destination; default is Saved/RLOOP/ModelExports")
+    destination.add_argument("--publish", action="store_true", help="Export to Models/<matchup>/ for a reviewed release PR")
     args = parser.parse_args()
     try:
-        export_model(args.checkpoint, args.model, args.output_dir)
+        name, output_dir = export_destination(args.checkpoint, args.model, args.output_dir, args.publish)
+        export_model(args.checkpoint, name, output_dir)
     except Exception as error:
         parser.exit(1, f"FAIL: {type(error).__name__}: {error}\n")
 
