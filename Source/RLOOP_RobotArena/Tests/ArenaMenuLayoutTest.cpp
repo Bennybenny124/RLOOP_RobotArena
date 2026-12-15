@@ -1,0 +1,35 @@
+#if WITH_DEV_AUTOMATION_TESTS
+#include "../ArenaMenuLayout.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/Button.h"
+#include "Components/ComboBoxString.h"
+#include "Components/TextBlock.h"
+#include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaMenuLayoutTest, "RLOOP.Arena.MenuLayout",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FArenaMenuLayoutTest::RunTest(const FString&)
+{
+    UWidgetTree* Main = NewObject<UWidgetTree>();
+    ArenaMenuLayout::BuildMain(*Main);
+    for (const TCHAR* Name : {TEXT("StartGameButton"), TEXT("ManageReplaysButton"),
+        TEXT("ManageMapsButton"), TEXT("ExitGameButton")})
+        TestNotNull(Name, Cast<UButton>(Main->FindWidget(FName(Name))));
+
+    UWidgetTree* Setup = NewObject<UWidgetTree>();
+    ArenaMenuLayout::BuildSetup(*Setup);
+    for (const TCHAR* Name : {TEXT("ModeComboBox"), TEXT("Player0RoleComboBox"),
+        TEXT("Player1RoleComboBox")})
+        TestNotNull(Name, Cast<UComboBoxString>(Setup->FindWidget(FName(Name))));
+    for (const TCHAR* Name : {TEXT("StartMatchButton"), TEXT("BackButton")})
+        TestNotNull(Name, Cast<UButton>(Setup->FindWidget(FName(Name))));
+
+    UWidgetTree* Result = NewObject<UWidgetTree>();
+    ArenaMenuLayout::BuildResult(*Result);
+    TestNotNull(TEXT("ResultText"), Cast<UTextBlock>(Result->FindWidget(TEXT("ResultText"))));
+    TestNotNull(TEXT("RestartButton"), Cast<UButton>(Result->FindWidget(TEXT("RestartButton"))));
+    TestNotNull(TEXT("ExitMatchButton"), Cast<UButton>(Result->FindWidget(TEXT("ExitMatchButton"))));
+    return true;
+}
+#endif

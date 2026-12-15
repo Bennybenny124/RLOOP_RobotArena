@@ -30,7 +30,7 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 
 `Content/Arena.umap` 為目前 Editor 啟動與遊戲預設關卡。專案內含 `BP_Arena`、共用 `BP_BaseRobot`、三種機器人、箱子與牆／轉角／固定掩體 Blueprint、`BP_LaserBeam`、`BP_TrackingLight` 及其模型與材質。基礎呈現採對手朝向／武器追蹤、帶阻尼的追蹤聚光燈與簡易雷射；地板與固定燈光由關卡持有，機器人、箱子與外牆／掩體由 Presenter 建立。重新開始時重新取得 Robot 參考，不由視覺層修改 Core 位置、碰撞或戰鬥判定。雷射須採用已提交事件的 `To`，冷卻中不播放新射擊。
 
-維持 BeginPlay 自動開局、R 重啟等既有簡單生命週期。進階開火／受傷／回血／死亡特效與音效屬 #34 後續工作；正式選單、地圖流程與 HUD 仍屬獨立 Issues。實際 Blueprint 接線、素材授權及 UE5.6 PIE 驗證以 PR 檢查紀錄為準。
+正式遊戲預設於 BeginPlay 顯示主選單，使用現有 inline 地圖及能力配置；PvP 為 Keyboard/Keyboard、PvC 固定 Player0 Keyboard 與 Player1 對應職業教官、CvC 為雙方對應職業教官。正式設定禁止同職業；StartConfiguredMatch 初始化後於 Countdown 保持 tick 0 三秒，GO 的當幀不推進 Core；R 重啟保留原配置且重新倒數。關閉 Enable Game Menus 可維持 Debug 自動開局與任意職業／控制器組合。Finished 保留終局 snapshot 並自動顯示勝負、Restart、Exit Match 結算選單；ExitMatchToSetup 停止對戰並返回設定選單。Editor 專用 Generate Menu Widget Blueprints 可建立三份可編輯的 Widget Blueprint，且不覆寫既有資產與已指定的類別。主選單的重播及地圖管理目前為停用 placeholder，對戰中的血量及計時 HUD 由 Blueprint 自行製作，AArena 提供剩餘時間及倒數查詢。進階開火／受傷／回血／死亡特效與音效屬 #34 後續工作；完整地圖、重播、AI 模型與 HUD 仍屬獨立 Issues。實際 Blueprint 接線、素材授權及 UE5.6 PIE 驗證以 PR 檢查紀錄為準。
 
 ### 1.2 競技場
 
