@@ -1,5 +1,8 @@
 #include "ArenaMenuWidgets.h"
 #include "Arena.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include <initializer_list>
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
@@ -59,6 +62,11 @@ void Populate(UComboBoxString& Combo, std::initializer_list<const TCHAR*> Option
 }
 }
 
+void UArenaMainMenu::SetArena(AArena* InArena)
+{
+    Arena = InArena;
+}
+
 TSharedRef<SWidget> UArenaMainMenu::RebuildWidget()
 {
     if (WidgetTree && !WidgetTree->RootWidget)
@@ -98,6 +106,11 @@ void UArenaMainMenu::HandleStart()
 void UArenaMainMenu::HandleExit()
 {
     UKismetSystemLibrary::QuitGame(this, GetOwningPlayer(), EQuitPreference::Quit, false);
+}
+
+void UArenaMatchSetupMenu::SetArena(AArena* InArena)
+{
+    Arena = InArena;
 }
 
 TSharedRef<SWidget> UArenaMatchSetupMenu::RebuildWidget()
@@ -194,7 +207,10 @@ void UArenaMatchSetupMenu::HandleStart()
     FString Error;
     if (!Selection.Validate(Error)) { SetError(Error); return; }
     if (!Arena->StartConfiguredMatch(Selection))
-        SetError(Arena->GetLastError().IsEmpty() ? TEXT("Unable to start match") : Arena->GetLastError());
+    {
+        const FString StartError = Arena->GetLastError();
+        SetError(StartError.IsEmpty() ? FString(TEXT("Unable to start match")) : StartError);
+    }
 }
 
 void UArenaMatchSetupMenu::HandleBack()

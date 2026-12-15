@@ -1,0 +1,52 @@
+# Playable match flow prototype (UE5.6)
+
+## Run the native fallback
+
+1. Build the Development Editor target with the editor closed (new reflected classes and UMG module dependency require a full build rather than relying on Live Coding).
+2. Open Content/Arena.umap. Select its BP_Arena actor. In Arena Menu enable Enable Game Menus; leave Main Menu Class and Match Setup Menu Class unset to use the native fallback layout. Keep Local PvP enabled for automatic advancement. Retain the existing visual theme and camera settings.
+3. Play in Editor or Standalone. Start Game opens setup; Manage Replays and Manage Maps are disabled placeholders. Exit Game uses QuitGame (in PIE it ends the play session).
+4. Choose mode and two different roles. PvP = both keyboard, PvC = Player0 keyboard and Player1 teacher, CvC = both teachers. Teacher selection is role-derived. Start Match initializes the inline map and abilities, hides the menus and runs a three-second countdown. No countdown artwork is provided; use the query below in a BP HUD.
+
+## Replace only the layout
+
+Create two Widget Blueprints via Pick Parent Class (All Classes if necessary). Choose ArenaMainMenu for WBP_MainMenu and ArenaMatchSetupMenu for WBP_MatchSetup. In Designer, give controls the following exact names (mark Is Variable). Required BindWidget controls must exist with compatible types; no graph bindings are needed.
+
+| Parent | Type | Widget name |
+| --- | --- | --- |
+| ArenaMainMenu | Button | StartGameButton |
+| ArenaMainMenu | Button | ManageReplaysButton |
+| ArenaMainMenu | Button | ManageMapsButton |
+| ArenaMainMenu | Button | ExitGameButton |
+| ArenaMatchSetupMenu | ComboBox (String) | ModeComboBox |
+| ArenaMatchSetupMenu | ComboBox (String) | Player0RoleComboBox |
+| ArenaMatchSetupMenu | ComboBox (String) | Player1RoleComboBox |
+| ArenaMatchSetupMenu | Button | StartMatchButton |
+| ArenaMatchSetupMenu | Button | BackButton |
+| ArenaMatchSetupMenu | TextBlock (optional) | ErrorText |
+| ArenaMatchSetupMenu | TextBlock (optional) | Player0ControllerText |
+| ArenaMatchSetupMenu | TextBlock (optional) | Player1ControllerText |
+
+Set button captions by placing Text children; C++ populates dropdown options, validates selection, disables Start on duplicate roles, manages menu visibility, disables placeholders and wires click handlers. Do not add duplicate OnClicked or OnSelectionChanged graph handlers. In the placed BP_Arena (or Class Defaults) set Arena Menu > Main Menu Class and Match Setup Menu Class to your two Widget Blueprints. Do not manually create/add the same widgets to the viewport. AArena retains the widgets for the session, so returning to setup preserves selection. The existing floor/camera are unchanged.
+
+## Blueprint HUD and terminal navigation
+
+Use a BP HUD or existing BP_Arena to create your own gameplay and result widgets. The following are Blueprint-callable or Blueprint-pure on Arena:
+
+- OnMatchStateChanged (event on BP_Arena): Countdown shows HUD and optional countdown; Running hides countdown/result; Finished shows result while retaining HP/time; Stopped hides HUD. Error should show an error/return option as appropriate.
+- TryGetRobotPresentationState(0/1): CurrentHP and MaxHP. Guard return value; progress = CurrentHP / MaxHP (guard zero).
+- GetRemainingTimeSeconds(): simulation remaining seconds, frozen during countdown/terminal.
+- GetCountdownRemainingSeconds(): display ceil of remaining countdown only during Countdown.
+- GetMatchResult(): Player0Win, Player1Win or Draw at terminal.
+- RestartMatch(): result button (or existing R key) restarts last successfully captured setup, including new random boxes when configured, and runs countdown again.
+- ExitMatchToSetup(): result/error button stops match and returns to the retained setup; it does not exit the application. Do not invoke lifecycle mutation from OnMatchStateChanged or other Arena lifecycle callbacks. Button clicks after callbacks are safe.
+
+The terminal state leaves the scene/snapshot available and enables the cursor using Game And UI input mode. The menu uses UI Only; live play uses Game Only. Camera restrictions, pause UI, recording, map/replay libraries and learned models are not part of this slice. Legacy debug can be restored by disabling Enable Game Menus; direct StartMatch/StartMatchWithConfig remain immediate.
+
+## Validation checklist
+
+- Native and custom menus: start at main menu without a snapshot; exit works; two placeholders disabled; Back returns to main.
+- All modes: correct controller mapping, PvC human always slot 0, reject same role, change selections repeatedly, start once.
+- Countdown: tick zero, HP and match clock unchanged through GO; no old delta or input advances the GO frame; R only during Running/Finished.
+- Result: terminal snapshot remains available, restart resets and counts down, ExitMatchToSetup clears scene and preserves choices, start another match.
+- Debug: disable menus, auto-start and existing keyboard/controller/debug controls continue to work.
+- Run Unreal Editor automation `RLOOP.Arena.ProductionMatchSetup`, `RLOOP.Arena.ProductionCountdown`, `RLOOP.Arena.MatchLifecycle` and `RLOOP.Arena.BlueprintPresentationAPI`. Headless Core is unchanged. Actual UMG rendering and packaged runtime should be tested locally.

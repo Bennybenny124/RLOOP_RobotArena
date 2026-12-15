@@ -16,7 +16,7 @@ class RLOOP_ROBOTARENA_API UArenaMainMenu : public UUserWidget
     GENERATED_BODY()
 
 public:
-    void SetArena(AArena* InArena) { Arena = InArena; }
+    void SetArena(AArena* InArena);
 
 protected:
     // Exact names/types required in a UMG child. Native fallback needs no assets.
@@ -53,7 +53,7 @@ class RLOOP_ROBOTARENA_API UArenaMatchSetupMenu : public UUserWidget
     GENERATED_BODY()
 
 public:
-    void SetArena(AArena* InArena) { Arena = InArena; }
+    void SetArena(AArena* InArena);
 
 protected:
     UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Menu")
