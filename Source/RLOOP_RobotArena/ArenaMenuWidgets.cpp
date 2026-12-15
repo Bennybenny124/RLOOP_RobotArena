@@ -158,11 +158,11 @@ void UArenaMatchSetupMenu::SetError(const FString& Message)
     if (ErrorText) ErrorText->SetText(FText::FromString(Message));
 }
 
-void UArenaMatchSetupMenu::RefreshComputerOptions(int32 Slot)
+void UArenaMatchSetupMenu::RefreshComputerOptions(int32 PlayerIndex)
 {
-    UComboBoxString* Combo = Slot == 0 ? Player0ComputerComboBox.Get() : Player1ComputerComboBox.Get();
-    UTextBlock* Label = Slot == 0 ? Player0ControllerText.Get() : Player1ControllerText.Get();
-    const bool bComputer = Slot == 0 ? Selection.Mode == ERloopMatchMode::CvC : Selection.Mode != ERloopMatchMode::PvP;
+    UComboBoxString* Combo = PlayerIndex == 0 ? Player0ComputerComboBox.Get() : Player1ComputerComboBox.Get();
+    UTextBlock* Label = PlayerIndex == 0 ? Player0ControllerText.Get() : Player1ControllerText.Get();
+    const bool bComputer = PlayerIndex == 0 ? Selection.Mode == ERloopMatchMode::CvC : Selection.Mode != ERloopMatchMode::PvP;
     if (Combo) Combo->SetVisibility(bComputer ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     if (!bComputer)
     {
@@ -170,8 +170,8 @@ void UArenaMatchSetupMenu::RefreshComputerOptions(int32 Slot)
         return;
     }
 
-    ERloopComputerSource& Source = Slot == 0 ? Selection.Player0Computer : Selection.Player1Computer;
-    FString& Id = Slot == 0 ? Selection.Player0ModelId : Selection.Player1ModelId;
+    ERloopComputerSource& Source = PlayerIndex == 0 ? Selection.Player0Computer : Selection.Player1Computer;
+    FString& Id = PlayerIndex == 0 ? Selection.Player0ModelId : Selection.Player1ModelId;
     if (!Combo)
     {
         Source = ERloopComputerSource::Teacher;
@@ -180,8 +180,8 @@ void UArenaMatchSetupMenu::RefreshComputerOptions(int32 Slot)
         return;
     }
 
-    const ERloopRobotType Own = Slot == 0 ? Selection.Player0Role : Selection.Player1Role;
-    const ERloopRobotType Opponent = Slot == 0 ? Selection.Player1Role : Selection.Player0Role;
+    const ERloopRobotType Own = PlayerIndex == 0 ? Selection.Player0Role : Selection.Player1Role;
+    const ERloopRobotType Opponent = PlayerIndex == 0 ? Selection.Player1Role : Selection.Player0Role;
     TArray<FRloopModelRelease> Releases;
     FString CatalogError;
     RloopModelCatalog::List(Own, Opponent, Releases, CatalogError);

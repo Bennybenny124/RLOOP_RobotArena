@@ -100,7 +100,7 @@ private:
     FArenaMatchSetup Selection;
     bool bRefreshingSelection = false;
 
-    void RefreshComputerOptions(int32 Slot);
+    void RefreshComputerOptions(int32 PlayerIndex);
     bool ReadSelection(FArenaMatchSetup& Out) const;
     void RefreshSelection();
     void SetError(const FString& Message);
