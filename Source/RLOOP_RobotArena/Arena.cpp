@@ -1,6 +1,6 @@
 #include "Arena.h"
 #include "ArenaMenuWidgets.h"
-#include "RloopNNEController.h"
+#include "RloopOrtController.h"
 #include "Engine/World.h"
 #include "Misc/Guid.h"
 #include "Templates/UnrealTemplate.h"
@@ -184,7 +184,7 @@ bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
         const auto Opponent = ToPresentationRole(Config.map.robots[1 - Index].type);
         if (!RloopModelCatalog::Resolve(Own, Opponent, ModelIds[Index], Release, Error))
             return FailStart(Error);
-        AIControllers[Index] = CreateRloopNNEController(Release, Config, Error);
+        AIControllers[Index] = CreateRloopOrtController(Release, Config, Error);
         if (!AIControllers[Index]) return FailStart(Error);
         ConcreteIds[Index] = Release.Id;
     }

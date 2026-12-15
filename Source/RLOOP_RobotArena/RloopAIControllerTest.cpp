@@ -2,7 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "ArenaMatchSetup.h"
-#include "RloopNNEController.h"
+#include "RloopOrtController.h"
 #include "CoreArena.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRloopLocalAIModelTest,
@@ -41,14 +41,14 @@ bool FRloopLocalAIModelTest::RunTest(const FString& Parameters)
         {
             FRloopModelRelease Explicit;
             TestTrue(TEXT("Resolve explicit release"), RloopModelCatalog::Resolve(Own, Opponent, Release.Id, Explicit, Error));
-            auto Controller = CreateRloopNNEController(Release, Config, Error);
+            auto Controller = CreateRloopOrtController(Release, Config, Error);
             if (!Controller)
             {
                 AddError(Error);
                 continue;
             }
             // Initial actual Core observation, then held decisions. Initialization
-            // already checks the imported model's zero-input reference.
+            // already checks the loose ONNX model's zero-input reference.
             const auto First = Controller->action(Arena.state(), 0);
             TestTrue(Release.Id + TEXT(" returns valid action"), First.value >= 0 && First.value < 18);
             for (int32 Tick = 1; Tick < FMath::Min(Release.Repeat, 6); ++Tick)
@@ -58,7 +58,7 @@ bool FRloopLocalAIModelTest::RunTest(const FString& Parameters)
     FRloopModelRelease Missing;
     TestFalse(TEXT("Unknown model rejected"), RloopModelCatalog::Resolve(Roles[0], Roles[1], TEXT("missing"), Missing, Error));
 
-    // Exercise two independent NNE controllers on the same actual pre-step
+    // Exercise two independent native ORT controllers on the same actual pre-step
     // snapshots, with no render frames or keyboard dependency.
     FRloopModelRelease TankRelease, RangedRelease;
     if (!TestTrue(TEXT("Tank latest"), RloopModelCatalog::Resolve(Roles[0], Roles[1], FString{}, TankRelease, Error)) ||
@@ -69,9 +69,9 @@ bool FRloopLocalAIModelTest::RunTest(const FString& Parameters)
     DualConfig.map.randomBoxCount = 0;
     rloop::CoreArena DualArena;
     if (!TestTrue(TEXT("Dual Core reset"), DualArena.reset(0, DualConfig) == rloop::ResetStatus::Ready)) return false;
-    auto Tank = CreateRloopNNEController(TankRelease, DualConfig, Error);
+    auto Tank = CreateRloopOrtController(TankRelease, DualConfig, Error);
     if (!Tank) { AddError(Error); return false; }
-    auto Ranged = CreateRloopNNEController(RangedRelease, DualConfig, Error);
+    auto Ranged = CreateRloopOrtController(RangedRelease, DualConfig, Error);
     if (!Ranged) { AddError(Error); return false; }
     for (int32 Tick = 0; Tick < 30 && !DualArena.isTerminal(); ++Tick)
         if (!TestTrue(TEXT("Dual model tick advanced"), rloop::stepControllers(DualArena, *Tank, *Ranged).status == rloop::StepStatus::Advanced))
