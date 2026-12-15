@@ -255,3 +255,7 @@ UE5 Core 串接與 ONNX inference 以**早期 feasibility spike** 驗證，不�
 8. `test: verify gameplay rules and deterministic replay` — 固定 seed/replay 與跨模組的機制驗收。
 
 本批刻意不含正式 DQN、最終角色數值平衡或 UE5 完整整合。
+
+## 內部測試打包流程（#80）
+
+早期 Win64 Development 測試候選版使用 `Scripts/PackageInternal.ps1` 從乾淨的 Git commit 建置、執行已啟用的 headless tests、Cook Arena、驗證鬆散 ONNX/JSON 與 Native ORT DLL/授權文件的 staged bytes，並輸出完整 ZIP、SHA-256 及版本 manifest。組內分享須通過實際解壓後的離線 smoke test 與授權檢查，僅使用受限儲存空間；不公開發布測試包。流程與驗收紀錄見 [內部打包指南](internal-packaging.md)。此流程不代表 #80 完整驗收或 Shipping 已驗證。

@@ -85,7 +85,7 @@ Copy both files to `Models/<matchup>/` under the game project directory. In PIE 
 
 Reopen Start Game / match setup to discover new versions. Each computer slot offers Teacher, AI (Latest) or a specific compatible release. AI (Latest) chooses the highest numeric compatible available version. Missing/invalid selections cannot silently fall back to Teacher or a UAsset. The source JSON's ABI and file size are checked when listing; the actual ONNX bytes are SHA-256 checked and used to create a native CPU session at match start, then tensor contract and zero-reference Q-values/action are checked. The match pins the selected release ID; use new IDs for changed weights. Existing sessions are unaffected by adding files.
 
-Win64 builds stage the existing ONNX/JSON files as NonUFS loose files plus the pinned native ORT DLL and notices. New compatible models can be added without a new build. Packaging and offline execution remain to be tested in #80. See [AI controller](../docs/ue5-ai-controller.md) for native SDK setup and PIE.
+Win64 builds stage the existing ONNX/JSON files as NonUFS loose files plus the pinned native ORT DLL and notices. New compatible models can be added without a new build. The [internal packaging workflow](../docs/internal-packaging.md) checks tracked source and staged model bytes; offline runtime verification remains to be tested in #80. See [AI controller](../docs/ue5-ai-controller.md) for native SDK setup and PIE.
 
 ## Model management and troubleshooting
 
