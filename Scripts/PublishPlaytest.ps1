@@ -2,14 +2,12 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$CandidateZip,
-    [switch]$Approved,
-    [string]$LocalAssetPaths = ''
+    [switch]$Approved
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if (-not $Approved) { throw 'Review smoke results and public redistribution rights, then explicitly pass -Approved.' }
 $Root = Split-Path -Parent $PSScriptRoot
-. (Join-Path $PSScriptRoot 'LocalAssetInputs.ps1')
 $Zip = (Resolve-Path -LiteralPath $CandidateZip).Path
 if ([IO.Path]::GetExtension($Zip) -ne '.zip') { throw 'Choose a candidate ZIP.' }
 $Info = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $Zip) 'BUILD_INFO.json') -Raw | ConvertFrom-Json
@@ -22,7 +20,6 @@ if ($Info.version -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+-internal\.[1-9][0-9]*$' -o
     $Info.commit -notmatch '^[0-9a-f]{40}$' -or $Info.platform -ne 'Win64' -or $Info.configuration -ne 'Development') { throw 'Invalid candidate identity.' }
 Push-Location $Root
 try {
-    $null = Get-LocalAssetSnapshot -RepositoryRoot $Root -LocalAssetPaths $LocalAssetPaths
     & git lfs version
     if ($LASTEXITCODE -ne 0) { throw 'Git LFS is required.' }
     $Attr = git check-attr filter -- Playtest/Latest/Game.zip
@@ -49,6 +46,7 @@ try {
         [ordered]@{
             version=$Info.version; commit=$Info.commit; platform=$Info.platform
             configuration=$Info.configuration; sha256=$Digest; bytes=$Bytes
+            source_provenance='working_tree'; reproducible_from_commit=$false
             approved_utc=[DateTime]::UtcNow.ToString('o')
         } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $New 'VERSION.json') -Encoding UTF8
         $Backup = Join-Path $Temp 'previous'
@@ -61,6 +59,7 @@ try {
         Write-Host "Prepared $($Info.version). Review and commit BOTH Latest files together; no Git push was performed."
         Write-Host 'git add -- Playtest/Latest/Game.zip Playtest/Latest/VERSION.json'
         Write-Host 'git lfs status'
+        Write-Host ('git commit --only -m "build(infra): publish playtest ' + $Info.version + '" -- Playtest/Latest/Game.zip Playtest/Latest/VERSION.json')
     } finally {
         if ((Test-Path -LiteralPath $Latest) -and (Test-Path -LiteralPath $Temp)) { Remove-Item -LiteralPath $Temp -Recurse -Force }
     }
