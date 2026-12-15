@@ -5,7 +5,10 @@ Writes runs/<name>/config.json (resolved settings), metrics.jsonl (one JSON obje
 decisions and at the end), last.pt and best.pt ("best" = highest win rate against the
 --eval-target opponent, ties broken by mean phi_end; with --eval-select, the highest weighted score
 rate over the listed opponents). With --init-from the network starts from
-the weights of a checkpoint and is also evaluated at decision 0. Run with the module on the path, e.g.
+the weights of a checkpoint and is also evaluated at decision 0. With --demos a share of every batch
+comes from teacher demonstrations (collect_demos.py), with a large-margin loss on the demonstrations
+the teacher won, optionally after --demo-pretrain updates on demonstrations only. Run with the module
+on the path, e.g.
 
   RLOOP_NATIVE_DIR=<build>/python python RL/tools/train_dqn.py --name first_run --threads 4
 """
@@ -26,7 +29,9 @@ import torch
 
 from rloop_rl import (OpponentPool, RewardWeights, ScenarioSampler, TrainEnv, apply_role_stats, config_to_dict,
                       make_policy, parse_matchup, parse_role_stats, run_matches)
+from rloop_rl.demos import DemoBuffer, check_demos, load_demos
 from rloop_rl.mirror import mirror_actions, mirror_probe, mirror_vec
+from rloop_rl.model_registry import sha256_file
 from rloop_rl.policy_specs import checkpoint_info, checkpoint_warnings
 from rloop_rl.dqn import (DQNLearner, LearnerConfig, NetworkConfig, QNetwork, QPolicy, ReplayBuffer, build_metadata,
                           epsilon_greedy, git_commit, linear_epsilon, load_checkpoint, save_checkpoint)
@@ -178,6 +183,16 @@ def parse_args(argv):
     g.add_argument("--eps-start", type=float, default=1.0)
     g.add_argument("--eps-end", type=float, default=0.05)
     g.add_argument("--eps-decay", type=int, default=1_000_000, help="decisions of linear epsilon decay")
+    g = p.add_argument_group("demonstrations")
+    g.add_argument("--demos", default=None, metavar="DIR",
+                   help="teacher demonstrations (directory written by collect_demos.py) mixed into every batch")
+    g.add_argument("--demo-ratio", type=float, default=0.25, help="share of each batch drawn from the demonstrations")
+    g.add_argument("--demo-margin", type=float, default=0.1,
+                   help="margin of the large-margin loss: the teacher's action must lead every other by this")
+    g.add_argument("--demo-margin-weight", type=float, default=1.0,
+                   help="weight of the large-margin loss (on demonstrations from episodes the teacher won)")
+    g.add_argument("--demo-pretrain", type=int, default=0,
+                   help="gradient steps on demonstrations only before the first env step")
     g = p.add_argument_group("evaluation and logging")
     g.add_argument("--eval-interval", type=int, default=100_000)
     g.add_argument("--eval-target", default="teacher", help="opponent name that selects best.pt")
@@ -214,6 +229,12 @@ def parse_args(argv):
         args.selection = None if args.eval_select is None else parse_selection(args.eval_select, args.opponent_specs)
     except ValueError as error:
         p.error(str(error))
+    if not 0.0 < args.demo_ratio < 1.0:
+        p.error("--demo-ratio must be in (0, 1)")
+    if args.demo_margin < 0 or args.demo_margin_weight < 0 or args.demo_pretrain < 0:
+        p.error("--demo-margin, --demo-margin-weight and --demo-pretrain must be non-negative")
+    if args.demos is None and args.demo_pretrain:
+        p.error("--demo-pretrain needs --demos")
     if args.init_from is not None:
         kind, _, arg = args.init_from.partition(":")
         if kind not in ("dqn", "model") or not arg:
@@ -345,6 +366,18 @@ def main(argv=None):
                                                     args.matchup.split("_vs_")[0], config_to_dict(base_config))
         except ValueError as error:
             raise SystemExit(f"--init-from {args.init_from}: {error}") from None
+    demos, demo_info = None, None
+    if args.demos is not None:  # checked before the run directory is created
+        try:
+            demos = load_demos(args.demos)
+            check_demos(demos, args.matchup, args.repeat)
+        except (OSError, ValueError) as error:
+            raise SystemExit(f"--demos {args.demos}: {error}") from None
+        demo_info = {"path": args.demos, "sha256": sha256_file(os.path.join(args.demos, "demos.npz")),
+                     "decisions": demos.decisions, "episodes": demos.episodes, "seed": demos.meta.get("seed"),
+                     "per_opponent": demos.meta.get("per_opponent"), "ratio": args.demo_ratio,
+                     "margin": args.demo_margin, "margin_weight": args.demo_margin_weight,
+                     "pretrain": args.demo_pretrain}
     os.makedirs(run_dir, exist_ok=True)
     device = resolve_device(args.device)
 
@@ -363,7 +396,9 @@ def main(argv=None):
 
     learner_config = LearnerConfig(gamma=args.gamma, n_step=args.n_step, double=args.double, lr=args.lr,
                                    huber_delta=args.huber_delta, grad_clip=args.grad_clip,
-                                   target_update=args.target_update, batch_size=args.batch_size)
+                                   target_update=args.target_update, batch_size=args.batch_size,
+                                   **({"demo_margin": args.demo_margin, "demo_margin_weight": args.demo_margin_weight}
+                                      if demos is not None else {}))
     network = QNetwork(net_config)  # drawn either way, so the torch RNG stream does not depend on --init-from
     if init_state is not None:
         network.load_state_dict(init_state)
@@ -373,6 +408,20 @@ def main(argv=None):
     buffer = ReplayBuffer(args.buffer_size, args.envs * (2 if args.mirror else 1), args.n_step, args.gamma,
                           net_config.probe_shape,
                           net_config.vec_size)
+    demo_buffer = None if demos is None else DemoBuffer(demos, weights, args.n_step, args.gamma, args.mirror,
+                                                        net_config.probe_shape)
+    n_demo = 0 if demos is None else max(1, min(args.batch_size - 1, round(args.batch_size * args.demo_ratio)))
+
+    def sample_batch():
+        """A replay batch, or with --demos replay rows followed by demonstration rows (margin_mask
+        0 for the replay rows)."""
+        if demo_buffer is None:
+            return buffer.sample(args.batch_size, rng_sample)
+        own = buffer.sample(args.batch_size - n_demo, rng_sample)
+        demo = demo_buffer.sample(n_demo, rng_sample)
+        own["margin_mask"] = np.zeros(args.batch_size - n_demo, dtype=np.float32)
+        return {k: np.concatenate([own[k], demo[k]]) for k in demo}
+
     commit = git_commit()
 
     config = {k: v for k, v in vars(args).items() if k not in ("opponent_specs", "phases", "selection", "role_stats")}
@@ -381,7 +430,7 @@ def main(argv=None):
             "device": str(device), "opponent_pool": pool.describe(), "opponent_specs": args.opponent_specs,
             "network": net_config.to_dict(), "learner": learner_config.to_dict(), "reward_weights": weights.to_dict(),
             "opponent_checkpoints": checkpoints, "init_from": init_from, "arena": config_to_dict(base_config),
-            "opponent_role_stats": args.role_stats, "buffer_bytes": buffer.nbytes,
+            "opponent_role_stats": args.role_stats, "buffer_bytes": buffer.nbytes, "demos": demo_info,
             "observation": {"schema_version": obs_spec["schema_version"], "fingerprint": obs_spec["fingerprint"]},
             "action_schema_version": rn.action_spec()["schema_version"], "git_commit": commit,
             "torch": torch.__version__, "numpy": np.__version__, "python": platform.python_version(),
@@ -396,7 +445,8 @@ def main(argv=None):
                               updates=learner.updates, mirror=args.mirror, opponent_pool=pool.describe(),
                               learner=learner_config.to_dict(), arena=config_to_dict(base_config),
                               opponent_checkpoints=checkpoints, **({"init_from": init_from} if init_from else {}),
-                              **({"opponent_role_stats": args.role_stats} if args.role_stats else {}))
+                              **({"opponent_role_stats": args.role_stats} if args.role_stats else {}),
+                              **({"demos": demo_info} if demo_info else {}))
 
     metrics = open(os.path.join(run_dir, "metrics.jsonl"), "w", encoding="utf-8")
 
@@ -405,7 +455,7 @@ def main(argv=None):
         metrics.flush()
 
     stats = EpisodeStats()
-    losses, qs, norms = [], [], []
+    losses, qs, norms, margins = [], [], [], []
     best_key = None
     start = last_log_time = time.perf_counter()
     last_log_decisions = 0
@@ -435,6 +485,16 @@ def main(argv=None):
     probe, vec = env.reset()
     if init_from is not None:
         run_eval()  # the starting point, also a best.pt candidate
+    if args.demo_pretrain:
+        t0 = time.perf_counter()
+        out = [learner.update(demo_buffer.sample(args.batch_size, rng_sample)) for _ in range(args.demo_pretrain)]
+        log({"kind": "pretrain", "decisions": 0, "updates": learner.updates, "seconds": time.perf_counter() - t0,
+             "loss_mean": float(np.mean([o["loss"] for o in out])),
+             "margin_loss_mean": float(np.mean([o.get("margin_loss", 0.0) for o in out])),
+             "q_mean": float(np.mean([o["q_mean"] for o in out]))})
+        print(f"[pretrain] {args.demo_pretrain} updates on demonstrations in {time.perf_counter() - t0:.0f} s",
+              flush=True)
+        run_eval()
     while env.decisions < args.decisions:
         epsilon = linear_epsilon(env.decisions, args.eps_start, args.eps_end, args.eps_decay)
         actions = epsilon_greedy(policy.act(probe, vec), epsilon, rng_explore, rn.NUM_ACTIONS, mode=args.explore)
@@ -444,8 +504,10 @@ def main(argv=None):
             stats.add(record)
         if buffer.size >= args.learning_starts:
             for _ in range(args.updates_per_step):
-                out = learner.update(buffer.sample(args.batch_size, rng_sample))
+                out = learner.update(sample_batch())
                 losses.append(out["loss"])
+                if "margin_loss" in out:
+                    margins.append(out["margin_loss"])
                 qs.append(out["q_mean"])
                 norms.append(out["grad_norm"])
         probe, vec = next_probe, next_vec
@@ -457,9 +519,10 @@ def main(argv=None):
                  "loss_mean": float(np.mean(losses)) if losses else None,
                  "q_mean": float(np.mean(qs)) if qs else None,
                  "grad_norm_mean": float(np.mean(norms)) if norms else None,
+                 **({"margin_loss_mean": float(np.mean(margins)) if margins else None} if demos is not None else {}),
                  "decisions_per_sec": (env.decisions - last_log_decisions) / max(now - last_log_time, 1e-9),
                  "elapsed": now - start, "opponents": stats.summary()})
-            losses, qs, norms = [], [], []
+            losses, qs, norms, margins = [], [], [], []
             last_log_time, last_log_decisions = now, env.decisions
             while next_log <= env.decisions:
                 next_log += args.log_interval
