@@ -9,7 +9,7 @@ Two-robot arena with PvP, PvC, CvC; headless C++ gameplay core, Python DQN train
 - [Observation v1: what an agent sees](docs/observation-v1.md)
 - [Python bindings, VecArena, training environment, match runner and traces, DQN training and model sharing (RL/)](RL/README.md)
 - [UE5.6 local NNE inference smoke test and feasibility results (#67)](docs/ue5-model-inference.md)
-- [ONNX model release, local AI catalog and Git LFS conventions](Models/README.md)
+- [ONNX model release, loose-file AI and Git LFS conventions](Models/README.md)
 - [Local AI controller and match setup (#79)](docs/ue5-ai-controller.md)
 - [Contributing / Git conventions](CONTRIBUTING.md)
 - [Historical specification v1.0](docs/archive/RLOOP_spec_v1.0.md)
@@ -50,7 +50,7 @@ The baseline includes robot facing/weapon tracking, damped tracking lights and b
 
 ## Playable menu prototype (UE5.6)
 
-Open Arena.umap and keep Arena Menu > Enable Game Menus and Local PvP enabled on the placed BP_Arena. Native fallback menus work without new UMG assets. Start Game selects PvP (both keyboard), PvC (P0 keyboard, P1 computer) or CvC (both computer), and two distinct roles; each computer can use its role teacher or an installed AI model. Choose AI (Latest) or a concrete compatible release in the native menu; existing custom Widget Blueprints need the optional combo boxes described in [AI controller setup](docs/ue5-ai-controller.md). The map uses the placed actor's inline geometry. Start initializes tick zero, hides menus, and waits three seconds before advancing Core; R during play or after finish restarts with the same setup and a new random-box seed if applicable. Replay and map management buttons are disabled placeholders.
+For Win64 AI builds, first run `powershell -ExecutionPolicy Bypass -File Scripts/SetupOnnxRuntime.ps1` and `git lfs pull` (see [AI controller setup](docs/ue5-ai-controller.md)). Production AI reads loose ONNX/JSON files, not UAssets. Open Arena.umap and keep Arena Menu > Enable Game Menus and Local PvP enabled on the placed BP_Arena. Native fallback menus work without new UMG assets. Start Game selects PvP (both keyboard), PvC (P0 keyboard, P1 computer) or CvC (both computer), and two distinct roles; each computer can use its role teacher or an installed AI model. Choose AI (Latest) or a concrete compatible release in the native menu; existing custom Widget Blueprints need the optional combo boxes described in [AI controller setup](docs/ue5-ai-controller.md). The map uses the placed actor's inline geometry. Start initializes tick zero, hides menus, and waits three seconds before advancing Core; R during play or after finish restarts with the same setup and a new random-box seed if applicable. Replay and map management buttons are disabled placeholders.
 
 For custom UMG layouts, select the placed BP_Arena outside PIE and click Arena Menu > Generate Menu Widget Blueprints to create three editable starter assets under /Game/UI/Generated. Existing assets and assigned classes are not overwritten; empty class slots are filled with compatible generated classes. Save All and edit the assets in Designer. See the [prototype wiring guide](docs/playable-match-flow.md) for exact binding names and manual alternative. Finished automatically displays the result menu with Restart and Exit Match, while Blueprint still owns the HP/time gameplay HUD. GetRemainingTimeSeconds and GetCountdownRemainingSeconds supplement the existing snapshot/result API. The old direct StartMatchWithConfig path remains immediate for debug/tests.
 

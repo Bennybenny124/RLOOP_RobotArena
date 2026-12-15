@@ -197,8 +197,10 @@ void UArenaMatchSetupMenu::RefreshComputerOptions(int32 PlayerIndex)
         Combo->AddOption(Release.Id);
         bExplicitCompatible |= Release.Id == Id;
     }
-    if (Source == ERloopComputerSource::AI && !bExplicitCompatible)
-        Id.Reset(); // role change: select latest for the new ordered pair
+    // A removed/corrupt explicit selection in the same pair must not silently
+    // fall back to latest or Teacher. Keep the ID visible; validation rejects it.
+    if (Source == ERloopComputerSource::AI && !Id.IsEmpty() && !bExplicitCompatible)
+        Combo->AddOption(Id);
     const FString Option = Source == ERloopComputerSource::Teacher ? TEXT("Teacher")
         : Id.IsEmpty() ? FString(TEXT("AI (Latest)")) : Id;
     Combo->SetSelectedOption(Option);
@@ -208,6 +210,7 @@ void UArenaMatchSetupMenu::RefreshComputerOptions(int32 PlayerIndex)
         FString Description = TEXT("Teacher");
         if (Source == ERloopComputerSource::AI)
             Description = Releases.IsEmpty() ? TEXT("AI - no compatible model")
+                : !Id.IsEmpty() && !bExplicitCompatible ? FString(TEXT("AI - missing: ")) + Id
                 : FString(TEXT("AI - ")) + (Id.IsEmpty() ? Releases[0].Id : Id);
         Label->SetText(FText::FromString(Description));
     }
@@ -218,10 +221,17 @@ void UArenaMatchSetupMenu::RefreshSelection()
     if (bRefreshingSelection) return;
     TGuardValue<bool> RefreshGuard(bRefreshingSelection, true);
     FString Error;
+    const auto OldRole0 = Selection.Player0Role;
+    const auto OldRole1 = Selection.Player1Role;
     const bool bRead = ReadSelection(Selection);
     if (!bRead) Error = TEXT("Select a mode and both roles");
     if (bRead)
     {
+        if (OldRole0 != Selection.Player0Role || OldRole1 != Selection.Player1Role)
+        {
+            Selection.Player0ModelId.Reset();
+            Selection.Player1ModelId.Reset();
+        }
         RefreshComputerOptions(0);
         RefreshComputerOptions(1);
     }
@@ -391,6 +401,7 @@ void AArena::OpenMatchSetup()
     HideMenus();
     MatchSetupMenu->SetVisibility(ESlateVisibility::Visible);
     if (!MatchSetupMenu->IsInViewport()) MatchSetupMenu->AddToViewport(10);
+    MatchSetupMenu->RefreshModels();
     ApplyMenuInput();
 }
 

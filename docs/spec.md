@@ -205,7 +205,7 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 ### 1.13 Replay 與模型交付
 
 - Replay 包含 schema/core 版本、config/其 hash、seed、每 tick action、事件及可驗證結果。相同 seed/config/actions 在文件指定平台與數值契約下應可逐 tick 重現。
-- 離線模型匯出工具 `RL/tools/export_onnx.py` 將已登記的本機 checkpoint 轉成固定 FP32 ONNX 並產生驗證 JSON；正式發布位置為 `Models/<matchup>/<model_id>.onnx` 與同名 JSON，ONNX 使用 Git LFS。匯入 UE5 的 NNE 模型資產位於 `Content/AI/Models/<OwnRole>/`，模型 UAsset 使用 Git LFS。遊戲執行時不連線下載模型；正式 AI Controller 透過既有 PolicyController 接收 Core Observation，使用本機 `Content/AI/Metadata/ModelCatalog.json` 解析有序職業配對及版本；空 ID 代表最高相容版本，每槽獨立 NNE instance，依 metadata repeat 保持 Action，Restart 固定已解析的模型 ID。PvC／CvC 的電腦槽可選 Teacher、AI (Latest) 或指定相容模型 ID，Human 槽維持 Keyboard；舊 WBP 若未加入選用的兩個 ComputerComboBox，仍保留 Teacher 行為。操作方式見 [AI Controller](ue5-ai-controller.md)。#67 已以 Tank vs Ranged v3 的 UE5.6 Editor 測試（全零及非零合成輸入）確認 NNERuntimeORTCpu 可行，正式推論採同步 FP32 CPU；其餘模型、真實 Core Observation 及雙 AI 效能驗證歸 #79，Standalone 離線打包及授權驗證歸 #80。詳見 [模型發布規範](../Models/README.md)。
+- 離線模型匯出工具 `RL/tools/export_onnx.py` 將已登記的本機 checkpoint 轉成固定 FP32 ONNX 並產生驗證 JSON；正式發布位置為 `Models/<matchup>/<model_id>.onnx` 與同名 JSON，ONNX 使用 Git LFS。#79 正式 Controller 改採 Win64 Native ONNX Runtime 1.22.0 CPU，同步直接讀取本機 ONNX 檔與 JSON，無須 UE 匯入 UAsset、模型 Cook 或固定 catalog；遊戲每次開啟設定頁重新掃描。新相容模型可直接放進打包遊戲專案的 Models 目錄。透過既有 PolicyController 接收 Core Observation，空 ID 代表最高相容版本；每槽獨立 session，依 metadata repeat 保持 Action，Restart 固定已解析的模型 ID。PvC／CvC 電腦槽可選 Teacher、AI (Latest) 或指定模型 ID，Human 槽維持 Keyboard。#67 NNE 實測僅屬歷史可行性證據，Native ORT 需重新實測，Standalone 離線與授權驗證歸 #80。詳見 [AI Controller](ue5-ai-controller.md) 與 [模型發布規範](../Models/README.md)。
 - Observation 由同一份 C++ Core 產生；`ActionV2`、`ObservationV1`、`ReplayV1` 和 model metadata 均須版本化，模型載入時檢查相容性。
 
 ## 2. 已確認的共識與尚未定案事項

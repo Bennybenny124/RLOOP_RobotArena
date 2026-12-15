@@ -11,8 +11,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRloopLocalAIModelTest,
 
 bool FRloopLocalAIModelTest::RunTest(const FString& Parameters)
 {
-    // Requires the six published LFS assets and the local catalog in a normal
-    // Editor checkout. No internet, Python, map or presenter is used.
+    // Requires the six published loose LFS ONNX + JSON pairs in a normal
+    // Editor checkout and the pinned native SDK. No internet, Python, map or presenter is used.
     const ERloopRobotType Roles[] = {ERloopRobotType::Tank, ERloopRobotType::Ranged};
     FString Error;
     TArray<FRloopModelRelease> Entries;

@@ -44,7 +44,7 @@ bool RloopOrtSha256(TArray<uint8>& Bytes, FString& Out)
         return false;
     uint8 Digest[32]{};
     const auto Status = BCryptHash(Algorithm, nullptr, 0, Bytes.GetData(),
-        static_cast<ULONG>(Bytes.Num()), Digest, sizeof(Digest));
+        static_cast<unsigned long>(Bytes.Num()), Digest, sizeof(Digest));
     BCryptCloseAlgorithmProvider(Algorithm, 0);
     if (Status < 0) return false;
     Out = BytesToHex(Digest, UE_ARRAY_COUNT(Digest)).ToLower();

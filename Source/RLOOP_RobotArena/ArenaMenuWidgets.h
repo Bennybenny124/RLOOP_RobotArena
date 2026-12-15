@@ -54,6 +54,8 @@ class RLOOP_ROBOTARENA_API UArenaMatchSetupMenu : public UUserWidget
 
 public:
     void SetArena(AArena* InArena);
+    // Refresh loose model availability each time the setup page is opened.
+    void RefreshModels() { RefreshSelection(); }
 
 protected:
     UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Menu")

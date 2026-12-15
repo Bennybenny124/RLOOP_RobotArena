@@ -1,58 +1,33 @@
 # Deployable AI model releases
 
-This directory is the canonical source of versioned ONNX releases for UE5. It contains published export pairs, not training checkpoints or generated UE assets. See [local inference verification](../docs/ue5-model-inference.md) and [training model registry](../RL/README.md#sharing-models).
+This directory is the **actual runtime model directory**. The game reads loose ONNX + export JSON pairs directly from disk using native ONNX Runtime CPU (#79). No UE import, UAsset, fixed catalog, model Cook, Python, Git LFS or network is required at game runtime.
 
 ## Layout and identity
 
-Use lowercase names of the form `<own_role>_vs_<opponent_role>_v<N>` (positive integer N, no leading zero). For example:
+Use lowercase `<own_role>_vs_<opponent_role>_v<N>` with a positive numeric version (no leading zero), e.g.:
 
 ```text
-Saved/RLOOP/Checkpoints/tank_vs_ranged_v3.pt      # local source, ignored
-Models/tank_vs_ranged/tank_vs_ranged_v3.onnx     # Git LFS
-Models/tank_vs_ranged/tank_vs_ranged_v3.json     # ordinary Git
-Content/AI/Models/Tank/tank_vs_ranged_v3.uasset   # imported NNE asset, Git LFS
+Saved/RLOOP/Checkpoints/tank_vs_ranged_v3.pt    # source checkpoint, ignored
+Models/tank_vs_ranged/tank_vs_ranged_v3.onnx   # Git LFS; loose runtime file
+Models/tank_vs_ranged/tank_vs_ranged_v3.json   # ordinary Git; loose metadata
 ```
 
-The JSON is the unmodified report from `RL/tools/export_onnx.py`, including export schema version, release ID, ordered matchup, original checkpoint and ONNX SHA-256, sizes, observation fingerprint (hex string), action schema/count, repeat, input/output ABI, opset, versions and reference results. The ONNX is a single FP32 file, fixed batch one. Do not reuse an existing release ID for changed weights or artifacts. Add a new numeric version rather than replacing an approved release. Older versions remain available for explicit selection; do not delete them without team review.
+The export JSON is the unmodified report from `RL/tools/export_onnx.py`, including export schema, ordered matchup, checkpoint/ONNX hashes, sizes, observation/action ABI, repeat, opset and reference results. The ONNX is one fixed batch-one FP32 file (opset 17, embedded weights). Do not overwrite an approved release ID; add a new version. Use trusted team exports only: metadata hashes detect corruption, not malicious model provenance. `RL/models.json` is the source training registry, not a required runtime registry. No catalog regeneration is needed.
 
-The source .pt can be renamed from the training output best.pt to the release ID. Renaming does not change its hash. `RL/models.json` remains the source-checkpoint registry; this directory is its deployable ONNX counterpart. A registry entry alone does not mean a deployable model exists.
+## Export and publish (RL team)
 
-## One-time developer setup
-
-Install Git LFS (https://git-lfs.com/), then run in the repository:
-
-```sh
-git lfs install
-git lfs pull
-git lfs ls-files
-```
-
-The committed root .gitattributes tracks ONNX under Models and model UAssets under Content/AI/Models with LFS. Do not manually upload weights through the GitHub web file editor; use Git with LFS installed and confirm storage/bandwidth access with the repository owner. Do not migrate existing history. Previously committed ordinary Git UAssets are grandfathered; leave their history intact. New model assets at the canonical path must use the LFS rules. Existing non-model assets are unaffected. Check attributes before adding a binary:
-
-```sh
-git check-attr filter -- Models/tank_vs_ranged/tank_vs_ranged_v3.onnx
-# expected: filter: lfs
-```
-
-LFS fetches are developer-time operations, never game runtime operations.
-
-## Publish a release (RL team)
-
-1. Start a focused branch from current main, register the checkpoint using the existing RL release workflow and obtain its exact registered weights locally.
-2. Name the local checkpoint after the release, e.g. `Saved/RLOOP/Checkpoints/tank_vs_ranged_v4.pt`.
-3. Install the CPU export dependencies per [the inference guide](../docs/ue5-model-inference.md#offline-checkpoint-export-windows-powershell). Run from the repository root:
+Install Git LFS, run `git lfs install` and `git lfs pull` for the repository, and obtain the exact registered local checkpoint. See [export instructions](../docs/ue5-model-inference.md#offline-checkpoint-export-windows-powershell). For a release:
 
 ```sh
 python RL/tools/export_onnx.py --checkpoint Saved/RLOOP/Checkpoints/tank_vs_ranged_v4.pt --publish
 ```
 
-The CLI infers the release ID from the filename stem, verifies it and its SHA-256 against RL/models.json, and writes the ONNX + JSON into Models/tank_vs_ranged/ only after synthetic PyTorch/ORT checks pass. For a checkpoint still called best.pt, pass --model tank_vs_ranged_v4. Without --publish, output defaults to the ignored Saved/RLOOP/ModelExports directory for local experiments. --output-dir remains available instead of --publish. Do not overwrite an existing pair.
+The exporter verifies the checkpoint SHA-256 and metadata, creates the ONNX and JSON pair and runs synthetic PyTorch/ORT parity. For original best.pt pass --model explicitly. The checkpoint stays ignored. Stage only the ONNX + JSON and any registry changes; check `git lfs status` and `git lfs ls-files`. New ONNX uses Git LFS. Prior UAsset history is grandfathered; do not migrate history. The original #67 imported assets are retired from the active branch, not from history.
 
-4. Review the report, record model sizes and validation results; stage the exact ONNX and JSON pair plus any new RL/models.json entry. Verify LFS tracking with git lfs status and git lfs ls-files. Do not stage PT files or temporary test assets.
-5. Open a PR to main following [CONTRIBUTING](../CONTRIBUTING.md). Synthetic parity is necessary but not sufficient for production use; record actual Core-observation and UE5 parity/cook evidence separately.
+## Drop-in game testing (no UE5 required)
 
-## Unreal integration boundary (#79)
+Copy both files to `Models/<matchup>/` under the game project directory. In PIE this is the repository root. A normal Windows packaged build has a bootstrap EXE and a nested RLOOP_RobotArena project directory: put the pair under `<package>/RLOOP_RobotArena/Models/<matchup>/`, not beside the bootstrap EXE. The exact directory is printed in a successful native ORT load log.
 
-The game developer imports each approved ONNX into the canonical Content/AI/Models/<OwnRole>/ folder as an NNE Model Data asset with the same release ID, then registers its matching metadata and ensures the model is cooked. The JSON beside the ONNX is the source of identity and ABI information; it is not automatically available at runtime just because it is in this directory. The compact runtime catalog is `Content/AI/Metadata/ModelCatalog.json`. After importing approved assets, run `python RL/tools/build_ue_model_catalog.py` (stdlib only; actual LFS files required) and commit the catalog. The generator checks ONNX hashes and registry metadata, and includes only imported assets. The runtime checks the catalog ABI and each selected model's zero-input reference. Cook configuration includes /Game/AI/Models and stages AI/Metadata as UFS; standalone verification remains #80. A published ONNX pair without an imported, compatible, cooked model is not a selectable runtime release.
+Reopen Start Game / match setup to discover new versions. Each computer slot offers Teacher, AI (Latest) or a specific compatible release. AI (Latest) chooses the highest numeric compatible available version. Missing/invalid selections cannot silently fall back to Teacher or a UAsset. The source JSON's ABI and file size are checked when listing; the actual ONNX bytes are SHA-256 checked and used to create a native CPU session at match start, then tensor contract and zero-reference Q-values/action are checked. The match pins the selected release ID; use new IDs for changed weights. Existing sessions are unaffected by adding files.
 
-The runtime will filter by ordered roles, default to the highest numeric compatible available version and allow older versions per AI slot. Game execution must not depend on Python, Hugging Face, Git/LFS, downloads or internet access.
+Win64 builds stage the existing ONNX/JSON files as NonUFS loose files plus the pinned native ORT DLL and notices. New compatible models can be added without a new build. Packaging and offline execution remain to be tested in #80. See [AI controller](../docs/ue5-ai-controller.md) for native SDK setup and PIE.

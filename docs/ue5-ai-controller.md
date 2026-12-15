@@ -1,21 +1,35 @@
-# Local AI controllers (#79)
+# Local AI controllers (#79) — loose ONNX files
 
-The UE controller integration uses the existing Core `Controller` / `PolicyController` interface. Core remains the simulation authority. A model receives only ObservationV1: the boolean probe is converted to FP32 in existing channel/row/column order, the vector is copied unchanged, and the first maximal Q-value selects ActionV2. Each AI slot owns its own synchronous NNERuntimeORTCpu model instance, reusable buffers and decision repeat. At repeat=6 the first decision is made at tick zero and held for six simulation steps; countdown and pause do not consume ticks. Restart creates fresh instances with the same concrete captured model IDs. There are no downloads or Python dependencies at runtime.
+Production inference is native ONNX Runtime 1.22.0 CPU (Win64), not UE NNE. The existing Core Controller/PolicyController, ObservationV1 and ActionV2 contracts are unchanged. A model receives the probe in channel/row/column FP32 order and the vector unchanged; first maximum Q-value selects the action. Each slot owns an independent ORT session and decision-repeat state. At repeat=6 the first decision is made at tick zero and held for six simulation steps; countdown and pause do not consume ticks. Restart recreates sessions for the captured concrete release IDs.
 
-## Editor setup
+## One-time Win64 developer setup
 
-Build the UE5.6 Development Editor target with the editor closed. Run git lfs pull to obtain all model binaries. The committed compact catalog and six model assets provide Tank vs Ranged and Ranged vs Tank v1–v3. The default computer source is Teacher to preserve existing matches.
+Close Unreal Editor. From the repository root:
 
-The native fallback match setup menu includes two computer-source combo boxes. Select PvC or CvC, select the two different roles, then for each computer choose Teacher, AI (Latest), or a concrete model ID. AI (Latest) means the highest numeric compatible local release. The visible controller label shows the resolved ID. Role changes preserve an explicit version when it still matches; otherwise AI (Latest) is selected for the new ordered pair. No compatible model means Start is disabled with an error; choose Teacher explicitly to play that role pair. Human slots always use Keyboard.
+```powershell
+git lfs pull
+powershell -ExecutionPolicy Bypass -File Scripts/SetupOnnxRuntime.ps1
+```
 
-Existing custom Widget Blueprints remain valid: add two UComboBoxString widgets named exactly `Player0ComputerComboBox` and `Player1ComputerComboBox`, mark them Is Variable, then compile/save the WBP. Keep existing mode, role, button and error bindings unchanged. Old layouts without the optional combos retain Teacher behavior. To test without editing the WBP, clear Arena Menu > Match Setup Menu Class on the Arena instance to use the native fallback. The starter WBP generator uses the updated layout for newly generated assets; it does not overwrite existing assets.
+This downloads the official pinned [ONNX Runtime 1.22.0 Win64 CPU SDK](https://github.com/microsoft/onnxruntime/releases/tag/v1.22.0) from Microsoft GitHub, verifies the release digest when published, extracts headers, a distinctly named RloopOnnxRuntime.dll and license/notices into ignored ThirdParty/ONNXRuntime/1.22.0. The installer is idempotent; internet is needed only for SDK setup and Git LFS fetch. The game does not require the SDK headers, Python, UE Editor or internet. Build Development Editor Win64 with the editor closed (regenerate project files if necessary). The existing NNE diagnostic actor is historical; NNERuntimeORT is explicitly disabled. No production controller uses NNE and the old model UAssets, fixed runtime catalog and catalog generator have been removed. The #67 diagnostic actor can be consulted in PR #95; it is not an AI backend. Other platforms are not yet supported for native AI; existing non-AI paths remain.
 
-Blueprint callers can pass `FArenaMatchSetup` to StartConfiguredMatch with Player0Computer / Player1Computer = AI and optional Player0ModelId / Player1ModelId. Empty ID selects latest. The mode still determines human slots. GetModelId(slot) exposes the last successfully captured concrete release for future replay integration. Debug mode also accepts AI Model in Arena Map > Map Config > Player0 / Player1 > Controller Type, with Robot Type and optional Model Id.
+## Match setup and Blueprint
 
-## Local catalog and validation
+Use native fallback or the existing custom WBP with two optional Combo Box (String) variables Player0ComputerComboBox and Player1ComputerComboBox. No Event Graph wiring is needed. Choose PvC or CvC and two distinct roles; each computer slot offers Teacher (backward-compatible default), AI (Latest) or an exact compatible model ID. AI (Latest) chooses the highest numeric version; role changes reset the model selection for the new pair. An explicitly selected release that disappears is rejected rather than replaced. Scout has no currently published AI. Human slots use Keyboard. Reopening match setup rescans loose files. If the old WBP does not include the optional combos, clear Arena Menu > Match Setup Menu Class temporarily for the native layout.
 
-See [release conventions](../Models/README.md) for the generation procedure. The catalog checks ordered pair, version, schema/fingerprint, repeat, tensor contract and local asset presence. At match start the model is loaded, tensor names/types/shapes checked, and zero-input Q-values/action compared with its export report. An invalid model rejects start; non-finite output or inference failure rejects the entire tick via Core InvalidAction, with model-specific LogRloopAI error, not a Teacher fallback. Cook settings include all model assets and stage the compact JSON; offline packaged execution still requires #80 verification.
+Blueprint callers can pass FArenaMatchSetup to StartConfiguredMatch with Player0Computer/Player1Computer = AI and optional Player0ModelId/Player1ModelId. GetModelId(slot) exposes captured concrete identity. Debug mode accepts AI Model in Arena Map > Map Config > Player0/Player1 > Controller Type.
 
-## Development verification
+## Runtime paths and validation
 
-In Session Frontend / Automation, run RLOOP.AI.DecisionRepeat for a counted stub-policy cadence check, and RLOOP.AI.LocalModels to exercise catalog ordering, each installed release's startup reference and valid action on an initial actual Core observation, plus mode selection and a short two-model Core match. Also manually start PvP, Human vs AI, Teacher vs AI and AI vs AI with Tank/Ranged, select v1 and v3, swap roles, pause/restart and check the LogRloopAI Ready lines. Try Scout vs Tank with AI selected; the error must be explicit. Confirm the same model ID after restart. Compare actual observations and actions against Python and measure dual-controller cost before closing #79. The test does not replace full actual-observation parity or standalone testing.
+The source of truth is the existing unmodified export JSON and ONNX pair under `FPaths::ProjectDir()/Models/<matchup>/`. The game uses no AssetRegistry, UNNEModelData, NNE fallback, generated catalog or HF/registry service. The native backend loads the pinned DLL by its absolute project-relative path and checks its version; sessions are created from the SHA-256-verified ONNX bytes. Exact tensor names, fixed FP32 shapes and zero-reference parity are checked at start. Runtime inference errors reject the tick rather than silently substituting actions. Only trusted team model files should be loaded; a matching hash does not establish authenticity. A missing or malformed metadata/file pair is not selectable.
+
+## Quick PIE verification
+
+1. Select CvC, Tank and Ranged, AI (Latest) for both.
+2. Output Log filter LogRloopAI. Expect NativeORT 1.22.0 CPU SHA256/reference PASS, Ready: ... backend=NativeORT repeat=6 onnx=<absolute .onnx path>, and First gameplay decision: ... backend=NativeORT action=... for both after countdown.
+3. To prove file-backed behavior, exit the match, temporarily move the desired ONNX file out of Models (leave its JSON) and reopen setup. Its explicit selection must be unavailable/rejected; AI (Latest) may legitimately select the next available version. Restore the file afterward. No UAsset is required. Adding a new compatible, trusted export pair then reopening setup should make that version selectable.
+4. Existing optional automation RLOOP.AI.DecisionRepeat and RLOOP.AI.LocalModels can check repeat and the released native models; no need to run them before the first PIE test.
+
+## Packaging
+
+Build.cs stages the existing loose model pairs and the native DLL/notices as NonUFS. The standard Windows package uses `<package>/RLOOP_RobotArena/Models/<matchup>/` and `<package>/RLOOP_RobotArena/ThirdParty/ONNXRuntime/1.22.0/bin/`. Copy a new compatible pair into the former and reopen match setup without rebuilding. The initial native ORT integration, DLL staging, clean machine prerequisites and offline Shipping behavior require actual Windows/UE5 verification (#79/#80); the original NNE spike does not prove native ORT compatibility.
