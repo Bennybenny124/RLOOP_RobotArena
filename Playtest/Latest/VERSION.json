@@ -1,0 +1,11 @@
+﻿{
+    "version":  "v0.1.0-internal.1",
+    "commit":  "851f41eb2412d4281c832aa5eb3959f24ecb5e28",
+    "platform":  "Win64",
+    "configuration":  "Development",
+    "sha256":  "4b4dbe9befaca2fcd0ea25c12ed3ad6e276130ad96064555b1667361a4e2a19b",
+    "bytes":  425154353,
+    "source_provenance":  "working_tree",
+    "reproducible_from_commit":  false,
+    "approved_utc":  "2026-12-15T19:07:29.2581074Z"
+}
