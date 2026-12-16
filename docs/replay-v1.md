@@ -190,3 +190,10 @@ Staging directories are cleaned on normal return; interrupted writes may leave
 hidden staging directories which are not replay entries. This guarantees atomic
 visibility, not power-loss durability. Use binary streams on Windows.
 The full UE5 repository and reference index are separate (#76).
+
+## UE5 integration
+
+See [UE5 Replay verification](ue5-replay.md) for the inline-map adapter, native
+library, Record Match setting, existing countdown/pause/restart flow and
+Editor verification. The full map catalog and reference deletion guard are
+not implemented on this branch.

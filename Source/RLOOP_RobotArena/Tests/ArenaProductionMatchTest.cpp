@@ -60,6 +60,7 @@ bool FArenaProductionCountdownTest::RunTest(const FString&)
     }
 
     FArenaMatchSetup Setup;
+    Setup.bRecordMatch = false; // this suite does not exercise file publication
     const rloop::ActionsV2 Idle{};
     if (!TestTrue(TEXT("Production start"), Arena->StartConfiguredMatch(Setup)))
     {

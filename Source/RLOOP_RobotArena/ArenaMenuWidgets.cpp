@@ -667,7 +667,7 @@ void UArenaReplayMenu::Select(const FString& Filename)
 }
 void UArenaReplayMenu::UpdateSelection()
 {
-    const auto* Entry = Catalog.FindByPredicate([this](const FArenaReplayEntry& E) { return E.Filename == SelectedFilename; });
+    const auto* Entry = Catalog.FindByPredicate([this](const FArenaReplayEntry& E) { return E.Filename.Equals(SelectedFilename, ESearchCase::CaseSensitive); });
     const bool bSelected = Entry != nullptr;
     WatchButton->SetVisibility(bSelected ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     WatchButton->SetIsEnabled(Entry && Entry->bWatchable);

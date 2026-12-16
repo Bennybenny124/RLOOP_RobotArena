@@ -460,13 +460,13 @@ A recording error raises rather than silently publishing an invalid file.
 CLI: train_dqn.py --replay-every N enables training; --eval-replay-every N
 enables periodic evaluations independently. match.py --replay-every N
 enables evaluation. Both accept --replay-dir (default project Saved/Replays)
-and require --replay-map-id when enabled. Supply the actual stable Map ID
-for the immutable default map; the map repository/catalog (#69) has not
-been integrated on this branch. For custom authored geometry use the Python
+and require --replay-map-id when enabled. For the current UE5 inline-map bridge use the placed AArena's ReplayMapId
+(default: default), and the original map must match the level's inline
+MapConfig exactly. The full map repository/catalog (#69) has not been integrated. For custom authored geometry use the Python
 API with its actual original MapConfig and corresponding stable ID. An
 episode's random boxes, spawn or stats are recorded as resolved overrides.
-A generated file is Core-verifiable now; UE playback requires a matching
-map ID/content to be present in the future game repository. No new map file
+A generated file is Core-verifiable now; UE playback requires the matching
+inline Map ID/content (or the future map repository). No new map file
 format is invented here.
 
 Example (replace MAP_ID with the actual immutable map's ID):

@@ -310,6 +310,7 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
     // Native observation of the same dispatch sites, without binary BP test assets.
     friend class FArenaPresentationApiTest;
+    friend class FArenaReplayLifecycleTest;
     TFunction<void(FName, int64, const TArray<FArenaCombatEvent>&)> TestPresentationObserver;
 #endif
 };
