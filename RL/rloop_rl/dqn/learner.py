@@ -31,13 +31,25 @@ def linear_epsilon(decisions: int, start: float = 1.0, end: float = 0.05, decay:
     return start + (end - start) * frac
 
 
-def epsilon_greedy(greedy: np.ndarray, epsilon: float, rng: np.random.Generator, num_actions: int) -> np.ndarray:
-    """Replaces each greedy action by a uniform random one with probability epsilon. Draws a
-    fixed amount of randomness per call (2 values per env) so streams do not depend on epsilon."""
+EXPLORE_MODES = ("uniform", "move")
+
+
+def epsilon_greedy(greedy: np.ndarray, epsilon: float, rng: np.random.Generator, num_actions: int,
+                   mode: str = "uniform") -> np.ndarray:
+    """Replaces each greedy action by a random one with probability epsilon. ``uniform`` draws any
+    action; ``move`` draws a random move but keeps the greedy attack bit (actions are
+    move_id * 2 + attack), so exploration never fires a shot the policy did not choose nor holds
+    back one it did. Draws a fixed amount of randomness per call (2 values per env) so streams do
+    not depend on epsilon or the mode."""
+    if mode not in EXPLORE_MODES:
+        raise ValueError(f"unknown exploration mode {mode!r}; expected one of {EXPLORE_MODES}")
+    greedy = np.asarray(greedy, dtype=np.int64)
     n = len(greedy)
     explore = rng.random(n) < epsilon
     random_actions = rng.integers(0, num_actions, size=n, dtype=np.int64)
-    return np.where(explore, random_actions, np.asarray(greedy, dtype=np.int64))
+    if mode == "move":
+        random_actions = random_actions - random_actions % 2 + greedy % 2
+    return np.where(explore, random_actions, greedy)
 
 
 def batch_to_tensors(batch: Dict[str, np.ndarray], device) -> Dict[str, torch.Tensor]:

@@ -172,6 +172,9 @@ def parse_args(argv):
     g.add_argument("--buffer-size", type=int, default=500_000)
     g.add_argument("--learning-starts", type=int, default=50_000, help="stored transitions before learning")
     g.add_argument("--updates-per-step", type=int, default=1, help="gradient steps per env step (n_envs decisions)")
+    g.add_argument("--explore", choices=("uniform", "move"), default="uniform",
+                   help="what an epsilon step draws: any action (uniform) or a random move that keeps the greedy "
+                        "attack bit (move)")
     g.add_argument("--eps-start", type=float, default=1.0)
     g.add_argument("--eps-end", type=float, default=0.05)
     g.add_argument("--eps-decay", type=int, default=1_000_000, help="decisions of linear epsilon decay")
@@ -434,7 +437,7 @@ def main(argv=None):
         run_eval()  # the starting point, also a best.pt candidate
     while env.decisions < args.decisions:
         epsilon = linear_epsilon(env.decisions, args.eps_start, args.eps_end, args.eps_decay)
-        actions = epsilon_greedy(policy.act(probe, vec), epsilon, rng_explore, rn.NUM_ACTIONS)
+        actions = epsilon_greedy(policy.act(probe, vec), epsilon, rng_explore, rn.NUM_ACTIONS, mode=args.explore)
         next_probe, next_vec, reward, done, info = env.step(actions)
         buffer.add(*stored(args.mirror, probe, vec, actions, reward, done, info["terminal_probe"], info["terminal_vec"]))
         for record in info["episodes"]:

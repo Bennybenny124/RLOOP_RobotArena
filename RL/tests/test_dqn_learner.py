@@ -132,3 +132,21 @@ def test_q_policy_is_greedy():
     vec[:, :2] = [[1, 0], [0, 1], [0, 0]]
     np.testing.assert_array_equal(policy.act(probe, vec), [2, 1, 0])  # all-zero Q: lowest action
     assert policy.act(probe, vec).dtype == np.int64
+
+
+def test_move_exploration_keeps_the_greedy_attack_bit_and_the_random_stream():
+    greedy = np.arange(18, dtype=np.int64).repeat(50)
+    uniform = epsilon_greedy(greedy, 0.5, np.random.default_rng(3), 18)
+    move = epsilon_greedy(greedy, 0.5, np.random.default_rng(3), 18, mode="move")
+    explored = uniform != greedy
+    np.testing.assert_array_equal(move % 2, greedy % 2)              # attack bit always the policy's
+    np.testing.assert_array_equal(move // 2, uniform // 2)           # same random moves, same steps
+    assert (move[explored] // 2 != greedy[explored] // 2).mean() > 0.8  # moves are explored
+    every = epsilon_greedy(greedy, 1.0, np.random.default_rng(4), 18, mode="move")
+    assert set(np.unique(every // 2)) == set(range(9))
+    a, b = np.random.default_rng(5), np.random.default_rng(5)
+    epsilon_greedy(greedy, 0.2, a, 18)
+    epsilon_greedy(greedy, 0.2, b, 18, mode="move")
+    assert a.random() == b.random()                                   # same amount of randomness drawn
+    with pytest.raises(ValueError):
+        epsilon_greedy(greedy, 0.1, np.random.default_rng(0), 18, mode="attack")

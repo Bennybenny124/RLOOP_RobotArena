@@ -272,13 +272,13 @@ def test_mirrored_streams_hold_the_mirror_images_of_the_transitions():
         assert got["reward"][b] == ref["reward"][k] and got["discount"][b] == ref["discount"][k]
 
 
-def test_mirror_smoke_run_records_the_option(tmp_path):
-    subprocess.run([sys.executable, TRAIN, "--name", "mirror", "--runs-root", str(tmp_path), "--mirror",
+def test_mirror_and_move_exploration_smoke_run_records_the_options(tmp_path):
+    subprocess.run([sys.executable, TRAIN, "--name", "mirror", "--runs-root", str(tmp_path), "--mirror", "--explore", "move",
                     "--opponents", "idle=constant:0", "--schedule", "0:idle=1", "--eval-target", "idle"] + SMALL_RUN,
                    capture_output=True, text=True, env=os.environ.copy(), check=True)
     run = tmp_path / "mirror"
     config = json.loads((run / "config.json").read_text())
-    assert config["mirror"] is True
+    assert config["mirror"] is True and config["explore"] == "move"
     assert load_checkpoint(str(run / "best.pt"))[1]["mirror"] is True
     train = [json.loads(line) for line in (run / "metrics.jsonl").read_text().splitlines() if '"train"' in line]
     # Every decision stores two transitions (minus the ones still waiting for their n-step window).
@@ -308,6 +308,7 @@ def test_option_parsing():
                            (1_000_000, {"teacher": 2.0, "random": 1.0, "idle": 1.0})]
     assert not train.parse_args(["--name", "x", "--no-double"]).double
     assert not args.mirror and train.parse_args(["--name", "x", "--mirror"]).mirror
+    assert args.explore == "uniform" and train.parse_args(["--name", "x", "--explore", "move"]).explore == "move"
     assert args.init_from is None and args.w_draw == 0.0
     assert args.spawn == "fixed" and args.spawn_min_distance == 300.0
     spawn = train.parse_args(["--name", "x", "--spawn", "random", "--spawn-min-distance", "250"])
@@ -328,6 +329,7 @@ def test_option_parsing():
                 ["--name", "x", "--spawn", "anywhere"], ["--name", "x", "--spawn-min-distance", "-1"],
                 ["--name", "x", "--spawn-random-prob", "-0.1"], ["--name", "x", "--spawn-random-prob", "1.5"],
                 ["--name", "x", "--w-draw", "-0.1"], ["--name", "x", "--w-draw", "1"],
+                ["--name", "x", "--explore", "attack"],
                 ["--name", "x", "--w-terminal", "0.2", "--w-draw", "0.25"]):
         with pytest.raises(SystemExit):
             train.parse_args(bad)
