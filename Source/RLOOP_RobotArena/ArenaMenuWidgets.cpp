@@ -611,9 +611,9 @@ TSharedRef<SWidget> UArenaReplayMenu::RebuildWidget()
         WidgetTree->RootWidget = Root;
         auto* Size = WidgetTree->ConstructWidget<USizeBox>();
         Size->SetWidthOverride(760.0f);
-        auto* Slot = Root->AddChildToOverlay(Size);
-        Slot->SetHorizontalAlignment(HAlign_Center);
-        Slot->SetVerticalAlignment(VAlign_Center);
+        auto* OverlaySlot = Root->AddChildToOverlay(Size);
+        OverlaySlot->SetHorizontalAlignment(HAlign_Center);
+        OverlaySlot->SetVerticalAlignment(VAlign_Center);
         auto* Panel = WidgetTree->ConstructWidget<UVerticalBox>();
         Size->AddChild(Panel);
         Panel->AddChildToVerticalBox(ReplayLabel(*WidgetTree, TEXT("REPLAY LIBRARY")));

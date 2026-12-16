@@ -675,9 +675,13 @@ void AArena::AdvanceMatch(double DeltaTime, const rloop::ActionsV2& LocalActions
         if (Simulation.isTerminal())
         {
             if (CapturedReplay)
+            {
                 UE_LOG(LogTemp, Display, TEXT("Replay verification PASS at tick %llu"), static_cast<unsigned long long>(CurrentSnapshot.tick));
+            }
             else
+            {
                 FinishRecording();
+            }
             MatchState = EArenaMatchState::Finished;
             Accumulator = 0.0;
             KeyboardActions = {};

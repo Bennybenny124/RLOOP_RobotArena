@@ -18,7 +18,19 @@ namespace
     }
     std::filesystem::path NativePath(const FString& Path)
     {
-        return std::filesystem::u8path(TCHAR_TO_UTF8(*FPaths::ConvertRelativePathToFull(Path)));
+        const FString FullPath = FPaths::ConvertRelativePathToFull(Path);
+#if PLATFORM_WINDOWS
+        // TCHAR and the native filesystem path character type are wchar_t on Win64.
+        return std::filesystem::path(*FullPath);
+#else
+        const FTCHARToUTF8 Utf8(*FullPath);
+#if defined(__cpp_char8_t)
+        const auto* Begin = reinterpret_cast<const char8_t*>(Utf8.Get());
+        return std::filesystem::path(std::u8string(Begin, Begin + Utf8.Length()));
+#else
+        return std::filesystem::u8path(Utf8.Get(), Utf8.Get() + Utf8.Length());
+#endif
+#endif
     }
 }
 FString Directory()
