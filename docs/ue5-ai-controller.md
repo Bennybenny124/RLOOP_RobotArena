@@ -37,3 +37,7 @@ Developer-reported Windows UE5.6 build and PIE logs after b693d2b: both `tank_vs
 ## Packaging
 
 Build.cs stages the existing loose model pairs and the native DLL/notices as NonUFS. The standard Windows package uses `<package>/RLOOP_RobotArena/Models/<matchup>/` and `<package>/RLOOP_RobotArena/ThirdParty/ONNXRuntime/1.22.0/bin/`. Copy a new compatible pair into the former and reopen match setup without rebuilding. Native ORT PIE was verified as above. DLL staging, clean machine prerequisites and offline Development/Shipping behavior require actual packaged verification in #80; the original NNE spike does not prove native ORT compatibility. For the first internal test package use Development Win64 so logs remain available; check startup map, packaged DLL, all six ONNX/JSON pairs, result screen and a drop-in model before distributing the entire package folder (not only the EXE).
+
+Use the [internal packaging workflow](internal-packaging.md) to build a versioned Development candidate and verify staged native ORT/model bytes before manual offline smoke tests. The script does not establish packaged runtime success by itself.
+
+For team playtesting, root Models is the independent model source and Playtest/Play.bat mirrors it into the cached approved game at launch. Owner-approved game releases are manually promoted; model changes do not trigger packaging.

@@ -255,3 +255,11 @@ UE5 Core 串接與 ONNX inference 以**早期 feasibility spike** 驗證，不�
 8. `test: verify gameplay rules and deterministic replay` — 固定 seed/replay 與跨模組的機制驗收。
 
 本批刻意不含正式 DQN、最終角色數值平衡或 UE5 完整整合。
+
+## 內部測試打包流程（#80）
+
+早期 Win64 Development 測試候選版使用 `Scripts/PackageInternal.ps1` 直接從當下已存檔的 working tree 建置（不限制 Git status）、執行已啟用的 headless tests、Cook Arena、驗證鬆散 ONNX/JSON 與 Native ORT DLL/授權文件的 staged bytes，並輸出完整 ZIP、SHA-256 及版本 manifest。遊戲維護者通過離線 smoke test 與公開再散布授權檢查後，手動用 `Scripts/PublishPlaytest.ps1` 更新 `Playtest/Latest/Game.zip`（Git LFS）及 `VERSION.json`，再以僅包含兩個發布檔案的額外 commit 提交，遵守既有 PR 規範。課堂專案目前為公開 repository，測試包非存取受限。組員獨立維護根目錄 Models，執行 `Playtest/Play.bat` 自動同步至本機解壓遊戲；模型更新不觸發遊戲打包。流程與驗收紀錄見 [內部打包指南](internal-packaging.md)。此流程不代表 #80 完整驗收或 Shipping 已驗證。
+
+Fab 等本機素材無須分類、提交或 stash；打包與發布不檢查 Git 是否乾淨，也不要求素材白名單或來源可重現性。HEAD 僅供參考，manifest 標記 working-tree build；以 `git commit --only` 指定 ZIP 與 VERSION.json，保留其他 staged/unstaged 變更。仍須通過實際編譯、打包及發布授權檢查。
+
+Playtest 啟動器預設使用 `-dx11` 作為 Win64 測試相容性措施；首次打包候選版預設 DX12 啟動出現陣列越界 assertion，維護者回報 DX11 可正常啟動。DX12 根因尚未定位，不修改 Editor 的預設 RHI。

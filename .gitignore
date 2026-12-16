@@ -90,3 +90,7 @@ __pycache__/
 
 # Local pinned native ONNX Runtime SDK (installed by Scripts/SetupOnnxRuntime.ps1)
 /ThirdParty/ONNXRuntime/
+
+# Local extracted playtest versions, logs and publish scratch files
+/Playtest/.cache/
+/Playtest/.publish-*/
