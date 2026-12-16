@@ -204,7 +204,13 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 
 ### 1.13 Replay 與模型交付
 
-- Replay 包含 schema/core 版本、config/其 hash、seed、每 tick action、事件及可驗證結果。相同 seed/config/actions 在文件指定平台與數值契約下應可逐 tick 重現。
+- ReplayV1（#75–#78，已確認設計，codec 與接入尚待實作）：UE5 對戰、RL 訓練及評測共用一套可攜式 C++ Core 格式與驗證契約，不依賴 UE5、Python、原始 Teacher 或 AI 模型。
+  - 檔案採 UTF-8 JSON Lines（JSONL），每場一個 `.rloopreplay` 檔。第一行為完整 metadata header（含終局結果，支援不讀取全部 tick 的列表掃描），後續每行為一個成功提交的 Core tick。Header 包含 Replay/schema/Core 相容版本、Map ID 與不可變 Map 內容 hash、完整 resolved config 及其 hash、seed、雙方角色與原始 Controller metadata（AI 使用實際解析的模型 ID）、tick 數、結果及雙方 final/max HP。uint64 seed 以十進位字串無損儲存。
+  - 地圖採外部 Reference，不內嵌 Map Definition。以 Map ID + 內容 hash 驗證原始地圖定義（尺寸、已配置障礙物、預設出生點及其他地圖欄位）；不以目前同名地圖或最新版本替代。原始地圖與 seed 仍為地圖重建的基礎；Core 的 seed 生成隨機箱子配置時必須使用當場 resolved config，包含實際出生位置與角色尺寸等條件。
+  - 每場 Replay 必須保存實際傳入 `CoreArena::reset(seed, config)` 的完整非地圖模擬設定，以及相對於 Map Definition 的所有有效對局設定（例如實際角色、出生位置、隨機箱子數量、角色數值、tick rate、對局時限及其他規則參數）。播放先驗證外部 Map，再套用當場設定重建完整 `ArenaConfig`，驗證 resolved config hash，使用原 seed reset 並驗證 tick-zero 狀態。RL `ScenarioSampler` 的 learner side、spawn jitter、random/mixed spawn 等以已解析結果記錄，不依賴 NumPy RNG 或重跑 sampler；修改地圖尺寸、已配置障礙物等 Map Definition 內容時，必須提供對應不可變 Map Reference，而非默默覆寫原 Map。Map hash 驗證原始地圖，config hash 驗證實際對局配置，兩者不可互相替代。
+  - 每 tick 記錄 Player0、Player1 順序的實際提交 ActionV2（0–17）、有序 EventV2 與狀態驗證摘要；tick 0 為 reset 後狀態，無 action。RL action repeat 必須展開成每個成功提交 tick，原生 Teacher 必須記錄實際 action（不可用 -1 代替）。Countdown、pause、未提交 step 不計入；播放不得重新推論或決策。相同 seed/config/actions 在文件指定平台及數值契約下應可逐 tick 重現；不承諾跨平台浮點 bitwise equality。版本、地圖、config、tick/event/state 或終局驗證不符時明確拒絕或停止，不得靜默降級。
+  - UE5 與 RL 共用上述 codec/recorder；RL 支援抽樣及完整對局錄製，訓練預設關閉，僅完成正常終局的對局才發布檔案。既有 `rloop_trace`（分析）及 DQN ReplayBuffer（學習資料）不是 ReplayV1。UE5 本地 Replay Repository 使用可寫入的 `Saved/Replays/`，進入 library 時掃描 header，選擇 Watch 才讀取完整 tick stream；寫入採暫存檔完成後原子更名。
+  - 相容性維護：新增任何影響 reset、模擬、RNG、action/event/state 或終局的訓練／遊戲設計時，必須在同一變更同步審查完整 resolved config 序列化、hash 正規化、map/config 欄位邊界、版本與相容性檢查、跨 UE5/RL round-trip regression 及相關文件。新增純訓練 metadata 不得改變播放語義；影響模擬的未知欄位或不相容版本不得靜默忽略。詳細欄位型別、canonical hash 編碼、驗證摘要算法與支援數值契約由 #75 codec 規格明定。
 - 離線模型匯出工具 `RL/tools/export_onnx.py` 將已登記的本機 checkpoint 轉成固定 FP32 ONNX 並產生驗證 JSON；正式發布位置為 `Models/<matchup>/<model_id>.onnx` 與同名 JSON，ONNX 使用 Git LFS。#79 正式 Controller 改採 Win64 Native ONNX Runtime 1.22.0 CPU，同步直接讀取本機 ONNX 檔與 JSON，無須 UE 匯入 UAsset、模型 Cook 或固定 catalog；遊戲每次開啟設定頁重新掃描。新相容模型可直接放進打包遊戲專案的 Models 目錄。透過既有 PolicyController 接收 Core Observation，空 ID 代表最高相容版本；每槽獨立 session，依 metadata repeat 保持 Action，Restart 固定已解析的模型 ID。PvC／CvC 電腦槽可選 Teacher、AI (Latest) 或指定模型 ID，Human 槽維持 Keyboard。#67 NNE 實測僅屬歷史可行性證據，Native ORT 需重新實測，Standalone 離線與授權驗證歸 #80。詳見 [AI Controller](ue5-ai-controller.md) 與 [模型發布規範](../Models/README.md)。
 - Observation 由同一份 C++ Core 產生；`ActionV2`、`ObservationV1`、`ReplayV1` 和 model metadata 均須版本化，模型載入時檢查相容性。
 
