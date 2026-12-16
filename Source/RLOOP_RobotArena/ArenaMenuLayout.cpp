@@ -1,0 +1,92 @@
+#include "ArenaMenuLayout.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/Button.h"
+#include "Components/ComboBoxString.h"
+#include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
+#include "Components/SizeBox.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
+
+namespace ArenaMenuLayout
+{
+// Shared starter layout: runtime instances and editor asset source trees.
+UVerticalBox* MakeFallbackPanel(UWidgetTree& Tree)
+{
+    auto* Root = Tree.ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("MenuRoot"));
+    Tree.RootWidget = Root;
+    auto* Size = Tree.ConstructWidget<USizeBox>();
+    Size->SetWidthOverride(320.0f);
+    auto* Slot = Root->AddChildToOverlay(Size);
+    Slot->SetHorizontalAlignment(HAlign_Center);
+    Slot->SetVerticalAlignment(VAlign_Center);
+    auto* Panel = Tree.ConstructWidget<UVerticalBox>();
+    Size->AddChild(Panel);
+    return Panel;
+}
+
+template<class T>
+T* AddControl(UWidgetTree& Tree, UVerticalBox& Panel, FName Name)
+{
+    T* Control = Tree.ConstructWidget<T>(T::StaticClass(), Name);
+    Panel.AddChildToVerticalBox(Control)->SetPadding(FMargin(4.0f));
+#if WITH_EDITORONLY_DATA
+    Control->bIsVariable = true;
+#endif
+    return Control;
+}
+
+UTextBlock* AddText(UWidgetTree& Tree, UVerticalBox& Panel, FName Name, const TCHAR* Text)
+{
+    auto* Label = AddControl<UTextBlock>(Tree, Panel, Name);
+    Label->SetText(FText::FromString(Text));
+    return Label;
+}
+
+UButton* AddButton(UWidgetTree& Tree, UVerticalBox& Panel, FName Name, const TCHAR* Text)
+{
+    auto* Button = AddControl<UButton>(Tree, Panel, Name);
+    auto* Label = Tree.ConstructWidget<UTextBlock>();
+    Label->SetText(FText::FromString(Text));
+    Button->AddChild(Label);
+    return Button;
+}
+
+void BuildMain(UWidgetTree& Tree)
+{
+    auto& Panel = *MakeFallbackPanel(Tree);
+    AddText(Tree, Panel, TEXT("TitleText"), TEXT("RLOOP ROBOT ARENA"));
+    AddButton(Tree, Panel, TEXT("StartGameButton"), TEXT("Start Game"));
+    AddButton(Tree, Panel, TEXT("ManageReplaysButton"), TEXT("Manage Replays (Coming Soon)"));
+    AddButton(Tree, Panel, TEXT("ManageMapsButton"), TEXT("Manage Maps (Coming Soon)"));
+    AddButton(Tree, Panel, TEXT("ExitGameButton"), TEXT("Exit Game"));
+}
+
+void BuildSetup(UWidgetTree& Tree)
+{
+    auto& Panel = *MakeFallbackPanel(Tree);
+    AddText(Tree, Panel, TEXT("TitleText"), TEXT("Start Game"));
+    AddText(Tree, Panel, TEXT("ModeLabel"), TEXT("Mode"));
+    AddControl<UComboBoxString>(Tree, Panel, TEXT("ModeComboBox"));
+    AddText(Tree, Panel, TEXT("Player0Label"), TEXT("Player 0"));
+    AddControl<UComboBoxString>(Tree, Panel, TEXT("Player0RoleComboBox"));
+    AddText(Tree, Panel, TEXT("Player0ControllerText"), TEXT("Human"));
+    AddControl<UComboBoxString>(Tree, Panel, TEXT("Player0ComputerComboBox"));
+    AddText(Tree, Panel, TEXT("Player1Label"), TEXT("Player 1"));
+    AddControl<UComboBoxString>(Tree, Panel, TEXT("Player1RoleComboBox"));
+    AddText(Tree, Panel, TEXT("Player1ControllerText"), TEXT("Human"));
+    AddControl<UComboBoxString>(Tree, Panel, TEXT("Player1ComputerComboBox"));
+    AddText(Tree, Panel, TEXT("ErrorText"), TEXT(""))->SetAutoWrapText(true);
+    AddButton(Tree, Panel, TEXT("StartMatchButton"), TEXT("Start"));
+    AddButton(Tree, Panel, TEXT("BackButton"), TEXT("Back"));
+}
+
+void BuildResult(UWidgetTree& Tree)
+{
+    auto& Panel = *MakeFallbackPanel(Tree);
+    AddText(Tree, Panel, TEXT("ResultText"), TEXT("Match Finished"))->SetAutoWrapText(true);
+    AddButton(Tree, Panel, TEXT("RestartButton"), TEXT("Restart"));
+    AddButton(Tree, Panel, TEXT("ExitMatchButton"), TEXT("Exit Match"));
+}
+}

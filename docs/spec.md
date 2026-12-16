@@ -30,7 +30,7 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 
 `Content/Arena.umap` 為目前 Editor 啟動與遊戲預設關卡。專案內含 `BP_Arena`、共用 `BP_BaseRobot`、三種機器人、箱子與牆／轉角／固定掩體 Blueprint、`BP_LaserBeam`、`BP_TrackingLight` 及其模型與材質。基礎呈現採對手朝向／武器追蹤、帶阻尼的追蹤聚光燈與簡易雷射；地板與固定燈光由關卡持有，機器人、箱子與外牆／掩體由 Presenter 建立。重新開始時重新取得 Robot 參考，不由視覺層修改 Core 位置、碰撞或戰鬥判定。雷射須採用已提交事件的 `To`，冷卻中不播放新射擊。
 
-維持 BeginPlay 自動開局、R 重啟等既有簡單生命週期。進階開火／受傷／回血／死亡特效與音效屬 #34 後續工作；正式選單、地圖流程與 HUD 仍屬獨立 Issues。實際 Blueprint 接線、素材授權及 UE5.6 PIE 驗證以 PR 檢查紀錄為準。
+正式遊戲預設於 BeginPlay 顯示主選單，使用現有 inline 地圖及能力配置；PvP 為 Keyboard/Keyboard、PvC 固定 Player0 Keyboard 與 Player1 電腦控制、CvC 為雙方電腦控制；各電腦槽獨立選擇對應職業教官或相容 AI 模型版本。正式設定禁止同職業；StartConfiguredMatch 初始化後於 Countdown 保持 tick 0 三秒，GO 的當幀不推進 Core；R 重啟保留原配置且重新倒數。關閉 Enable Game Menus 可維持 Debug 自動開局與任意職業／控制器組合。Finished 保留終局 snapshot 並自動顯示勝負、Restart、Exit Match 結算選單；ExitMatchToSetup 停止對戰並返回設定選單。Editor 專用 Generate Menu Widget Blueprints 可建立三份可編輯的 Widget Blueprint，且不覆寫既有資產與已指定的類別。主選單的重播及地圖管理目前為停用 placeholder，對戰中的血量及計時 HUD 由 Blueprint 自行製作，AArena 提供剩餘時間及倒數查詢。進階開火／受傷／回血／死亡特效與音效屬 #34 後續工作；完整地圖、重播與 HUD 仍屬獨立 Issues；AI 模型整合見 §1.13。實際 Blueprint 接線、素材授權及 UE5.6 PIE 驗證以 PR 檢查紀錄為準。
 
 ### 1.2 競技場
 
@@ -172,19 +172,19 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 
 ### 1.11 訓練流程
 
-1. 先做 PvC，並實作 rule-based 教官，確認教官具備基本對戰能力。目前 Tank 教官採用 Headless Core 的 Controller 介面；以八方向 A* 尋找無遮擋且距離不超過射程減 50 cm 的攻擊位置，箱子減傷時仍持續請求攻擊。Scout 教官共用 Tank 的接近導航，只在目前及所有對手合法下一步移動的 Core 預測結果皆為無遮擋 Hit 時發出攻擊；射擊後在冷卻期間撤退、不開火；以對手射程 + 50 cm 為初始避險門檻，未受固定掩體保護且未達門檻時優先尋找固定掩體或安全距離；已受固定掩體保護或達門檻後，持續尋找距離對手最遠的可達安全位置，不再因達到安全距離而停止；若無更遠可達位置才停下，並每 tick 重新規劃。冷卻結束且 HP 百分比嚴格領先，或雙方均滿血時重新接近；其餘情況繼續躲避回血。Ranged 教官優先檢查敵我距離是否嚴格小於對手攻擊射程：若是，共用撤退導航的原始安全距離模式（不啟用 Scout 的最遠距離模式），以對手射程 + 50 cm 為規劃安全距離，不為保持攻擊路徑或自身射程而改變逃跑方向；每 tick 重新判定，離開危險範圍後恢復一般策略。非緊急狀態下，在距離大於等於自身射程時共用 Tank 的追擊導航；在射程內撤退，目的地優先順序為無遮擋命中 > 箱子減傷命中 > 無法攻擊，同級盡量拉開距離但不主動超出自身射程；必要時可繞路或暫時縮短距離以取得較高攻擊品質。若無更佳可達位置，維持目前位置。無遮擋或箱子減傷時均請求攻擊，包含冷卻期間與緊急撤退（攻擊不影響逃跑方向）。UE 地圖設定可為雙方獨立選擇 Keyboard、Tank Teacher、Scout Teacher 或 Ranged Teacher（教官固定對應職業）。這些策略為暫定基準。訓練時可透過 `VecArena` 的原生控制槽讓教官控制任一側（每 tick 決策，見 [RL/README.md](../RL/README.md#native-teachers)）；Tank 與 Ranged 教官已在該路徑上測試，Scout 教官已接上但尚未測試。
+1. 先做 PvC，並實作 rule-based 教官，確認教官具備基本對戰能力。目前 Tank 教官採用 Headless Core 的 Controller 介面；以八方向 A* 尋找無遮擋且距離不超過射程減 50 cm 的攻擊位置，箱子減傷時仍持續請求攻擊。Scout 教官共用 Tank 的接近導航，只在目前及所有對手合法下一步移動的 Core 預測結果皆為無遮擋 Hit 時發出攻擊；射擊後在冷卻期間撤退、不開火；以對手射程 + 50 cm 為初始避險門檻，未受固定掩體保護且未達門檻時優先尋找固定掩體或安全距離；已受固定掩體保護或達門檻後，持續尋找距離對手最遠的可達安全位置，不再因達到安全距離而停止；若無更遠可達位置才停下，並每 tick 重新規劃。冷卻結束且 HP 百分比嚴格領先，或雙方均滿血時重新接近；其餘情況繼續躲避回血。Ranged 教官優先檢查敵我距離是否嚴格小於對手攻擊射程：若是，共用撤退導航的原始安全距離模式（不啟用 Scout 的最遠距離模式），以對手射程 + 50 cm 為規劃安全距離，不為保持攻擊路徑或自身射程而改變逃跑方向；每 tick 重新判定，離開危險範圍後恢復一般策略。非緊急狀態下，在距離大於等於自身射程時共用 Tank 的追擊導航；在射程內撤退，目的地優先順序為無遮擋命中 > 箱子減傷命中 > 無法攻擊，同級盡量拉開距離但不主動超出自身射程；必要時可繞路或暫時縮短距離以取得較高攻擊品質。若無更佳可達位置，維持目前位置。無遮擋或箱子減傷時均請求攻擊，包含冷卻期間與緊急撤退（攻擊不影響逃跑方向）。UE 地圖設定可為雙方獨立選擇 Keyboard、Tank Teacher、Scout Teacher 、Ranged Teacher（教官固定對應職業）或 AI Model（依 Robot Type 及對手配對選模型）。這些策略為暫定基準。訓練時可透過 `VecArena` 的原生控制槽讓教官控制任一側（每 tick 決策，見 [RL/README.md](../RL/README.md#native-teachers)）；Tank 與 Ranged 教官已在該路徑上測試，Scout 教官已接上但尚未測試。
 2. 以教官為對手，訓練每個組合的 v1 agent（共 6 個）
 3. CvC：同組合的兩個 agent 互打
 4. 以對手池（教官 + 歷史版本）對戰，避免遺忘已學會的策略。自動聯賽 `RL/tools/league.py`：兩個角色輪流訓練數代，每代從同角色上一代的權重微調（`--init-from`、鏡像增強；也可指定某角色從頭訓練：`--start ROLE=scratch` 以該角色教官為第 0 代，其第一代從隨機網路開始，步數與訓練選項可另設；也可為單一角色的每一代附加訓練選項：`--role-train-args`），對手池候選為交叉對戰矩陣中另一角色的所有參賽者（已登記模型、歷代、教官、Random）加上站樁，依 PFSP 決定比例（對每個對手的得分率 p 給權重 (1 − p)²，另有最低比例：另一角色最新一代 0.3、其他歷史 agent 合計 0.15（平均分配，避免遺忘：權重依起點的得分率計算，起點已勝過的對手否則幾乎分不到比例）、教官 0.1、Random 與站樁各 0.05）；`best.pt` 依加權得分率挑選，最新對手與池中歷史 agent 各佔一半權重；每代前後更新交叉對戰矩陣與評分，並對最新對手做軌跡分析。細節見 [RL/README.md](../RL/README.md#league)。
 5. Curriculum learning：逐步增加戰場複雜度
 6. 若難以訓練，再於 observation 加入高階戰場指標
 
-- 演算法：手寫 PyTorch DQN（`RL/rloop_rl/dqn/`、`RL/tools/train_dqn.py`，細節見 [RL/README.md](../RL/README.md#dqn-training)）。Double DQN 與 n-step（n = 3）預設開啟，各為一個開關；Dueling 預設關閉；不實作 PER 與 ONNX 匯出（留待 UE 推論工作，見 §1.13）。
+- 演算法：手寫 PyTorch DQN（`RL/rloop_rl/dqn/`、`RL/tools/train_dqn.py`，細節見 [RL/README.md](../RL/README.md#dqn-training)）。Double DQN 與 n-step（n = 3）預設開啟，各為一個開關；Dueling 預設關閉；不實作 PER；ONNX 匯出由獨立工具 `RL/tools/export_onnx.py` 負責（見 §1.13）。
   - 網路：probe CNN（Conv 32 → Conv 64 stride 2 → Conv 64 stride 2 → 256）＋ vec MLP（128 → 128），串接後 → 256 → 18 個 Q 值。
   - 超參數：γ 0.99、Adam lr 1e-4、Huber loss、梯度範數上限 10、batch 256、replay buffer 50 萬筆（probe 以 packbits 壓縮）、儲存 5 萬筆後開始學習、每 2,000 次梯度更新硬同步 target 網路。64 個 env，每次 env step 更新 1 次；ε 在前 100 萬個 learner 決策步由 1.0 線性降到 0.05。
   - 超時為真正終局，不 bootstrap；n-step 回報在 done 處截斷，不跨越 auto-reset。Observation v1 已含雙方速度，不疊多幀。
   - 鏡像資料增強（`--mirror`，預設關閉）：預設地圖左右對稱，而 Observation v1 使用世界座標，左右兩側出生的同一局面對網路是不同的輸入。開啟後每筆 transition 另以 x = 0 為軸鏡像（probe 欄位左右反轉、`self_vx`／`opp_vx`／`rel_x` 取負、東西向移動互換）存入獨立的 buffer 串流；推論與評測不變。
-  - 對手池：按 env slot 分配而非按局數抽，權重即收集到的 transition 比例；以最大餘數法換算 env 數並交錯排列，讓教官 env 平均分散到各執行緒；換階段時每個 env 在下一次 reset 才生效。`ranged_vs_tank` 預設：第 1 階段（第 0 步起）Tank 教官、Random、站樁各三分之一；第 2 階段（第 1,000,000 步起）50%／25%／25%。ChaseFire 尋路不對稱（在某一側卡住的比例遠高於另一側），不再用於訓練或評測；#61 之前的預設含 ChaseFire（`ranged_vs_tank_v1` 即以舊預設訓練）。池中也可放入凍結的已訓練 agent（`dqn:<checkpoint>` 或已登記的 `model:<name>`，見 §1.12），在訓練裝置上推論；其來源（spec、sha256、matchup、訓練步數、git commit）記錄於 `config.json` 與 checkpoint metadata。若該 agent 訓練時的 arena 設定與本次不同、未記錄 arena，或訓練角色與所扮演角色不同，只印警告、不拒絕。
+  - 對手池：按 env slot 分配而非按局數抽，權重即收集到的 transition 比例；以最大餘數法換算 env 數並交錯排列，讓教官 env 平均分散到各執行緒；換階段時每個 env 在下一次 reset 才生效。`ranged_vs_tank` 預設：第 1 階段（第 0 步起）Tank 教官、Random、站樁各三分之一；第 2 階段（第 1,000,000 步起）50%／25%／25%。ChaseFire 尋路不對稱（在某一側卡住的比例遠高於另一側），不再用於訓練或評測；#61 之前的預設含 ChaseFire（`ranged_vs_tank_v1` 即以舊預設訓練）。池中也可放入凍結的已訓練 agent（`dqn:<checkpoint>` 或已登記的 `model:<name>`，見 §1.12），在訓練裝置上推論；其來源（spec、sha256、matchup、訓練步數、git commit）記錄於 `config.json` 與 checkpoint metadata。若該 agent 訓練時的 arena 設定與本次不同、未記錄 arena，或訓練角色與所扮演角色不同，只印警告、不拒絕。池中每個對手可個別覆寫其角色的攻擊傷害與冷卻（`--opponent-stats NAME:attack_damage=…,cooldown_ms=…`，例如冷卻較長的 Tank 教官作為 curriculum 對手），只作用於該對手的 env 與評測對局，記錄於 `config.json` 與 checkpoint metadata。`guard` 對手站定不動，只在對手位於自身射程內且有視線時開火；不會射空，因此脫戰後會回血（`constant:1` 每 tick 開火、永不回血）。
   - 初始權重（`--init-from`，預設關閉）：可從既有 checkpoint（`dqn:<checkpoint>` 或 `model:<name>`）的權重開始訓練，而非隨機網路。observation、action、`repeat` 或網路結構不符即拒絕；角色或 arena 不符只印警告。只載入權重：target 網路複製自載入的權重，optimizer、replay buffer 與 ε 排程都重新開始。開始訓練前先評測一次（第 0 步），結果也參加 `best.pt` 挑選；來源記錄於 `config.json` 與 checkpoint metadata 的 `init_from`。
   - 訓練出生點（`--spawn`，預設 `fixed`）：`fixed` 為預設地圖的鏡像出生點加 ±30 cm 擾動；`random` 在場內均勻隨機放置雙方，避開地圖上配置的障礙物，且相距至少 `--spawn-min-distance`（預設 300 cm）；`mixed` 每局以 `--spawn-random-prob`（預設 0.5）的機率使用 `random`，否則使用 `fixed`。評測一律使用 `fixed`。
   - 評測：每 10 萬個決策步以貪婪策略（ε = 0）透過 match runner 對 Tank 教官打 50 seeds × 兩側＋2 場標準局（seed 0 的精確出生點，含 seed 0 的隨機箱子），對其他池內對手各打 20 seeds × 兩側；`best.pt` 依對教官勝率、再依 `phi_end` 平均挑選；指定 `--eval-select` 時改依所列對手的加權得分率（勝 + 和局算半勝）挑選。
@@ -205,7 +205,7 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 ### 1.13 Replay 與模型交付
 
 - Replay 包含 schema/core 版本、config/其 hash、seed、每 tick action、事件及可驗證結果。相同 seed/config/actions 在文件指定平台與數值契約下應可逐 tick 重現。
-- 模型匯出 ONNX 與 UE5 C++ 推論（NNE 或 ONNX Runtime）是候選方案，應在早期進行技術可行性驗證。
+- 離線模型匯出工具 `RL/tools/export_onnx.py` 將已登記的本機 checkpoint 轉成固定 FP32 ONNX 並產生驗證 JSON；正式發布位置為 `Models/<matchup>/<model_id>.onnx` 與同名 JSON，ONNX 使用 Git LFS。#79 正式 Controller 改採 Win64 Native ONNX Runtime 1.22.0 CPU，同步直接讀取本機 ONNX 檔與 JSON，無須 UE 匯入 UAsset、模型 Cook 或固定 catalog；遊戲每次開啟設定頁重新掃描。新相容模型可直接放進打包遊戲專案的 Models 目錄。透過既有 PolicyController 接收 Core Observation，空 ID 代表最高相容版本；每槽獨立 session，依 metadata repeat 保持 Action，Restart 固定已解析的模型 ID。PvC／CvC 電腦槽可選 Teacher、AI (Latest) 或指定模型 ID，Human 槽維持 Keyboard。#67 NNE 實測僅屬歷史可行性證據，Native ORT 需重新實測，Standalone 離線與授權驗證歸 #80。詳見 [AI Controller](ue5-ai-controller.md) 與 [模型發布規範](../Models/README.md)。
 - Observation 由同一份 C++ Core 產生；`ActionV2`、`ObservationV1`、`ReplayV1` 和 model metadata 均須版本化，模型載入時檢查相容性。
 
 ## 2. 已確認的共識與尚未定案事項
@@ -221,7 +221,7 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 | G4-A | 可連鎖推；多個機器人速度向量相加，再對原速度長度上限 clamp |
 | 角色平衡 | 以跨地圖與交換出生側後的 matchup 勝率接近 50:50 為目標；個別地圖可不同 |
 
-**保留待定、暫不討論數值**：角色 HP／傷害／冷卻／射程／移速／回血，地圖大小與掩體佈局，回合時長，脫戰等待時間，箱子速度上限的具體值，其他碰撞邊界與動態物體接觸細節，Observation probe/速度特徵，reward 權重，模型推論方案。原 spec 標記「建議」的預設仍只是候選，不是已核准機制。
+**保留待定、暫不討論數值**：角色 HP／傷害／冷卻／射程／移速／回血，地圖大小與掩體佈局，回合時長，脫戰等待時間，箱子速度上限的具體值，其他碰撞邊界與動態物體接觸細節，Observation probe/速度特徵，reward 權重，正式模型資產登記細節與跨平台打包相容性。原 spec 標記「建議」的預設仍只是候選，不是已核准機制。
 
 ## 3. 里程碑與垂直切片 Roadmap
 

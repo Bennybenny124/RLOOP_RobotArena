@@ -346,3 +346,53 @@ def test_option_parsing():
     for bad in ("nobody=1", "teacher=0", "teacher=-1", "teacher", "teacher=x", "teacher=1,teacher=2"):
         with pytest.raises(SystemExit):
             train.parse_args(["--name", "x", "--eval-select", bad])
+
+
+def test_opponent_stats_are_parsed_and_used_by_the_evaluation(monkeypatch):
+    import rloop_native as rn
+    train = load_train_module()
+    args = train.parse_args(["--name", "x", "--matchup", "scout_vs_tank", "--opponents", "teacher=teacher,slow=teacher",
+                             "--opponent-stats", "slow:cooldown_ms=2400,attack_damage=1"])
+    assert args.role_stats == {"slow": {"cooldown_ms": 2400, "attack_damage": 1}}
+    assert train.parse_args(["--name", "x"]).role_stats == {}
+    for bad in ("nobody:cooldown_ms=1", "teacher", "teacher:max_hp=1", "teacher:cooldown_ms=0", "teacher:"):
+        with pytest.raises(SystemExit):
+            train.parse_args(["--name", "x", "--opponent-stats", bad])
+    with pytest.raises(SystemExit):  # once per opponent
+        train.parse_args(["--name", "x", "--opponent-stats", "teacher:cooldown_ms=1", "--opponent-stats",
+                          "teacher:cooldown_ms=2"])
+    seen = []
+
+    def fake_run_matches(a, b, **kwargs):
+        tank = kwargs["base_config"].robot_types[int(rn.RobotType.Tank)]
+        seen.append((len(kwargs["seeds"]), kwargs["jitter_cm"], tank.cooldown_ms, tank.attack_damage))
+        record = {"a_side": 0, "result": "draw", "end": "timeout", "ticks": 1, "phi_end": 0.0}
+        summary = {"matches": 1, "win": 0, "loss": 0, "draw": 1, "win_rate": 0.0, "win_rate_ci95": [0, 1],
+                   "phi_end": {"mean": 0.0}, "end": {}, "mean_ticks": 1, "by_a_side": {}}
+        return type("Report", (), {"summary": summary, "records": [record]})()
+
+    monkeypatch.setattr(train, "run_matches", fake_run_matches)
+    monkeypatch.setattr(train, "make_policy", lambda spec, repeat, device: spec)
+    base = rn.ArenaConfig()
+    default = base.robot_types[int(rn.RobotType.Tank)]
+    plain = (default.cooldown_ms, default.attack_damage)
+    for target, canonical in (("teacher", plain), ("slow", (2400, 1))):
+        seen.clear()
+        args.eval_target = target
+        train.evaluate(None, args, base, "cpu")
+        games = {"teacher": args.eval_target_games if target == "teacher" else args.eval_games,
+                 "slow": args.eval_target_games if target == "slow" else args.eval_games}
+        assert seen == [(games["teacher"], 30.0, *plain), (games["slow"], 30.0, 2400, 1), (1, 0.0, *canonical)]
+    assert base.robot_types[int(rn.RobotType.Tank)].cooldown_ms == plain[0]  # the base config is untouched
+
+
+def test_opponent_stats_smoke_run_records_them(tmp_path):
+    subprocess.run([sys.executable, TRAIN, "--name", "stats", "--runs-root", str(tmp_path), "--matchup", "scout_vs_tank",
+                    "--opponents", "idle=constant:0,turret=constant:1", "--schedule", "0:idle=1,turret=1",
+                    "--opponent-stats", "turret:cooldown_ms=1800", "--eval-target", "idle"] + SMALL_RUN,
+                   capture_output=True, text=True, env=os.environ.copy(), check=True)
+    run = tmp_path / "stats"
+    config = json.loads((run / "config.json").read_text())
+    assert config["opponent_stats"] == ["turret:cooldown_ms=1800"]
+    assert config["resolved"]["opponent_role_stats"] == {"turret": {"cooldown_ms": 1800}}
+    assert load_checkpoint(str(run / "best.pt"))[1]["opponent_role_stats"] == {"turret": {"cooldown_ms": 1800}}

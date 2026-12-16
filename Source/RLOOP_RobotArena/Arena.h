@@ -6,6 +6,7 @@
 #include "CoreController.h"
 #include "RobotAbilityConfig.h"
 #include "ArenaMapConfig.h"
+#include "ArenaMatchSetup.h"
 #include "ArenaDebugPresentation.h"
 #include "ArenaPresenter.h"
 #include "ArenaPresentationTypes.h"
@@ -14,11 +15,14 @@
 
 class UCameraComponent;
 class USceneComponent;
+class UArenaMainMenu;
+class UArenaMatchSetupMenu;
+class UArenaMatchResultMenu;
 
 UENUM(BlueprintType)
 enum class EArenaMatchState : uint8
 {
-    Idle, Running, Paused, Finished, Stopped, Error
+    Idle, Running, Paused, Finished, Stopped, Error, Countdown
 };
 
 UENUM(BlueprintType)
@@ -51,6 +55,30 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Arena|Match")
     bool StartMatchWithConfig(const FArenaMapConfig& Map, const FRobotAbilitySet& Abilities);
 
+    // Production entry: inline geometry/abilities, mode-derived controllers, tick-zero countdown.
+    UFUNCTION(BlueprintCallable, Category = "Arena|Match")
+    bool StartConfiguredMatch(const FArenaMatchSetup& Setup);
+
+    UFUNCTION(BlueprintCallable, Category = "Arena|Menu")
+    void OpenMainMenu();
+
+    UFUNCTION(BlueprintCallable, Category = "Arena|Menu")
+    void OpenMatchSetup();
+
+    // Result Widget calls this outside lifecycle callbacks; never quits the application.
+    UFUNCTION(BlueprintCallable, Category = "Arena|Menu")
+    void ExitMatchToSetup();
+
+    // Creates editable starter WBP assets in the editor, never overwrites assets.
+    UFUNCTION(CallInEditor, Category = "Arena Menu")
+    void GenerateMenuWidgetBlueprints();
+
+    UFUNCTION(BlueprintPure, Category = "Arena|Match")
+    double GetCountdownRemainingSeconds() const { return CountdownRemaining; }
+
+    UFUNCTION(BlueprintPure, Category = "Arena|Match")
+    double GetRemainingTimeSeconds() const;
+
     UFUNCTION(BlueprintCallable, Category = "Arena|Match")
     bool RestartMatch();
 
@@ -68,6 +96,10 @@ public:
 
     UFUNCTION(BlueprintPure, Category = "Arena|Match")
     EArenaMatchResult GetMatchResult() const;
+
+    // Concrete captured model identity; empty for non-model slots.
+    UFUNCTION(BlueprintPure, Category = "Arena|Match")
+    FString GetModelId(int32 Slot) const { return Slot >= 0 && Slot < 2 ? CapturedModelIds[Slot] : FString{}; }
 
     UFUNCTION(BlueprintPure, Category = "Arena|Match")
     FString GetLastError() const { return LastError; }
@@ -167,10 +199,45 @@ private:
     UPROPERTY(EditAnywhere, Category = "Arena Visual")
     FArenaVisualTheme VisualTheme;
 
+    // Disable for the legacy automatic Debug match.
+    UPROPERTY(EditAnywhere, Category = "Arena Menu")
+    bool bEnableGameMenus = true;
+
+    // Native classes have a minimal fallback layout; assign UMG children here.
+    UPROPERTY(EditAnywhere, Category = "Arena Menu")
+    TSubclassOf<UArenaMainMenu> MainMenuClass;
+
+    UPROPERTY(EditAnywhere, Category = "Arena Menu")
+    TSubclassOf<UArenaMatchSetupMenu> MatchSetupMenuClass;
+
+    UPROPERTY(EditAnywhere, Category = "Arena Menu")
+    TSubclassOf<UArenaMatchResultMenu> MatchResultMenuClass;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UArenaMainMenu> MainMenu;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UArenaMatchSetupMenu> MatchSetupMenu;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UArenaMatchResultMenu> MatchResultMenu;
+
+    bool EnsureMenus();
+    void ApplyMenuInput();
+    void ApplyGameplayInput();
+    void SyncMenuForMatchState();
+    void HideMenus();
+    void ShowResultMenu();
+
+    double CountdownRemaining = 0.0;
+    bool bCapturedUsesCountdown = false;
+    bool bMenusInitialized = false;
+
     FArenaPresenter Presenter;
 
     rloop::ArenaConfig MatchConfig;
     std::array<ERloopControllerType, 2> ControllerTypes{};
+    std::array<FString, 2> CapturedModelIds{};
     rloop::CoreArena Simulation;
     rloop::ActionsV2 KeyboardActions{};
     std::array<std::unique_ptr<rloop::Controller>, 2> Controllers;
@@ -189,7 +256,8 @@ private:
     FArenaDebugPresentation DebugPresentation;
 
     bool ResetMatch(const rloop::ArenaConfig& Config,
-                    const std::array<ERloopControllerType, 2>& Types);
+                    const std::array<ERloopControllerType, 2>& Types, bool bUseCountdown = false,
+                    const std::array<FString, 2>& ModelIds = {});
     void ClearFrame();
     void InvalidateMatch();
     bool FailStart(const FString& Error);
