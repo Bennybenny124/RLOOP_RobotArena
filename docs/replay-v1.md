@@ -1,7 +1,7 @@
 # ReplayV1 — Core configuration and digests (#75)
 
 The canonical design is [spec §1.13](spec.md#113-replay-與模型交付). This slice defines the
-in-memory values in `CoreReplay.h` and digest helpers in `CoreReplayHash.h`, plus the stream codec in `CoreReplayCodec.h`. Recorder and playback integration are separate. No gameplay rules or existing Action/State/Event schemas change.
+in-memory values in `CoreReplay.h` and digest helpers in `CoreReplayHash.h`, plus the stream codec in `CoreReplayCodec.h`. The Core recorder and verifier are in `CoreReplaySession.h`; UE5 and RL integration are separate. No gameplay rules or existing Action/State/Event schemas change.
 
 ## Resolved configuration
 
@@ -20,7 +20,7 @@ map ID/hash or replaces CoreArena reset validation.
 
 The full codec must verify the original map digest (including map defaults),
 reconstruct the resolved config, verify its digest, reset with the recorded
-uint64 seed and verify the tick-zero state. Digest encoding is defined below; the stream codec checks digest syntax, while actual map/config/state verification requires the replay verifier. Controller strings are
+uint64 seed and verify the tick-zero state. Digest encoding is defined below; the stream codec checks digest syntax, while actual map/config/state verification uses the replay verifier. Controller strings are
 descriptive only; the role and spawn are stored exactly once in ReplayConfigV1.
 
 ## Versions and validation
@@ -37,7 +37,7 @@ canonical serialization, compatibility review and regression tests together.
 `ctest --test-dir build -R replay_config --output-on-failure` exercises
 resolved settings, changed geometry rejection, tick-zero random-box generation
 at the maximum uint64 seed, and version mismatches. Build first with the
-repository's normal headless CMake commands. JSONL parsing and malformed file bounds are covered by replay_codec below; recorder and playback verification are separate.
+repository's normal headless CMake commands. JSONL parsing and malformed file bounds are covered by replay_codec below; recorder and playback verification are covered by replay_session below.
 
 ## Canonical digest encoding v1
 
@@ -143,3 +143,38 @@ leave a partial stream on I/O/size errors; repository must use atomic
 publication of only successfully written, verified recordings. Use streams
 with ordinary (non-throwing) error flags. Run replay_codec in CTest for
 round-trip, signed-zero, uint64, metadata-only and malformed-file checks.
+
+## Core recording and verification
+
+ReplayRecorder is opt-in, and owns a recording, not an arena. After a successful
+reset, begin(mapId, originalMap, resolvedConfig, controllers, initialSnapshot)
+captures the exact config, computes both digests, and verifies tick zero with
+one independent reset. Only recording-enabled matches pay this cost. Append
+the actual submitted action pair and successful StepResultV3 once per
+committed tick. It computes the state digest and copies ordered events.
+Invalid/duplicate/extra steps invalidate the recording; cancel discards it.
+Only a normally terminal step makes takeCompleted succeed. The owner must
+cancel on stop, abort or error and never record playback. Structural and size
+limits apply; writeReplay may reject a recording that exceeds file limits.
+The recorder trusts the caller to supply the actual committed pair; full
+headless verification detects divergence. It does not write files.
+
+prepareReplay validates the header, map identity, map digest and reconstructed
+config digest without changing the live arena. The caller resets its existing
+CoreArena with that config and original seed and calls verifyReplayInitial.
+For each recorded pair, call CoreArena::step once, then verifyReplayStep with
+the returned committed result. The helper checks the tick, seed, exact ordered
+events and state digest, and requires Running before the last tick and the
+recorded terminal result/HP on the last tick. The owner must stop on a mismatch
+and must not advance or consume an action during countdown/pause. It owns
+the cursor and must not call step beyond the recorded length.
+verifyReplay is the headless convenience that drives the same CoreArena API
+and rejects missing or extra ticks, invalid reset, premature terminal, and
+mismatches. No AI, Teacher, Python or second simulation implementation is used.
+The UE5 adapter must use its existing arena and per-step helpers.
+
+Run replay_session in CTest for a real completed match with non-default role
+stats, spawns and random boxes, max uint64 seed, stream round-trip, altered
+map/config/seed/action/event/state/result, incomplete/extra ticks, duplicate
+append and cancellation. Repository naming, atomic disk publication,
+bindings, training selection and UE5 integration are not implemented here.
