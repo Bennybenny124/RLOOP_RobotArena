@@ -32,7 +32,8 @@ bool nextNumber(const fs::path& directory,const std::string& prefix,
     std::uint64_t max=0;
     fs::directory_iterator it(directory,ec), end;
     for(;!ec&&it!=end;it.increment(ec)) {
-        const auto name=lower(it->path().filename().u8string());
+        const auto utf8Name=it->path().filename().u8string();
+        const auto name=lower(std::string(utf8Name.begin(),utf8Name.end()));
         if(name.size()<=start.size()+ext.size()||name.compare(0,start.size(),start)
             ||name.compare(name.size()-ext.size(),ext.size(),ext)) continue;
         const auto digits=std::string_view(name).substr(start.size(),name.size()-start.size()-ext.size());

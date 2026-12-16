@@ -90,3 +90,7 @@ __pycache__/
 
 # Local pinned native ONNX Runtime SDK (installed by Scripts/SetupOnnxRuntime.ps1)
 /ThirdParty/ONNXRuntime/
+
+# Generated formal match recordings, including custom output directories
+*.rloopreplay
+.rloop-replay-tmp-*/

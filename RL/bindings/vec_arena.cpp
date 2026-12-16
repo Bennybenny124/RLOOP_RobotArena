@@ -168,7 +168,8 @@ std::string VecArena::saveCompletedReplay(std::size_t index,const std::string& d
     std::string error;
     if(!saveReplayFile(std::filesystem::u8path(directory),source,replay,mapId,originalMap,path,error))
         throw std::runtime_error("Replay save: "+error);
-    return path.u8string();
+    const auto utf8Path=path.u8string();
+    return std::string(utf8Path.begin(),utf8Path.end());
 }
 
 void VecArena::stepEnv(std::size_t index, const std::int64_t* actions, int repeat) {
