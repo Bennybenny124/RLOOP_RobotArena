@@ -1,3 +1,4 @@
+#include <fstream>
 // pybind11 module `rloop_native`: thin bindings over the headless Core. No gameplay rules,
 // no observation code and no RNG live here.
 #include "vec_arena.h"
@@ -296,6 +297,24 @@ PYBIND11_MODULE(rloop_native, m) {
            "controllers: None, or one [player0, player1] pair per index with None (actions from step) or\n"
            "'teacher' (the rule-based teacher of that player's role decides every tick; its step actions are ignored).",
            py::return_value_policy::reference_internal)
+        .def("begin_replay", [](PyVecArena& v, std::size_t index, const std::string& mapId,
+                                const MapConfig& map, const std::array<std::array<std::string,3>,2>& metadata) {
+            std::array<ReplayControllerV1,2> controllers{};
+            for(std::size_t i=0;i<2;++i) controllers[i]={metadata[i][0],metadata[i][1],metadata[i][2]};
+            py::gil_scoped_release release;
+            v.arena.beginReplay(index,mapId,map,controllers);
+        }, py::arg("index"), py::arg("map_id"), py::arg("map"), py::arg("controllers"))
+        .def("save_completed_replay", [](PyVecArena& v, std::size_t index, const std::string& directory,
+                                         const std::string& source, const std::string& mapId, const MapConfig& map) {
+            ReplayFileSource kind;
+            if(source=="training") kind=ReplayFileSource::Training;
+            else if(source=="evaluation") kind=ReplayFileSource::Evaluation;
+            else if(source=="game") kind=ReplayFileSource::Game;
+            else throw py::value_error("Unknown replay source");
+            std::string path;
+            { py::gil_scoped_release release; path=v.arena.saveCompletedReplay(index,directory,kind,mapId,map); }
+            return path;
+        }, py::arg("index"), py::arg("directory"), py::arg("source"), py::arg("map_id"), py::arg("map"))
         .def("step", [](PyVecArena& v, const py::object& actions, int repeat) -> const VecOutputs& {
             py::array raw = py::array::ensure(actions);
             if (!raw) throw py::value_error("actions must be an integer array of shape [n_envs, 2]");
@@ -314,6 +333,15 @@ PYBIND11_MODULE(rloop_native, m) {
             return v.outputs;
         }, py::arg("actions"), py::arg("repeat") = 1, py::return_value_policy::reference_internal);
 
+    m.def("verify_replay_file", [](const std::string& path,const std::string& mapId,const MapConfig& map) {
+        py::gil_scoped_release release;
+        std::ifstream in(std::filesystem::u8path(path),std::ios::binary);
+        if(!in) throw std::runtime_error("Cannot open replay");
+        ReplayV1 replay;
+        std::string error;
+        if(!readReplay(in,replay,error)||!verifyReplay(replay,mapId,map,error))
+            throw std::runtime_error("Replay verification: "+error);
+    }, py::arg("path"), py::arg("map_id"), py::arg("map"));
     m.def("observation_spec", &observationSpecDict, "Observation v1: version, shapes, field names and fingerprint.");
     m.def("action_spec", &actionSpecDict, "Action v2: action count and encoding.");
 }

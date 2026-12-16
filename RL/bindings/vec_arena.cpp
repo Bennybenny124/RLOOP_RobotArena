@@ -126,6 +126,7 @@ void VecArena::resetEnvs(const std::vector<std::size_t>& indices, const std::vec
     for (std::size_t k = 0; k < indices.size(); ++k) {
         const std::size_t index = indices[k];
         Env& env = envs_[index];
+        env.recorder.reset(); // reset discards any untaken/incomplete recording
         env.arena = std::move(scratch[k]);
         env.config = configs[k];
         env.controllers = std::move(slots[k]);
@@ -141,6 +142,33 @@ void VecArena::resetEnvs(const std::vector<std::size_t>& indices, const std::vec
             std::fill_n(&buffers_->attackCounts[(index * 2 + p) * attackResultCount], attackResultCount, 0);
         }
     }
+}
+
+void VecArena::beginReplay(std::size_t index,const std::string& mapId,const MapConfig& originalMap,
+                           const std::array<ReplayControllerV1,2>& metadata) {
+    if(index>=envs_.size()||!envs_[index].started) throw std::invalid_argument("Replay env not reset");
+    auto& env=envs_[index];
+    if(env.recorder) throw std::logic_error("Replay already configured for env");
+    auto recorder=std::make_unique<ReplayRecorder>();
+    std::string error;
+    if(!recorder->begin(mapId,originalMap,env.config,metadata,env.arena.state(),error))
+        throw std::runtime_error("Replay begin: "+error);
+    env.recorder=std::move(recorder);
+}
+
+std::string VecArena::saveCompletedReplay(std::size_t index,const std::string& directory,
+                                          ReplayFileSource source,const std::string& mapId,
+                                          const MapConfig& originalMap) {
+    if(index>=envs_.size()) throw std::invalid_argument("Replay env index out of range");
+    auto& env=envs_[index];
+    ReplayV1 replay;
+    if(!env.recorder||!env.recorder->takeCompleted(replay)) return {};
+    env.recorder.reset();
+    std::filesystem::path path;
+    std::string error;
+    if(!saveReplayFile(std::filesystem::u8path(directory),source,replay,mapId,originalMap,path,error))
+        throw std::runtime_error("Replay save: "+error);
+    return path.u8string();
 }
 
 void VecArena::stepEnv(std::size_t index, const std::int64_t* actions, int repeat) {
@@ -159,7 +187,15 @@ void VecArena::stepEnv(std::size_t index, const std::int64_t* actions, int repea
                 if (env.controllers[p]) pair[p] = env.controllers[p]->action(snapshot, p);
         }
         last = env.arena.step(pair);
-        if (last.status != StepStatus::Advanced) break; // Terminal on entry (actions were validated)
+        if (last.status != StepStatus::Advanced) {
+            if (env.recorder && env.recorder->active()) env.recorder->cancel();
+            break; // Terminal on entry (actions were validated)
+        }
+        if (env.recorder && env.recorder->active()) {
+            std::string error;
+            if (!env.recorder->append(pair,last,error))
+                throw std::runtime_error("Replay append: "+error);
+        }
         for (const EventV2& e : last.events) {
             if (e.player > 1) continue;
             if (e.kind == EventKind::Attack) {
