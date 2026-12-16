@@ -1,8 +1,7 @@
 # ReplayV1 — Core configuration and digests (#75)
 
 The canonical design is [spec §1.13](spec.md#113-replay-與模型交付). This slice defines the
-in-memory values in `CoreReplay.h` and digest helpers in `CoreReplayHash.h`; it is not yet a file reader, recorder or
-playback implementation. No gameplay rules or existing Action/State/Event schemas change.
+in-memory values in `CoreReplay.h` and digest helpers in `CoreReplayHash.h`, plus the stream codec in `CoreReplayCodec.h`. Recorder and playback integration are separate. No gameplay rules or existing Action/State/Event schemas change.
 
 ## Resolved configuration
 
@@ -21,8 +20,7 @@ map ID/hash or replaces CoreArena reset validation.
 
 The full codec must verify the original map digest (including map defaults),
 reconstruct the resolved config, verify its digest, reset with the recorded
-uint64 seed and verify the tick-zero state. Digest encoding is defined below; attaching and validating the digests in
-files remains codec work. Controller strings are
+uint64 seed and verify the tick-zero state. Digest encoding is defined below; the stream codec checks digest syntax, while actual map/config/state verification requires the replay verifier. Controller strings are
 descriptive only; the role and spawn are stored exactly once in ReplayConfigV1.
 
 ## Versions and validation
@@ -39,8 +37,7 @@ canonical serialization, compatibility review and regression tests together.
 `ctest --test-dir build -R replay_config --output-on-failure` exercises
 resolved settings, changed geometry rejection, tick-zero random-box generation
 at the maximum uint64 seed, and version mismatches. Build first with the
-repository's normal headless CMake commands. JSONL parsing, malformed file bounds, recorder and playback verification are not covered by
-this slice.
+repository's normal headless CMake commands. JSONL parsing and malformed file bounds are covered by replay_codec below; recorder and playback verification are separate.
 
 ## Canonical digest encoding v1
 
@@ -103,3 +100,46 @@ field sensitivity, order, invalid values, signed zero and same-seed
 config reconstruction/stepping. The golden default config/map fixtures
 must be explicitly updated if defaults change (the digest format itself
 need not change solely because balance defaults change).
+
+## JSONL wire format
+
+One UTF-8 JSON object per line, no BOM, comments, blank lines or trailing records.
+Writer emits LF; reader also accepts CRLF and a missing final LF on a complete
+last object. Object key order is immaterial; duplicate, missing and unknown
+keys reject in V1. Arrays are ordered. All 64-bit integers (seed, ticks,
+max_ticks, HP quantities) are canonical base-10 JSON strings; 32-bit integers
+and enum codes are JSON integers. No leading zero, plus sign or negative zero
+for integers. Finite binary64 values are JSON numbers written with max_digits10
+in the classic locale (including negative zero). Strings use JSON escaping
+and valid UTF-8; metadata strings are at most 1024 bytes and contain no control
+characters. Enum codes are those in the digest contract.
+
+Header keys: format ("rloop_replay"), format_version, core_version,
+action_version, event_version, state_version, map ({id, sha256}), seed,
+config, controllers, config_sha256, initial_state_sha256, result.
+
+Config keys: tick_rate_hz, max_ticks, robot_types (three entries in role order:
+max_hp, attack_damage, cooldown_ms, attack_range, move_speed, regen_per_second,
+half_extent), push_speed_multiplier, box_speed_cap, out_of_combat_delay_ms,
+robots (two objects with role and spawn [x,y]), random_box_count.
+Controllers: two objects {kind, model_id, identity}; kind is nonempty,
+the other strings may be empty and do not affect playback.
+Result: {ticks, outcome, final_hp, max_hp}, HP arrays in player order,
+outcome must be terminal.
+
+Each following tick has {tick, actions, events, state_sha256}. Tick numbering
+is 1..result.ticks, actions are two integers 0..17. Event objects contain
+kind, player, from [x,y], to [x,y], result, result_code, actual_damage,
+healed, obstacle_id (all fields required, even when zero/default).
+
+Limits: 256 KiB per line excluding LF, 256 MiB input/output including line
+terminators, 1,000,000 recorded ticks, 1024 events per tick, JSON nesting
+depth at most 16. Reader does not reserve memory from untrusted tick count.
+Header-only reading checks the first line only; full stream reading checks
+exact tick count, ordering, shape, version, valid numeric ranges and digest
+syntax. It does not verify simulation outcomes or resolve maps. The
+writer validates header and tick structure but does not simulate, and may
+leave a partial stream on I/O/size errors; repository must use atomic
+publication of only successfully written, verified recordings. Use streams
+with ordinary (non-throwing) error flags. Run replay_codec in CTest for
+round-trip, signed-zero, uint64, metadata-only and malformed-file checks.

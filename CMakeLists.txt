@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 project(RLOOPHeadless LANGUAGES CXX)
 
 add_library(rloop_core STATIC
+    Source/RLOOP_RobotArena/CoreReplayCodec.cpp
     Source/RLOOP_RobotArena/CoreReplayHash.cpp
     Source/RLOOP_RobotArena/CoreArena.cpp
     Source/RLOOP_RobotArena/CoreRobot.cpp
@@ -27,6 +28,9 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(test_replay_codec tests/test_replay_codec.cpp)
+    target_link_libraries(test_replay_codec PRIVATE rloop_core)
+    add_test(NAME replay_codec COMMAND test_replay_codec)
     add_executable(test_replay_hash tests/test_replay_hash.cpp)
     target_link_libraries(test_replay_hash PRIVATE rloop_core)
     add_test(NAME replay_hash COMMAND test_replay_hash)
