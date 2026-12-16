@@ -94,3 +94,6 @@ __pycache__/
 # Generated formal match recordings, including custom output directories
 *.rloopreplay
 .rloop-replay-tmp-*/
+
+# Local playtest cache (not project source or replay data)
+/Playtest/.cache/
