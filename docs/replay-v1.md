@@ -176,5 +176,17 @@ The UE5 adapter must use its existing arena and per-step helpers.
 Run replay_session in CTest for a real completed match with non-default role
 stats, spawns and random boxes, max uint64 seed, stream round-trip, altered
 map/config/seed/action/event/state/result, incomplete/extra ticks, duplicate
-append and cancellation. Repository naming, atomic disk publication,
-bindings, training selection and UE5 integration are not implemented here.
+append and cancellation. Bindings, training selection and UE5 integration are separate.
+
+## File publication
+
+`CoreReplayFiles.h` provides shared source/ordered-role filename generation and
+`saveReplayFile`. It verifies the completed recording before writing, scans the
+output directory (ASCII case-insensitive), uses max existing suffix + 1, writes
+and closes a private staging file, then atomically publishes it by a same-volume
+hard link that cannot replace an existing file. Collisions trigger a rescan.
+Filesystems without hard-link support fail explicitly; no overwrite fallback.
+Staging directories are cleaned on normal return; interrupted writes may leave
+hidden staging directories which are not replay entries. This guarantees atomic
+visibility, not power-loss durability. Use binary streams on Windows.
+The full UE5 repository and reference index are separate (#76).
