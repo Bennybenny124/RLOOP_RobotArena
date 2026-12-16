@@ -18,6 +18,7 @@ from .opponents import NativeTeacher
 from .policy import Policy
 from .reward import outcome
 from .scenarios import ScenarioSampler
+from .replay_recording import ReplayRecording, policy_metadata
 
 ATTACK_RESULTS = tuple(name.rstrip("_") for name, _ in
                        sorted(rn.AttackResult.__members__.items(), key=lambda item: int(item[1])))
@@ -41,7 +42,9 @@ class MatchReport:
 
 def run_matches(a: Union[Policy, NativeTeacher], b: Union[Policy, NativeTeacher], matchup: str, seeds: Sequence[int], jitter_cm: float = 30.0,
                 repeat: int = 6, num_threads: int = 1,
-                base_config: Optional["rn.ArenaConfig"] = None, record_actions: bool = False) -> MatchReport:
+                base_config: Optional["rn.ArenaConfig"] = None, record_actions: bool = False,
+                replay_recording: Optional[ReplayRecording] = None,
+                replay_identities: Sequence[str] = ("", "")) -> MatchReport:
     """Plays ``a`` (first role of ``matchup``) against ``b`` (second role) on every seed, once
     from each side. Returns the per-match records and their summary. With ``record_actions``,
     each record also holds ``actions``: one [player 0 action, player 1 action] pair per decision
@@ -70,6 +73,13 @@ def run_matches(a: Union[Policy, NativeTeacher], b: Union[Policy, NativeTeacher]
         controllers = [["teacher" if native["a" if p == side else "b"] else None for p in range(2)]
                        for _, side in matches]
     vec.reset_envs(list(range(n)), [seed for seed, _ in matches], configs, controllers)
+    if replay_recording is not None:
+        if len(replay_identities) != 2:
+            raise ValueError("replay_identities must contain two policy identities")
+        metadata = [policy_metadata(a, replay_identities[0]), policy_metadata(b, replay_identities[1])]
+        for i, (_, side) in enumerate(matches):
+            if replay_recording.selected(i):
+                replay_recording.begin(vec, i, [metadata[side], metadata[1 - side]])
     hp = max_hp.copy()
     dealt = np.zeros((n, 2), dtype=np.int64)
     healed = np.zeros((n, 2), dtype=np.int64)
@@ -123,6 +133,8 @@ def run_matches(a: Union[Policy, NativeTeacher], b: Union[Policy, NativeTeacher]
             "a": players["a"],
             "b": players["b"],
         })
+        if replay_recording is not None and replay_recording.selected(i):
+            records[-1]["replay_path"] = replay_recording.save(vec, i, "evaluation")
         if record_actions:  # a match that ended at tick T was stepped ceil(T / repeat) times
             records[-1]["actions"] = [h[i].tolist() for h in history[:-(-int(ticks[i]) // repeat)]]
     settings = {"matchup": matchup, "seeds": seeds, "jitter_cm": float(jitter_cm), "repeat": int(repeat)}

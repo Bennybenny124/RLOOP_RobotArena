@@ -443,3 +443,36 @@ envs do not allocate a recorder. `rn.verify_replay_file(path, map_id, original_m
 reopens and verifies the file, raising on mismatch. The caller must supply the
 immutable base map, not the episode's sampled MapConfig. See
 [ReplayV1](../docs/replay-v1.md) for file format and filesystem requirements.
+
+
+### Training and evaluation selection
+
+Recording is off by default. Enable via ReplayRecording(directory, map_id,
+original_map, every=N) on TrainEnv or run_matches; N=1 records all, N>1
+records ordinal 0 and every Nth episode/match. Training ordinal is
+episode_count * n_envs + env_index; evaluation ordinal is the index in
+(seed, side) order within each run_matches call. No extra RNG is consumed.
+TrainEnv saves selected terminal episodes before auto-reset, and run_matches
+saves selected terminal matches before returning. Records include replay_path
+only for saved matches. Unfinished training episodes at shutdown are discarded.
+A recording error raises rather than silently publishing an invalid file.
+
+CLI: train_dqn.py --replay-every N enables training; --eval-replay-every N
+enables periodic evaluations independently. match.py --replay-every N
+enables evaluation. Both accept --replay-dir (default project Saved/Replays)
+and require --replay-map-id when enabled. Supply the actual stable Map ID
+for the immutable default map; the map repository/catalog (#69) has not
+been integrated on this branch. For custom authored geometry use the Python
+API with its actual original MapConfig and corresponding stable ID. An
+episode's random boxes, spawn or stats are recorded as resolved overrides.
+A generated file is Core-verifiable now; UE playback requires a matching
+map ID/content to be present in the future game repository. No new map file
+format is invented here.
+
+Example (replace MAP_ID with the actual immutable map's ID):
+
+    python RL/tools/match.py --matchup tank_vs_ranged --a teacher --b chase_fire --games 2 --replay-every 1 --replay-map-id MAP_ID
+
+Training/evaluation identity strings are descriptive run/policy identities,
+not requirements to load a model. No game playback dependency on Python.
+The old analysis trace and DQN ReplayBuffer behavior is unchanged.

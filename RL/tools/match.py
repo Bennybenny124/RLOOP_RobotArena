@@ -18,6 +18,7 @@ if os.environ.get("RLOOP_NATIVE_DIR"):
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import rloop_native as rn
 
+from rloop_rl.replay_recording import add_replay_arguments, validate_replay_arguments, recording_from_args
 from rloop_rl import config_to_dict, make_policy, parse_matchup, run_matches
 from rloop_rl.policy_specs import SPEC_HELP, checkpoint_info, checkpoint_warnings
 
@@ -33,7 +34,9 @@ def parse_args(argv):
     parser.add_argument("--repeat", type=int, default=6)
     parser.add_argument("--threads", type=int, default=1)
     parser.add_argument("--json", help="write settings, summary and every match record to this file")
+    add_replay_arguments(parser)
     args = parser.parse_args(argv)
+    validate_replay_arguments(parser, args)
     if args.games < 1:
         parser.error("--games must be at least 1")
     return args
@@ -81,7 +84,9 @@ def main(argv=None):
     args = parse_args(argv)
     parse_matchup(args.matchup)
     warn_checkpoints(args)
-    common = dict(matchup=args.matchup, repeat=args.repeat, num_threads=args.threads)
+    common = dict(matchup=args.matchup, repeat=args.repeat, num_threads=args.threads,
+                  replay_recording=recording_from_args(args, rn.ArenaConfig().map),
+                  replay_identities=(args.a, args.b))
     seeds = range(args.seed_offset, args.seed_offset + args.games)
     report = run_matches(make_policy(args.a, args.repeat), make_policy(args.b, args.repeat), seeds=seeds, jitter_cm=args.jitter_cm, **common)
     print(f"{args.a} vs {args.b} ({args.matchup}, jitter {args.jitter_cm} cm, repeat {args.repeat})")

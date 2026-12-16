@@ -204,7 +204,7 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 
 ### 1.13 Replay 與模型交付
 
-- ReplayV1（#75 Core 資料結構、digest、JSONL codec 與 headless recorder/verifier 已實作；RL 與 UE5 接入尚待實作）：UE5 對戰、RL 訓練及評測共用一套可攜式 C++ Core 格式與驗證契約，不依賴 UE5、Python、原始 Teacher 或 AI 模型。
+- ReplayV1（#75 Core 資料結構、digest、JSONL codec 與 headless recorder/verifier 已實作；RL 錄製與共用檔案發布已接入；UE5 Repository/錄製/播放尚待實作）：UE5 對戰、RL 訓練及評測共用一套可攜式 C++ Core 格式與驗證契約，不依賴 UE5、Python、原始 Teacher 或 AI 模型。
   - 檔案採 UTF-8 JSON Lines（JSONL），每場一個 `.rloopreplay` 檔。第一行為完整 metadata header（含終局結果，支援不讀取全部 tick 的列表掃描），後續每行為一個成功提交的 Core tick。Header 包含 Replay/schema/Core 相容版本、Map ID 與不可變 Map 內容 hash、完整 resolved config 及其 hash、seed、雙方角色與原始 Controller metadata（AI 使用實際解析的模型 ID）、tick 數、結果及雙方 final/max HP。uint64 seed 以十進位字串無損儲存。
   - 地圖採外部 Reference，不內嵌 Map Definition。以 Map ID + 內容 hash 驗證原始地圖定義（尺寸、已配置障礙物、預設出生點及其他地圖欄位）；不以目前同名地圖或最新版本替代。原始地圖與 seed 仍為地圖重建的基礎；Core 的 seed 生成隨機箱子配置時必須使用當場 resolved config，包含實際出生位置與角色尺寸等條件。
   - 每場 Replay 必須保存實際傳入 `CoreArena::reset(seed, config)` 的完整非地圖模擬設定，以及相對於 Map Definition 的所有有效對局設定（例如實際角色、出生位置、隨機箱子數量、角色數值、tick rate、對局時限及其他規則參數）。播放先驗證外部 Map，再套用當場設定重建完整 `ArenaConfig`，驗證 resolved config hash，使用原 seed reset 並驗證 tick-zero 狀態。RL `ScenarioSampler` 的 learner side、spawn jitter、random/mixed spawn 等以已解析結果記錄，不依賴 NumPy RNG 或重跑 sampler；修改地圖尺寸、已配置障礙物等 Map Definition 內容時，必須提供對應不可變 Map Reference，而非默默覆寫原 Map。Map hash 驗證原始地圖，config hash 驗證實際對局配置，兩者不可互相替代。

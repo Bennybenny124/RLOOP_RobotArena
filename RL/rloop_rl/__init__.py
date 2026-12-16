@@ -5,6 +5,7 @@ C++ buildObservation through rloop_native. Episode seeds, learner side, spawn ji
 reward live here; the Core only derives its random box layout from the seed it is given.
 """
 from .env import TrainEnv
+from .replay_recording import ReplayRecording
 from .match_runner import MatchReport, run_matches, summarize
 from .opponent_pool import OpponentPool
 from .opponents import ChaseFireOpponent, ConstantOpponent, GuardOpponent, NativeTeacher, RandomOpponent
@@ -24,6 +25,7 @@ __all__ = [
     "Policy",
     "RandomOpponent",
     "RewardWeights",
+    "ReplayRecording",
     "Scenario",
     "ScenarioSampler",
     "TrainEnv",
