@@ -4,11 +4,16 @@
 #include "Blueprint/UserWidget.h"
 #include "Components/ComboBoxString.h"
 #include "ArenaMatchSetup.h"
+#include "ArenaReplayRepository.h"
+#include "Components/Button.h"
 #include "ArenaMenuWidgets.generated.h"
 
 class AArena;
 class UButton;
 class UTextBlock;
+class UCheckBox;
+class UScrollBox;
+class UArenaReplayMenu;
 
 UCLASS(Blueprintable)
 class RLOOP_ROBOTARENA_API UArenaMainMenu : public UUserWidget
@@ -45,6 +50,9 @@ private:
 
     UFUNCTION()
     void HandleExit();
+
+    UFUNCTION()
+    void HandleReplays();
 };
 
 UCLASS(Blueprintable)
@@ -90,6 +98,11 @@ protected:
 
     UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
     TObjectPtr<UTextBlock> Player1ControllerText;
+
+    // Optional to preserve existing custom WBP compatibility. A native fallback
+    // is provided for legacy layouts without this checkbox.
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
+    TObjectPtr<UCheckBox> RecordMatchCheckBox;
 
     virtual TSharedRef<SWidget> RebuildWidget() override;
     virtual void NativeConstruct() override;
@@ -150,4 +163,61 @@ private:
 
     UFUNCTION()
     void HandleExitMatch();
+};
+
+
+// A native button with its own stable filename, not an array-index callback.
+UCLASS()
+class UArenaReplayEntryButton : public UButton
+{
+    GENERATED_BODY()
+public:
+    void Configure(UArenaReplayMenu* InMenu, const FString& InFilename);
+private:
+    UPROPERTY(Transient)
+    TObjectPtr<UArenaReplayMenu> Menu;
+    FString Filename;
+    UFUNCTION()
+    void HandleSelect();
+};
+
+UCLASS()
+class RLOOP_ROBOTARENA_API UArenaReplayMenu : public UUserWidget
+{
+    GENERATED_BODY()
+public:
+    void SetArena(AArena* InArena) { Arena = InArena; }
+    void Refresh();
+    void Select(const FString& Filename);
+protected:
+    virtual TSharedRef<SWidget> RebuildWidget() override;
+private:
+    UPROPERTY(Transient)
+    TObjectPtr<AArena> Arena;
+    UPROPERTY(Transient)
+    TObjectPtr<UScrollBox> Entries;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> Details;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> Status;
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> WatchButton;
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> DeleteButton;
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> ConfirmDeleteButton;
+
+    TArray<FArenaReplayEntry> Catalog;
+    FString SelectedFilename;
+    void UpdateSelection();
+    UFUNCTION()
+    void HandleWatch();
+    UFUNCTION()
+    void HandleDelete();
+    UFUNCTION()
+    void HandleConfirmDelete();
+    UFUNCTION()
+    void HandleBack();
+    UFUNCTION()
+    void HandleRefresh();
 };
