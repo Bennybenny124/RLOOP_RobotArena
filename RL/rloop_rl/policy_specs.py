@@ -1,15 +1,15 @@
 """Builds policies from short text specs, for command-line tools."""
 from typing import Any, Dict, List, Optional, Union
 
-from .opponents import ChaseFireOpponent, ConstantOpponent, NativeTeacher, RandomOpponent
+from .opponents import ChaseFireOpponent, ConstantOpponent, GuardOpponent, NativeTeacher, RandomOpponent
 from .policy import Policy
 from .scenarios import arena_differences
 
-SPEC_HELP = "random[:<seed>], constant:<action 0-17>, chase_fire, teacher, dqn:<checkpoint.pt>, model:<registered name>"
+SPEC_HELP = "random[:<seed>], constant:<action 0-17>, chase_fire, guard, teacher, dqn:<checkpoint.pt>, model:<registered name>"
 
 
 def make_policy(spec: str, repeat: Optional[int] = None, device: str = "cpu") -> Union[Policy, NativeTeacher]:
-    """'random', 'random:3', 'constant:0', 'chase_fire' -> a new policy instance;
+    """'random', 'random:3', 'constant:0', 'chase_fire', 'guard' -> a new policy instance;
     'teacher' -> NativeTeacher (the native teacher of the player's role);
     'dqn:<path>' -> greedy QPolicy of a DQN checkpoint on ``device`` (needs torch);
     'model:<name>' -> the same for a model in the registry (RL/models.json), downloaded from
@@ -23,6 +23,8 @@ def make_policy(spec: str, repeat: Optional[int] = None, device: str = "cpu") ->
             return ConstantOpponent(int(arg))
         if name == "chase_fire" and not arg:
             return ChaseFireOpponent()
+        if name == "guard" and not arg:
+            return GuardOpponent()
         if name == "teacher" and not arg:
             return NativeTeacher()
         if name == "dqn" and arg:

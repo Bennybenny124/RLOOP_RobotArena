@@ -1,12 +1,12 @@
 """Batched training environment: one learner and one opponent per env, over VecArena."""
-from typing import Any, Dict, Tuple, Union
+from typing import Any, Dict, Mapping, Optional, Tuple, Union
 
 import numpy as np
 import rloop_native as rn
 
 from .opponent_pool import Opponent, OpponentPool
 from .reward import RewardWeights, compute_reward, outcome
-from .scenarios import ScenarioSampler
+from .scenarios import ScenarioSampler, apply_role_stats
 
 _RESULT_NAMES = {1: "win", -1: "loss", 0: "draw"}
 _ADVANCED = int(rn.StepStatus.Advanced)
@@ -30,6 +30,8 @@ class TrainEnv:
     (phases are keyed by ``decisions``, the learner decisions taken since ``reset()``, i.e.
     ``n_envs`` per step); a Python opponent is called once per step on just its own rows.
     A single opponent is the pool ``OpponentPool.single(opponent)``, named "opponent".
+    ``opponent_stats`` ({pool name: {field: value}}, see ``scenarios.ROLE_STAT_FIELDS``) overrides
+    the opponent role's stats in the envs of that opponent, e.g. a teacher with a longer cooldown.
 
     Finished envs are reset automatically in Python after every step, with the next episode
     seed of that env. Observations returned by ``reset``/``step`` are copies (bool probe
@@ -52,7 +54,7 @@ class TrainEnv:
 
     def __init__(self, n_envs: int, sampler: ScenarioSampler, opponent: Union[Opponent, OpponentPool],
                  weights: RewardWeights = RewardWeights(), repeat: int = 6, num_threads: int = 1,
-                 seed: int = 0):
+                 seed: int = 0, opponent_stats: Optional[Mapping[str, Mapping[str, int]]] = None):
         if n_envs < 1:
             raise ValueError("n_envs must be at least 1")
         if repeat < 1:
@@ -62,6 +64,10 @@ class TrainEnv:
         self.opponent = opponent
         self.pool = opponent if isinstance(opponent, OpponentPool) else OpponentPool.single(opponent)
         self.opponent_names = np.array(self.pool.names)
+        unknown = sorted(set(opponent_stats or {}) - set(self.pool.names))
+        if unknown:
+            raise ValueError(f"opponent_stats names {unknown} are not opponents of the pool {self.pool.names}")
+        self._opponent_stats = [dict((opponent_stats or {}).get(name, {})) for name in self.pool.names]
         self.weights = weights
         self.repeat = int(repeat)
         self.seed = int(seed)
@@ -163,6 +169,9 @@ class TrainEnv:
         for i in indices:
             s = episode_seed(self.seed, int(i), int(self.episode_counts[i]))
             scenario = self.sampler.sample(s)
+            stats = self._opponent_stats[self.opponent_index[i]]
+            if stats:  # the opponent's role stats of this env's opponent (the config is the episode's own copy)
+                apply_role_stats(scenario.config, self.sampler.opponent_role, stats)
             seeds.append(s)
             configs.append(scenario.config)
             self.learner_side[i] = scenario.learner_side

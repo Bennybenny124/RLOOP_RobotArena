@@ -8,6 +8,7 @@ _VEC = rn.observation_spec()["vec_names"]
 _REL_X = _VEC.index("rel_x")
 _REL_Y = _VEC.index("rel_y")
 _DIST_OWN = _VEC.index("dist_over_own_range")
+_LOS = _VEC.index("los_multiplier")
 
 # Movement ids are stop, N, NE, E, SE, S, SW, W, NW (north = +Y). Sector k of the direction
 # angle (k * 45 degrees counterclockwise from +X) maps to these ids.
@@ -57,3 +58,16 @@ class ChaseFireOpponent:
         move = np.where((rel_x == 0) & (rel_y == 0), 0, _SECTOR_TO_MOVE[sector])
         fire = (vec[:, _DIST_OWN] <= 1.0).astype(np.int64)
         return move * 2 + fire
+
+
+class GuardOpponent:
+    """Stays where it is and fires only when the opponent is within its own attack range
+    (``dist_over_own_range <= 1``) and not hidden behind fixed cover (``los_multiplier > 0``).
+    Unlike ``constant:1`` it does not keep firing out of range, so the Core's out-of-combat
+    timer is not reset by its own shots and it regenerates between engagements. The action is
+    held for ``repeat`` ticks, so a target that leaves within that time can still draw a shot."""
+
+    def act(self, probe: np.ndarray, vec: np.ndarray) -> np.ndarray:
+        vec = np.asarray(vec)
+        fire = (vec[:, _DIST_OWN] <= 1.0) & (vec[:, _LOS] > 0.0)
+        return fire.astype(np.int64)  # move id 0 (stop) * 2 + attack

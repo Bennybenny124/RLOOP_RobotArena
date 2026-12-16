@@ -195,3 +195,23 @@ def test_mixed_spawns_are_random_or_jittered_per_seed():
     config.map.robots[1].spawn = rn.Vec2(300, 0)  # the jittered half needs mirrored spawns
     with pytest.raises(ValueError):
         ScenarioSampler("ranged_vs_tank", base_config=config, spawn="mixed")
+
+
+def test_role_stats_are_parsed_and_override_only_that_role():
+    from rloop_rl import apply_role_stats, parse_role_stats
+    assert parse_role_stats("attack_damage=1,cooldown_ms=2400") == {"attack_damage": 1, "cooldown_ms": 2400}
+    for bad in ("", "cooldown_ms", "cooldown_ms=0", "cooldown_ms=-5", "cooldown_ms=1.5", "max_hp=10",
+                "cooldown_ms=1,cooldown_ms=2"):
+        with pytest.raises(ValueError):
+            parse_role_stats(bad)
+    config = ScenarioSampler("scout_vs_tank", jitter_cm=0.0).sample(0).config
+    before = config_to_dict(config)
+    apply_role_stats(config, rn.RobotType.Tank, {"attack_damage": 1, "cooldown_ms": 2400})
+    after = config_to_dict(config)
+    tank, scout = int(rn.RobotType.Tank), int(rn.RobotType.Scout)
+    assert config.robot_types[tank].attack_damage == 1 and config.robot_types[tank].cooldown_ms == 2400
+    assert after["robot_types"][scout] == before["robot_types"][scout]
+    assert {k: v for k, v in after.items() if k != "robot_types"} == {k: v for k, v in before.items() if k != "robot_types"}
+    rn.Arena().reset(0, config)  # still a valid config
+    with pytest.raises(ValueError):
+        apply_role_stats(config, rn.RobotType.Tank, {"max_hp": 1})

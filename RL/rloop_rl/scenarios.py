@@ -17,6 +17,37 @@ SPAWN_ATTEMPTS = 10_000
 SPAWN_CLEARANCE_CM = 1.0  # gap between a random spawn and an authored obstacle
 
 
+ROLE_STAT_FIELDS = ("attack_damage", "cooldown_ms")  # fields an opponent's role stats may override
+
+
+def parse_role_stats(text: str) -> Dict[str, int]:
+    """'attack_damage=1,cooldown_ms=2400' -> {"attack_damage": 1, "cooldown_ms": 2400}: positive integers
+    in the Core's units (attack_damage in micro-HP, cooldown_ms in ms) for the fields in ROLE_STAT_FIELDS."""
+    stats: Dict[str, int] = {}
+    for pair in text.split(","):
+        field, sep, value = pair.partition("=")
+        if not sep or field not in ROLE_STAT_FIELDS or field in stats:
+            raise ValueError(f"invalid role stat {pair!r}; expected unique field=value with field in {ROLE_STAT_FIELDS}")
+        try:
+            number = int(value)
+        except ValueError:
+            raise ValueError(f"invalid role stat {pair!r}; the value must be an integer") from None
+        if number < 1:
+            raise ValueError(f"invalid role stat {pair!r}; the value must be at least 1")
+        stats[field] = number
+    return stats
+
+
+def apply_role_stats(config: "rn.ArenaConfig", role: "rn.RobotType", stats: Dict[str, int]) -> None:
+    """Overrides fields of ``role``'s RobotTypeConfig in ``config`` in place (see ROLE_STAT_FIELDS). In a
+    matchup the two robots have different roles, so this changes only the robot of that role."""
+    types = config.robot_types[int(role)]
+    for field, value in stats.items():
+        if field not in ROLE_STAT_FIELDS:
+            raise ValueError(f"role stat {field!r} is not one of {ROLE_STAT_FIELDS}")
+        setattr(types, field, int(value))
+
+
 def parse_matchup(matchup: str) -> Tuple["rn.RobotType", "rn.RobotType"]:
     """'ranged_vs_tank' -> (learner role, opponent role). Same-role matchups are rejected."""
     parts = matchup.split("_vs_")
