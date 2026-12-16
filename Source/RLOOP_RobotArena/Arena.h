@@ -10,6 +10,7 @@
 #include "ArenaDebugPresentation.h"
 #include "ArenaPresenter.h"
 #include "ArenaPresentationTypes.h"
+#include "ArenaReplayRepository.h"
 #include <memory>
 #include "Arena.generated.h"
 
@@ -18,6 +19,7 @@ class USceneComponent;
 class UArenaMainMenu;
 class UArenaMatchSetupMenu;
 class UArenaMatchResultMenu;
+class UArenaReplayMenu;
 
 UENUM(BlueprintType)
 enum class EArenaMatchState : uint8
@@ -64,6 +66,22 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "Arena|Menu")
     void OpenMatchSetup();
+
+    UFUNCTION(BlueprintCallable, Category = "Arena|Replay")
+    void OpenReplayLibrary();
+
+    UFUNCTION(BlueprintCallable, Category = "Arena|Replay")
+    bool StartReplay(const FString& Filename);
+
+    UFUNCTION(BlueprintPure, Category = "Arena|Replay")
+    bool IsReplayPlayback() const { return bHasSnapshot && CapturedReplay != nullptr; }
+
+    UFUNCTION(BlueprintCallable, Category = "Arena|Replay")
+    void ExitReplay();
+
+    void ListReplays(TArray<FArenaReplayEntry>& Out) const;
+    bool DeleteReplay(const FString& Filename, FString& Error);
+    FString GetReplaySaveMessage() const { return ReplaySaveMessage; }
 
     // Result Widget calls this outside lifecycle callbacks; never quits the application.
     UFUNCTION(BlueprintCallable, Category = "Arena|Menu")
@@ -174,6 +192,10 @@ private:
     UPROPERTY(EditAnywhere, Category = "Arena Map")
     FArenaMapConfig MapConfig;
 
+    // Inline-map bridge until the immutable map catalog (#69) is integrated.
+    UPROPERTY(EditAnywhere, Category = "Arena Map")
+    FString ReplayMapId = TEXT("default");
+
     // Legacy property name: enables automatic match advancement in Tick.
     UPROPERTY(EditAnywhere, Category = "Local PvP")
     bool bLocalPvP = true;
@@ -222,6 +244,9 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<UArenaMatchResultMenu> MatchResultMenu;
 
+    UPROPERTY(Transient)
+    TObjectPtr<UArenaReplayMenu> ReplayMenu;
+
     bool EnsureMenus();
     void ApplyMenuInput();
     void ApplyGameplayInput();
@@ -239,6 +264,13 @@ private:
     std::array<ERloopControllerType, 2> ControllerTypes{};
     std::array<FString, 2> CapturedModelIds{};
     rloop::CoreArena Simulation;
+    rloop::ReplayRecorder Recorder;
+    std::shared_ptr<const rloop::ReplayV1> CapturedReplay;
+    rloop::MapConfig CapturedOriginalMap;
+    FString CapturedReplayMapId;
+    FString ReplaySaveMessage;
+    bool bCapturedRecord = false;
+    bool bReplayEscapeHeld = false;
     rloop::ActionsV2 KeyboardActions{};
     std::array<std::unique_ptr<rloop::Controller>, 2> Controllers;
     rloop::WorldStateV3 PreviousSnapshot;
@@ -257,7 +289,12 @@ private:
 
     bool ResetMatch(const rloop::ArenaConfig& Config,
                     const std::array<ERloopControllerType, 2>& Types, bool bUseCountdown = false,
-                    const std::array<FString, 2>& ModelIds = {});
+                    const std::array<FString, 2>& ModelIds = {},
+                    bool bRecord = false, const rloop::MapConfig* OriginalMap = nullptr,
+                    const FString& MapId = FString{},
+                    std::shared_ptr<const rloop::ReplayV1> Playback = {});
+    void FinishRecording();
+    void FailReplayStep(const FString& Error);
     void ClearFrame();
     void InvalidateMatch();
     bool FailStart(const FString& Error);

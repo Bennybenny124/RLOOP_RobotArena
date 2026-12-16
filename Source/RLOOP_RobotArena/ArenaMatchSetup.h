@@ -47,6 +47,9 @@ struct RLOOP_ROBOTARENA_API FArenaMatchSetup
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Match")
     FString Player1ModelId;
 
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Match")
+    bool bRecordMatch = true;
+
     bool Validate(FString& Error) const;
     bool Resolve(const FArenaMapConfig& BaseMap, FArenaMapConfig& Out, FString& Error) const;
 };

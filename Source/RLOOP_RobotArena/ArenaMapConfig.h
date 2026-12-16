@@ -30,7 +30,8 @@ enum class ERloopControllerType : uint8
     TankTeacher UMETA(DisplayName = "Tank Teacher"),
     ScoutTeacher UMETA(DisplayName = "Scout Teacher"),
     RangedTeacher UMETA(DisplayName = "Ranged Teacher"),
-    AI UMETA(DisplayName = "AI Model")
+    AI UMETA(DisplayName = "AI Model"),
+    Replay UMETA(Hidden)
 };
 
 USTRUCT(BlueprintType)
