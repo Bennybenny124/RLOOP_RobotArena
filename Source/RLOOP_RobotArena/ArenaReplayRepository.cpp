@@ -37,32 +37,99 @@ FString Directory()
 {
     return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Replays")));
 }
-void List(const FString& MapId, const rloop::MapConfig& Map, TArray<FArenaReplayEntry>& Out)
+bool ScanHeaders(TArray<FArenaReplayEntry>& Out, FString& Error,
+                 const FString& DirectoryOverride)
 {
     Out.Reset();
-    TArray<FString> Names;
-    // Enumerate all files to also handle manually renamed uppercase extensions.
-    IFileManager::Get().FindFiles(Names, *FPaths::Combine(Directory(), TEXT("*")), true, false);
-    Names.Sort();
-    for (const FString& Name : Names)
+    Error.Reset();
+    const FString Root = DirectoryOverride.IsEmpty() ? Directory() : DirectoryOverride;
+    const auto Dir = NativePath(Root);
+    std::error_code Ec;
+    const bool bExists = std::filesystem::exists(Dir, Ec);
+    if (Ec)
     {
-        FString Path;
-        if (!PathFor(Name, Path)) continue;
+        Error = TEXT("Cannot inspect replay directory");
+        return false;
+    }
+    if (!bExists) return true;
+    std::filesystem::directory_iterator It(Dir, Ec), End;
+    for (; !Ec && It != End; It.increment(Ec))
+    {
+        const auto Name = It->path().filename().u8string();
+        const std::string Utf8(Name.begin(), Name.end());
+        const FString Filename = UTF8_TO_TCHAR(Utf8.c_str());
+        if (!Filename.EndsWith(TEXT(".rloopreplay"), ESearchCase::IgnoreCase)) continue;
         FArenaReplayEntry& Entry = Out.AddDefaulted_GetRef();
-        Entry.Filename = Name;
-        std::ifstream In(NativePath(Path), std::ios::binary);
-        std::string Error;
+        Entry.Filename = Filename;
+        // Treat an unreadable/non-regular replay path as an uncertain
+        // reference, rather than silently skipping it during deletion.
+        std::error_code FileEc;
+        if (!It->is_regular_file(FileEc) || FileEc)
+        {
+            Entry.Error = TEXT("Replay path is not a readable regular file");
+            continue;
+        }
+        std::ifstream In(It->path(), std::ios::binary);
         if (!In)
         {
             Entry.Error = TEXT("Cannot open replay");
             continue;
         }
-        Entry.bHeaderValid = rloop::readReplayHeader(In, Entry.Header, Error);
-        if (Entry.bHeaderValid)
+        std::string Reason;
+        Entry.bHeaderValid = rloop::readReplayHeader(In, Entry.Header, Reason);
+        Entry.Error = UTF8_TO_TCHAR(Reason.c_str());
+    }
+    Out.Sort([](const FArenaReplayEntry& A, const FArenaReplayEntry& B) {
+        return A.Filename < B.Filename;
+    });
+    if (Ec)
+    {
+        Error = TEXT("Cannot enumerate replay directory; references are uncertain");
+        return false;
+    }
+    return true;
+}
+
+bool CheckMapReferences(const FString& MapId, FString& Error, const FString& DirectoryOverride)
+{
+    TArray<FArenaReplayEntry> Entries;
+    if (!ScanHeaders(Entries, Error, DirectoryOverride)) return false;
+    int32 References = 0;
+    FString Unreadable;
+    for (const auto& Entry : Entries)
+    {
+        if (!Entry.bHeaderValid)
         {
-            rloop::ArenaConfig Config;
-            Entry.bWatchable = rloop::prepareReplay(Entry.Header, TCHAR_TO_UTF8(*MapId), Map, Config, Error);
+            if (Unreadable.IsEmpty()) Unreadable = Entry.Filename;
         }
+        else if (Entry.Header.map.id == TCHAR_TO_UTF8(*MapId))
+            ++References;
+    }
+    if (References > 0)
+    {
+        Error = FString::Printf(TEXT("Map is referenced by %d replay(s)"), References);
+        return false;
+    }
+    if (!Unreadable.IsEmpty())
+    {
+        Error = FString(TEXT("Cannot confirm map references; unreadable replay: ")) + Unreadable;
+        return false;
+    }
+    Error.Reset();
+    return true;
+}
+
+void List(const FString& MapId, const rloop::MapConfig& Map, TArray<FArenaReplayEntry>& Out)
+{
+    FString ScanError;
+    if (!ScanHeaders(Out, ScanError))
+        UE_LOG(LogTemp, Warning, TEXT("%s"), *ScanError);
+    for (auto& Entry : Out)
+    {
+        if (!Entry.bHeaderValid) continue;
+        rloop::ArenaConfig Config;
+        std::string Error;
+        Entry.bWatchable = rloop::prepareReplay(Entry.Header, TCHAR_TO_UTF8(*MapId), Map, Config, Error);
         Entry.Error = UTF8_TO_TCHAR(Error.c_str());
     }
 }

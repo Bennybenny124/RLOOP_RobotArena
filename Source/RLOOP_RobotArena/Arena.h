@@ -11,6 +11,7 @@
 #include "ArenaPresenter.h"
 #include "ArenaPresentationTypes.h"
 #include "ArenaReplayRepository.h"
+#include "ArenaMapRepository.h"
 #include <memory>
 #include "Arena.generated.h"
 
@@ -20,6 +21,7 @@ class UArenaMainMenu;
 class UArenaMatchSetupMenu;
 class UArenaMatchResultMenu;
 class UArenaReplayMenu;
+class UArenaMapMenu;
 
 UENUM(BlueprintType)
 enum class EArenaMatchState : uint8
@@ -69,6 +71,18 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "Arena|Replay")
     void OpenReplayLibrary();
+
+    UFUNCTION(BlueprintCallable, Category = "Arena|Map")
+    void OpenMapLibrary();
+
+    bool ListMaps(TArray<FArenaMapEntry>& Out, FString& Error) const;
+    bool CanDeleteMap(const FString& MapId, FString& Error) const;
+    bool DeleteMap(const FString& MapId, FString& Error);
+    FString GetMapCatalogPath() const { return MapRepository.Path(); }
+
+    // Sandbox submits a complete draft; existing IDs are never overwritten.
+    UFUNCTION(BlueprintCallable, Category = "Arena|Map")
+    bool CreateMap(const FString& Name, const FArenaMapConfig& Draft, FString& OutId, FString& Error);
 
     UFUNCTION(BlueprintCallable, Category = "Arena|Replay")
     bool StartReplay(const FString& Filename);
@@ -246,6 +260,12 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UArenaReplayMenu> ReplayMenu;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UArenaMapMenu> MapMenu;
+
+    FArenaMapRepository MapRepository;
+    bool CheckMapRemovalGuard(const FString& MapId, FString& Error) const;
 
     bool EnsureMenus();
     void ApplyMenuInput();

@@ -5,6 +5,7 @@
 #include "Components/ComboBoxString.h"
 #include "ArenaMatchSetup.h"
 #include "ArenaReplayRepository.h"
+#include "ArenaMapRepository.h"
 #include "Components/Button.h"
 #include "ArenaMenuWidgets.generated.h"
 
@@ -14,6 +15,7 @@ class UTextBlock;
 class UCheckBox;
 class UScrollBox;
 class UArenaReplayMenu;
+class UArenaMapMenu;
 
 UCLASS(Blueprintable)
 class RLOOP_ROBOTARENA_API UArenaMainMenu : public UUserWidget
@@ -53,6 +55,9 @@ private:
 
     UFUNCTION()
     void HandleReplays();
+
+    UFUNCTION()
+    void HandleMaps();
 };
 
 UCLASS(Blueprintable)
@@ -212,6 +217,59 @@ private:
     void UpdateSelection();
     UFUNCTION()
     void HandleWatch();
+    UFUNCTION()
+    void HandleDelete();
+    UFUNCTION()
+    void HandleConfirmDelete();
+    UFUNCTION()
+    void HandleBack();
+    UFUNCTION()
+    void HandleRefresh();
+};
+
+
+// Native map library mirrors the Replay Library's stable-ID row buttons.
+UCLASS()
+class UArenaMapEntryButton : public UButton
+{
+    GENERATED_BODY()
+public:
+    void Configure(UArenaMapMenu* InMenu, const FString& InId);
+private:
+    UPROPERTY(Transient)
+    TObjectPtr<UArenaMapMenu> Menu;
+    FString Id;
+    UFUNCTION()
+    void HandleSelect();
+};
+
+UCLASS()
+class RLOOP_ROBOTARENA_API UArenaMapMenu : public UUserWidget
+{
+    GENERATED_BODY()
+public:
+    void SetArena(AArena* InArena) { Arena = InArena; }
+    void Refresh();
+    void Select(const FString& Id);
+protected:
+    virtual TSharedRef<SWidget> RebuildWidget() override;
+private:
+    UPROPERTY(Transient)
+    TObjectPtr<AArena> Arena;
+    UPROPERTY(Transient)
+    TObjectPtr<UScrollBox> Entries;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> Details;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> Status;
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> DeleteButton;
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> ConfirmDeleteButton;
+
+    TArray<FArenaMapEntry> Catalog;
+    FString SelectedId;
+    void UpdateSelection();
     UFUNCTION()
     void HandleDelete();
     UFUNCTION()

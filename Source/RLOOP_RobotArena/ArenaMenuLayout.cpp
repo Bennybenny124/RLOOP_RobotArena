@@ -60,7 +60,7 @@ void BuildMain(UWidgetTree& Tree)
     AddText(Tree, Panel, TEXT("TitleText"), TEXT("RLOOP ROBOT ARENA"));
     AddButton(Tree, Panel, TEXT("StartGameButton"), TEXT("Start Game"));
     AddButton(Tree, Panel, TEXT("ManageReplaysButton"), TEXT("Manage Replays"));
-    AddButton(Tree, Panel, TEXT("ManageMapsButton"), TEXT("Manage Maps (Coming Soon)"));
+    AddButton(Tree, Panel, TEXT("ManageMapsButton"), TEXT("Manage Maps"));
     AddButton(Tree, Panel, TEXT("ExitGameButton"), TEXT("Exit Game"));
 }
 

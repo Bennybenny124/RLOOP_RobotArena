@@ -7,6 +7,11 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/CheckBox.h"
+#include "Components/Border.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -59,7 +64,13 @@ void UArenaMainMenu::NativeConstruct()
         if (auto* Label = Cast<UTextBlock>(ManageReplaysButton->GetChildAt(0)))
             Label->SetText(FText::FromString(TEXT("Manage Replays")));
     }
-    if (ManageMapsButton) ManageMapsButton->SetIsEnabled(false);
+    if (ManageMapsButton)
+    {
+        ManageMapsButton->SetIsEnabled(true);
+        ManageMapsButton->OnClicked.AddUniqueDynamic(this, &UArenaMainMenu::HandleMaps);
+        if (auto* Label = Cast<UTextBlock>(ManageMapsButton->GetChildAt(0)))
+            Label->SetText(FText::FromString(TEXT("Manage Maps")));
+    }
 }
 
 void UArenaMainMenu::NativeDestruct()
@@ -67,6 +78,7 @@ void UArenaMainMenu::NativeDestruct()
     if (StartGameButton) StartGameButton->OnClicked.RemoveDynamic(this, &UArenaMainMenu::HandleStart);
     if (ExitGameButton) ExitGameButton->OnClicked.RemoveDynamic(this, &UArenaMainMenu::HandleExit);
     if (ManageReplaysButton) ManageReplaysButton->OnClicked.RemoveDynamic(this, &UArenaMainMenu::HandleReplays);
+    if (ManageMapsButton) ManageMapsButton->OnClicked.RemoveDynamic(this, &UArenaMainMenu::HandleMaps);
     Super::NativeDestruct();
 }
 
@@ -78,6 +90,11 @@ void UArenaMainMenu::HandleStart()
 void UArenaMainMenu::HandleReplays()
 {
     if (IsValid(Arena)) Arena->OpenReplayLibrary();
+}
+
+void UArenaMainMenu::HandleMaps()
+{
+    if (IsValid(Arena)) Arena->OpenMapLibrary();
 }
 
 void UArenaMainMenu::HandleExit()
@@ -409,6 +426,7 @@ void AArena::HideMenus()
     if (MainMenu) MainMenu->SetVisibility(ESlateVisibility::Collapsed);
     if (MatchSetupMenu) MatchSetupMenu->SetVisibility(ESlateVisibility::Collapsed);
     if (ReplayMenu) ReplayMenu->SetVisibility(ESlateVisibility::Collapsed);
+    if (MapMenu) MapMenu->SetVisibility(ESlateVisibility::Collapsed);
     if (MatchResultMenu)
     {
         MatchResultMenu->SetVisibility(ESlateVisibility::Collapsed);
@@ -456,6 +474,26 @@ void AArena::OpenReplayLibrary()
     ReplayMenu->SetVisibility(ESlateVisibility::Visible);
     if (!ReplayMenu->IsInViewport()) ReplayMenu->AddToViewport(10);
     ReplayMenu->Refresh();
+    ApplyMenuInput();
+}
+
+void AArena::OpenMapLibrary()
+{
+    if (bMutatingMatch || MatchState == EArenaMatchState::Running ||
+        MatchState == EArenaMatchState::Countdown || MatchState == EArenaMatchState::Paused ||
+        MatchState == EArenaMatchState::Finished || !EnsureMenus()) return;
+    auto* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+    if (!PC || !PC->IsLocalController()) return;
+    if (!IsValid(MapMenu))
+    {
+        MapMenu = CreateWidget<UArenaMapMenu>(PC, UArenaMapMenu::StaticClass());
+        if (!IsValid(MapMenu)) return;
+        MapMenu->SetArena(this);
+    }
+    HideMenus();
+    MapMenu->SetVisibility(ESlateVisibility::Visible);
+    if (!MapMenu->IsInViewport()) MapMenu->AddToViewport(10);
+    MapMenu->Refresh();
     ApplyMenuInput();
 }
 
@@ -590,6 +628,71 @@ UButton* ReplayButton(UWidgetTree& Tree, UVerticalBox& Panel, const TCHAR* Text)
     Panel.AddChildToVerticalBox(Button)->SetPadding(FMargin(3));
     return Button;
 }
+
+// Identical geometry thumbnail for map and replay rows. Canvas children use
+// fixed map geometry only: no authored movable boxes, random boxes or spawns.
+UWidget* MapThumbnail(UWidgetTree& Tree, const FArenaMapConfig& Map)
+{
+    constexpr double W = 132.0, H = 100.0;
+    auto* Size = Tree.ConstructWidget<USizeBox>();
+    Size->SetWidthOverride(W);
+    Size->SetHeightOverride(H);
+    auto* Canvas = Tree.ConstructWidget<UCanvasPanel>();
+    Size->AddChild(Canvas);
+    const double Scale = FMath::Min((W - 6.0) / (Map.WidthCm + 200.0),
+                                    (H - 6.0) / (Map.HeightCm + 200.0));
+    const double X = (W - Map.WidthCm * Scale) / 2.0;
+    const double Y = (H - Map.HeightCm * Scale) / 2.0;
+    const double MW = Map.WidthCm * Scale, MH = Map.HeightCm * Scale;
+    const double T = 100.0 * Scale;
+    const auto Rect = [&Tree, Canvas](double Left, double Top, double Width, double Height, FLinearColor Color)
+    {
+        auto* Border = Tree.ConstructWidget<UBorder>();
+        Border->SetPadding(FMargin(0.0f));
+        Border->SetBrushColor(Color);
+        Border->SetVisibility(ESlateVisibility::HitTestInvisible);
+        auto* Slot = Canvas->AddChildToCanvas(Border);
+        Slot->SetPosition(FVector2D(Left, Top));
+        Slot->SetSize(FVector2D(Width, Height));
+    };
+    const FLinearColor Wall(0.45f, 0.49f, 0.54f, 1.0f);
+    const FLinearColor Cover(0.72f, 0.75f, 0.78f, 1.0f);
+    Rect(X, Y, MW, MH, FLinearColor(0.055f, 0.075f, 0.09f, 1.0f));
+    Rect(X-T, Y-T, MW+2*T, T, Wall);
+    Rect(X-T, Y+MH, MW+2*T, T, Wall);
+    Rect(X-T, Y, T, MH, Wall);
+    Rect(X+MW, Y, T, MH, Wall);
+    for (const auto& O : Map.Obstacles)
+    {
+        if (O.bMovable) continue;
+        const double Left = X + (O.Center.X - O.HalfExtent.X + Map.WidthCm/2.0) * Scale;
+        const double Top = Y + (Map.HeightCm/2.0 - O.Center.Y - O.HalfExtent.Y) * Scale;
+        Rect(Left, Top, 2.0 * O.HalfExtent.X * Scale, 2.0 * O.HalfExtent.Y * Scale, Cover);
+    }
+    return Size;
+}
+
+UWidget* MapRowContent(UWidgetTree& Tree, const FArenaMapConfig* Map, const FString& Text)
+{
+    auto* Row = Tree.ConstructWidget<UHorizontalBox>();
+    if (Map)
+    {
+        auto* Slot = Row->AddChildToHorizontalBox(MapThumbnail(Tree, *Map));
+        Slot->SetPadding(FMargin(0, 0, 10, 0));
+        Slot->SetVerticalAlignment(VAlign_Center);
+    }
+    auto* Slot = Row->AddChildToHorizontalBox(ReplayLabel(Tree, Text));
+    Slot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+    Slot->SetVerticalAlignment(VAlign_Center);
+    return Row;
+}
+
+FString MapSummary(const FArenaMapEntry& Entry)
+{
+    return FString::Printf(TEXT("%s [%s]\n%.0f x %.0f cm | Random boxes: %d\nID: %s"),
+        *Entry.Name, Entry.bBuiltIn ? TEXT("Built-in") : TEXT("Custom"),
+        Entry.Config.WidthCm, Entry.Config.HeightCm, Entry.Config.RandomBoxCount, *Entry.Id);
+}
 }
 
 void UArenaReplayEntryButton::Configure(UArenaReplayMenu* InMenu, const FString& InFilename)
@@ -702,6 +805,142 @@ void UArenaReplayMenu::HandleBack()
     if (IsValid(Arena)) Arena->OpenMainMenu();
 }
 void UArenaReplayMenu::HandleRefresh()
+{
+    Refresh();
+}
+
+
+void UArenaMapEntryButton::Configure(UArenaMapMenu* InMenu, const FString& InId)
+{
+    Menu = InMenu;
+    Id = InId;
+    OnClicked.AddUniqueDynamic(this, &UArenaMapEntryButton::HandleSelect);
+}
+
+void UArenaMapEntryButton::HandleSelect()
+{
+    if (IsValid(Menu)) Menu->Select(Id);
+}
+
+TSharedRef<SWidget> UArenaMapMenu::RebuildWidget()
+{
+    if (WidgetTree && !WidgetTree->RootWidget)
+    {
+        auto* Root = WidgetTree->ConstructWidget<UOverlay>();
+        WidgetTree->RootWidget = Root;
+        auto* Size = WidgetTree->ConstructWidget<USizeBox>();
+        Size->SetWidthOverride(760.0f);
+        auto* OverlaySlot = Root->AddChildToOverlay(Size);
+        OverlaySlot->SetHorizontalAlignment(HAlign_Center);
+        OverlaySlot->SetVerticalAlignment(VAlign_Center);
+        auto* Panel = WidgetTree->ConstructWidget<UVerticalBox>();
+        Size->AddChild(Panel);
+        Panel->AddChildToVerticalBox(ReplayLabel(*WidgetTree, TEXT("MAP LIBRARY")));
+        auto* ListSize = WidgetTree->ConstructWidget<USizeBox>();
+        ListSize->SetHeightOverride(340.0f);
+        Panel->AddChildToVerticalBox(ListSize);
+        Entries = WidgetTree->ConstructWidget<UScrollBox>();
+        ListSize->AddChild(Entries);
+        Details = ReplayLabel(*WidgetTree, TEXT("Select a map"));
+        Panel->AddChildToVerticalBox(Details);
+        Status = ReplayLabel(*WidgetTree, TEXT(""));
+        Panel->AddChildToVerticalBox(Status);
+        DeleteButton = ReplayButton(*WidgetTree, *Panel, TEXT("Delete"));
+        ConfirmDeleteButton = ReplayButton(*WidgetTree, *Panel, TEXT("Confirm deletion"));
+        auto* RefreshButton = ReplayButton(*WidgetTree, *Panel, TEXT("Refresh"));
+        auto* BackButton = ReplayButton(*WidgetTree, *Panel, TEXT("Back"));
+        DeleteButton->OnClicked.AddUniqueDynamic(this, &UArenaMapMenu::HandleDelete);
+        ConfirmDeleteButton->OnClicked.AddUniqueDynamic(this, &UArenaMapMenu::HandleConfirmDelete);
+        RefreshButton->OnClicked.AddUniqueDynamic(this, &UArenaMapMenu::HandleRefresh);
+        BackButton->OnClicked.AddUniqueDynamic(this, &UArenaMapMenu::HandleBack);
+    }
+    return Super::RebuildWidget();
+}
+
+void UArenaMapMenu::Refresh()
+{
+    if (!IsValid(Arena) || !Entries) return;
+    SelectedId.Reset();
+    Catalog.Reset();
+    Entries->ClearChildren();
+    FString Error;
+    const bool bLoaded = Arena->ListMaps(Catalog, Error);
+    if (bLoaded)
+    {
+        for (const auto& Entry : Catalog)
+        {
+            auto* Button = WidgetTree->ConstructWidget<UArenaMapEntryButton>();
+            Button->AddChild(MapRowContent(*WidgetTree, &Entry.Config, MapSummary(Entry)));
+            Button->Configure(this, Entry.Id);
+            Entries->AddChild(Button);
+        }
+        // The sandbox owns map authoring, not this read/delete library. Keep
+        // the agreed trailing + slot visible but inactive until #74 connects it.
+        auto* NewMap = WidgetTree->ConstructWidget<UButton>();
+        NewMap->AddChild(ReplayLabel(*WidgetTree, TEXT("+ New Map (Sandbox pending)")));
+        NewMap->SetIsEnabled(false);
+        Entries->AddChild(NewMap);
+        Status->SetText(FText::FromString(FString::Printf(TEXT("%d map(s) | %s"),
+            Catalog.Num(), *Arena->GetMapCatalogPath())));
+    }
+    else Status->SetText(FText::FromString(Error));
+    UpdateSelection();
+}
+
+void UArenaMapMenu::Select(const FString& Id)
+{
+    SelectedId = Id;
+    UpdateSelection();
+}
+
+void UArenaMapMenu::UpdateSelection()
+{
+    const auto* Entry = Catalog.FindByPredicate([this](const FArenaMapEntry& E) {
+        return E.Id.Equals(SelectedId, ESearchCase::CaseSensitive);
+    });
+    const bool bSelected = Entry != nullptr;
+    DeleteButton->SetVisibility(bSelected ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    ConfirmDeleteButton->SetVisibility(ESlateVisibility::Collapsed);
+    FString Reason;
+    const bool bCanDelete = Entry && IsValid(Arena) && Arena->CanDeleteMap(Entry->Id, Reason);
+    DeleteButton->SetIsEnabled(bCanDelete);
+    FString Description = Entry ? MapSummary(*Entry) : FString(TEXT("Select a map"));
+    if (Entry && !bCanDelete) Description += TEXT("\n") + Reason;
+    Details->SetText(FText::FromString(Description));
+}
+
+void UArenaMapMenu::HandleDelete()
+{
+    if (!IsValid(Arena) || SelectedId.IsEmpty()) return;
+    FString Error;
+    if (!Arena->CanDeleteMap(SelectedId, Error))
+    {
+        UpdateSelection();
+        Status->SetText(FText::FromString(Error));
+        return;
+    }
+    ConfirmDeleteButton->SetVisibility(ESlateVisibility::Visible);
+    Status->SetText(FText::FromString(FString(TEXT("Delete this map permanently? ")) + SelectedId));
+}
+
+void UArenaMapMenu::HandleConfirmDelete()
+{
+    if (!IsValid(Arena) || SelectedId.IsEmpty()) return;
+    FString Error;
+    if (Arena->DeleteMap(SelectedId, Error)) Refresh();
+    else
+    {
+        UpdateSelection();
+        Status->SetText(FText::FromString(Error));
+    }
+}
+
+void UArenaMapMenu::HandleBack()
+{
+    if (IsValid(Arena)) Arena->OpenMainMenu();
+}
+
+void UArenaMapMenu::HandleRefresh()
 {
     Refresh();
 }

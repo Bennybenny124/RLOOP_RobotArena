@@ -16,6 +16,13 @@ struct FArenaReplayEntry
 namespace ArenaReplayRepository
 {
     FString Directory();
+    // Header-only scan; a filesystem enumeration error is distinct from an empty directory.
+    bool ScanHeaders(TArray<FArenaReplayEntry>& Out, FString& Error,
+                     const FString& DirectoryOverride = FString{});
+    // Invalid/unreadable headers fail closed; even a digest-mismatched replay
+    // retains its reference by ID. No action stream is loaded.
+    bool CheckMapReferences(const FString& MapId, FString& Error,
+                            const FString& DirectoryOverride = FString{});
     void List(const FString& MapId, const rloop::MapConfig& Map, TArray<FArenaReplayEntry>& Out);
     bool Load(const FString& Filename, const FString& MapId, const rloop::MapConfig& Map,
               rloop::ReplayV1& Out, FString& Error);

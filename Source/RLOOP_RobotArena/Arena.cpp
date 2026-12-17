@@ -125,6 +125,8 @@ void AArena::EndPlay(const EEndPlayReason::Type EndPlayReason)
     if (MatchSetupMenu) MatchSetupMenu->RemoveFromParent();
     if (MatchResultMenu) MatchResultMenu->RemoveFromParent();
     if (ReplayMenu) ReplayMenu->RemoveFromParent();
+    if (MapMenu) MapMenu->RemoveFromParent();
+    MapMenu = nullptr;
     ReplayMenu = nullptr;
     MainMenu = nullptr;
     MatchSetupMenu = nullptr;
@@ -349,6 +351,66 @@ void AArena::FailStep(rloop::StepStatus Status)
         static_cast<unsigned long long>(CurrentSnapshot.tick), StepStatusName(Status));
     UE_LOG(LogTemp, Error, TEXT("%s"), *LastError);
     // Keep committed snapshots and earlier successful ticks from this advance.
+}
+
+bool AArena::ListMaps(TArray<FArenaMapEntry>& Out, FString& Error) const
+{
+    return MapRepository.List(Out, Error);
+}
+
+bool AArena::CheckMapRemovalGuard(const FString& MapId, FString& Error) const
+{
+    if (bMutatingMatch || MatchState == EArenaMatchState::Running ||
+        MatchState == EArenaMatchState::Countdown || MatchState == EArenaMatchState::Paused ||
+        (bHasSnapshot && CapturedReplayMapId.Equals(MapId, ESearchCase::CaseSensitive)))
+    {
+        Error = TEXT("Cannot delete a map used by an active match");
+        return false;
+    }
+    return ArenaReplayRepository::CheckMapReferences(MapId, Error);
+}
+
+bool AArena::CanDeleteMap(const FString& MapId, FString& Error) const
+{
+    FArenaMapEntry Entry;
+    if (!MapRepository.Find(MapId, Entry, Error)) return false;
+    if (Entry.bBuiltIn)
+    {
+        Error = TEXT("Built-in maps cannot be deleted");
+        return false;
+    }
+    return CheckMapRemovalGuard(MapId, Error);
+}
+
+bool AArena::DeleteMap(const FString& MapId, FString& Error)
+{
+    // Re-read the catalog and re-check replay headers immediately before
+    // committing deletion; the UI's enabled state is never authoritative.
+    if (!MapRepository.Delete(MapId, [this](const FString& Id, FString& Reason) {
+        return CheckMapRemovalGuard(Id, Reason);
+    }, Error)) return false;
+    if (CapturedReplayMapId.Equals(MapId, ESearchCase::CaseSensitive))
+    {
+        bHasCapturedConfig = false;
+        CapturedReplay.reset();
+    }
+    return true;
+}
+
+bool AArena::CreateMap(const FString& Name, const FArenaMapConfig& Draft, FString& OutId, FString& Error)
+{
+    OutId.Reset();
+    if (bMutatingMatch || MatchState == EArenaMatchState::Running ||
+        MatchState == EArenaMatchState::Countdown || MatchState == EArenaMatchState::Paused)
+    {
+        Error = TEXT("Cannot create a map during a match");
+        return false;
+    }
+    if (!MapRepository.Create(Name, Draft, OutId, Error)) return false;
+    if (IsValid(MapMenu) && MapMenu->IsInViewport() &&
+        MapMenu->GetVisibility() == ESlateVisibility::Visible)
+        MapMenu->Refresh();
+    return true;
 }
 
 void AArena::ListReplays(TArray<FArenaReplayEntry>& Out) const

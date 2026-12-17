@@ -40,9 +40,19 @@ Git explicitly; do not commit local replay files or catalog temporary files.
 
 ## Integration status
 
-This data-layer change provides the catalog and guarded create/delete API.
-Production menus, replay resolver and reference protection are integrated in
-subsequent changes. No sandbox UI or camera/animation changes are included.
+Manage Maps opens a native scrollable library from the main menu, with map
+name/type, dimensions, random count and a walls/fixed-cover-only thumbnail.
+Selecting a row reveals Delete and its eligibility reason; actual deletion
+requires confirmation and a fresh repository/reference check. The trailing
++ New Map slot is inactive until the sandbox editor is implemented. AArena's
+CreateMap accepts a complete draft for that editor. The active map and all
+built-in maps are protected. Replay headers in Saved/Replays are scanned by
+ID, even if their geometry digest no longer matches. An invalid/unreadable
+header or directory enumeration failure blocks custom deletion; remove the
+problem replay explicitly if it is no longer needed. No cascade deletion.
+
+The inline-map replay resolver and match selection are still pending
+catalog integration. No sandbox UI or camera/animation changes are included.
 
 Run `RLOOP.Arena.MapRepository` in UE5 Editor Automation. It uses a temporary
 catalog, tests round-trip and guarded deletion, verifies the default map hash
