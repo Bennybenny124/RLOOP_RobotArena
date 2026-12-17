@@ -108,11 +108,13 @@ AArena::AArena()
     SetRootComponent(DebugRoot);
     DebugCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("DebugCamera"));
     DebugCamera->SetupAttachment(DebugRoot);
+    DebugCamera->SetProjectionMode(ECameraProjectionMode::Perspective);
 }
 
 void AArena::BeginPlay()
 {
     Super::BeginPlay();
+    EnsureFixedPawn();
     if (bEnableGameMenus)
         OpenMainMenu();
     else
@@ -311,7 +313,11 @@ bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
     if (bEnableVisualPresentation && !Presenter.Build(*this, VisualTheme, CurrentSnapshot))
         UE_LOG(LogTemp, Warning, TEXT("Arena visual scene initialization failed: %s"), *Presenter.GetLastError());
     if (bUseCountdown && bEnableGameMenus) UpdateProductionCamera(0.0f);
-    else if (bUseDebugCamera && bFirstValidMatch) FArenaDebugPresentation::ActivateCamera(*this);
+    else if (bUseDebugCamera && bFirstValidMatch)
+    {
+        DebugCamera->SetProjectionMode(ECameraProjectionMode::Perspective);
+        FArenaDebugPresentation::ActivateCamera(*this);
+    }
     NotifyLifecycle(PreviousState, bHadScene, OldGeneration, Presenter.IsReady());
     return true;
 }
@@ -498,6 +504,7 @@ void AArena::PauseMatch()
     Accumulator = 0.0;
     PreviousSnapshot = CurrentSnapshot;
     MatchState = EArenaMatchState::Paused;
+    UpdateProductionCamera(0.0f);
     UpdateVisualPresentation();
     NotifyStateChanged(PreviousState);
 }
@@ -517,6 +524,7 @@ void AArena::ResumeMatch()
         UpdateProductionCamera(0.0f);
     }
     else MatchState = EArenaMatchState::Running;
+    UpdateProductionCamera(0.0f);
     NotifyStateChanged(PreviousState);
 }
 
@@ -797,10 +805,10 @@ void AArena::Tick(float DeltaTime)
 
     APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
     const bool bRestart = PC && PC->IsInputKeyDown(EKeys::R);
-    const bool bEscape = PC && PC->IsInputKeyDown(EKeys::Escape);
-    const bool bEscapePressed = bEscape && !bMatchEscapeHeld;
-    bMatchEscapeHeld = bEscape;
-    if (bEnableGameMenus && IsProductionMatch() && bEscapePressed)
+    const bool bPause = PC && PC->IsInputKeyDown(EKeys::P);
+    const bool bPausePressed = bPause && !bPauseKeyHeld;
+    bPauseKeyHeld = bPause;
+    if (bEnableGameMenus && IsProductionMatch() && bPausePressed)
     {
         if (MatchState == EArenaMatchState::Running) { PauseMatch(); return; }
         if (MatchState == EArenaMatchState::Paused) { ResumeMatch(); return; }

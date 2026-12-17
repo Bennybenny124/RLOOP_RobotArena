@@ -17,6 +17,8 @@
 
 class UCameraComponent;
 class ACameraActor;
+class ADefaultPawn;
+class APawn;
 class UArenaSandboxMenu;
 class UArenaMatchControls;
 class USceneComponent;
@@ -137,6 +139,20 @@ public:
     void ResumeMatch();
     UFUNCTION(BlueprintPure, Category = "Arena|Camera")
     bool CanNavigateMatchCamera() const;
+
+    // World-space transform for the default map, scaled about the arena origin.
+    // Override in BP_Arena for a custom map-size response.
+    UFUNCTION(BlueprintNativeEvent, BlueprintPure, Category = "Arena|Camera")
+    FTransform CalculateMatchCameraTransform(double WidthCm, double HeightCm) const;
+    virtual FTransform CalculateMatchCameraTransform_Implementation(double WidthCm, double HeightCm) const;
+
+    UFUNCTION(BlueprintPure, Category = "Arena|Camera")
+    ACameraActor* GetActiveMenuCamera() const;
+
+    // Called once when entering a menu background. Animate the returned
+    // camera in Blueprint Tick/Timeline; C++ never resets its transform.
+    UFUNCTION(BlueprintImplementableEvent, Category = "Arena|Camera")
+    void OnMenuCameraActivated(ACameraActor* Camera);
     UFUNCTION(BlueprintCallable, Category = "Arena|Match")
     void ExitPausedMatch();
 
@@ -262,11 +278,6 @@ private:
     UPROPERTY(EditAnywhere, Category = "Arena Menu")
     TSubclassOf<UArenaMatchSetupMenu> MatchSetupMenuClass;
 
-    // Existing custom assets may cover the arena. Opt in once their controls
-    // are placed inside the right 30% of the viewport.
-    UPROPERTY(EditAnywhere, Category = "Arena Menu")
-    bool bUseCustomSetupLayoutWithPreview = false;
-
     UPROPERTY(EditAnywhere, Category = "Arena Menu")
     TSubclassOf<UArenaMatchResultMenu> MatchResultMenuClass;
 
@@ -294,6 +305,9 @@ private:
     bool bSandboxActive = false;
     FArenaPresenter PreviewPresenter;
     bool bSetupPreviewActive = false;
+    bool bMenuBackgroundActive = false;
+    FVector2D PreviewDimensions = FVector2D(1300,1100);
+    void ShowMenuBackground();
     FString PreviewMapId, PreviewMapHash;
     int32 PreviewRoles[2] = {INDEX_NONE, INDEX_NONE};
     void ClearSetupPreview();
@@ -304,13 +318,30 @@ private:
     TObjectPtr<ACameraActor> ProductionCamera;
     UPROPERTY(Transient)
     TObjectPtr<UArenaMatchControls> MatchControls;
-    TWeakObjectPtr<AActor> PreviousProductionView;
-    FIntPoint ProductionViewport = FIntPoint::ZeroValue;
-    bool bCameraNeedsReset = true, bPerspectiveCamera = false;
-    bool bCameraOneHeld = false, bCameraTwoHeld = false;
-    bool bMatchEscapeHeld = false;
-    UPROPERTY(EditAnywhere, Category = "Arena Camera", meta = (ClampMin = "100"))
-    double SpectatorSpeedCm = 650.0;
+    // Optional placed camera for menu art/Blueprint animation. Never owned
+    // or destroyed by AArena. Fallback is a transient perspective actor.
+    UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Arena Camera", meta = (AllowPrivateAccess = "true"))
+    TObjectPtr<ACameraActor> MainMenuCamera;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena Camera", meta = (AllowPrivateAccess = "true"))
+    FTransform MenuCameraTransform = FTransform(FRotator(-38,-125,0), FVector(1250,1785,1700));
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena Camera", meta = (AllowPrivateAccess = "true", ClampMin = "5", ClampMax = "170"))
+    float MenuCameraFOV = 65.0f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena Camera", meta = (AllowPrivateAccess = "true"))
+    FTransform MatchCameraTransform = FTransform(FRotator(-55,-90,0), FVector(0,1450,2070));
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena Camera", meta = (AllowPrivateAccess = "true", ClampMin = "5", ClampMax = "170"))
+    float MatchCameraFOV = 65.0f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena Camera", meta = (AllowPrivateAccess = "true", ClampMin = "0"))
+    double MatchCameraSizeResponse = 1.0;
+    UPROPERTY(Transient)
+    TObjectPtr<ACameraActor> MenuFallbackCamera;
+    UPROPERTY(Transient)
+    TObjectPtr<ADefaultPawn> NavigationPawn;
+    TWeakObjectPtr<APawn> FixedPawn;
+    bool bCameraNeedsReset = true;
+    bool bPauseKeyHeld = false;
+    void EnsureFixedPawn();
+    void ReleaseNavigationPawn();
+    bool EnterNavigationPawn();
     UPROPERTY(EditAnywhere, Category = "Arena Menu")
     bool bShowNativeCountdown = true;
     void UpdateProductionCamera(float DeltaTime);

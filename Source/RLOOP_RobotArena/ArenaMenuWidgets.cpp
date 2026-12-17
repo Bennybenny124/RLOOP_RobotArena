@@ -446,8 +446,7 @@ bool AArena::EnsureMenus()
     auto* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
     if (!PC || !PC->IsLocalController()) return false;
     UClass* MainClass = MainMenuClass ? MainMenuClass.Get() : UArenaMainMenu::StaticClass();
-    UClass* SetupClass = bUseCustomSetupLayoutWithPreview && MatchSetupMenuClass
-        ? MatchSetupMenuClass.Get() : UArenaMatchSetupMenu::StaticClass();
+    UClass* SetupClass = MatchSetupMenuClass ? MatchSetupMenuClass.Get() : UArenaMatchSetupMenu::StaticClass();
     MainMenu = CreateWidget<UArenaMainMenu>(PC, MainClass);
     MatchSetupMenu = CreateWidget<UArenaMatchSetupMenu>(PC, SetupClass);
     if (!MainMenu || !MatchSetupMenu)
@@ -522,6 +521,7 @@ void AArena::OpenMainMenu()
         MatchState == EArenaMatchState::Countdown || MatchState == EArenaMatchState::Paused ||
         MatchState == EArenaMatchState::Finished || !EnsureMenus()) return;
     HideMenus();
+    ShowMenuBackground();
     MainMenu->SetVisibility(ESlateVisibility::Visible);
     if (!MainMenu->IsInViewport()) MainMenu->AddToViewport(10);
     ApplyMenuInput();
@@ -556,6 +556,7 @@ void AArena::OpenReplayLibrary()
         ReplayMenu->SetArena(this);
     }
     HideMenus();
+    ShowMenuBackground();
     ReplayMenu->SetVisibility(ESlateVisibility::Visible);
     if (!ReplayMenu->IsInViewport()) ReplayMenu->AddToViewport(10);
     ReplayMenu->Refresh();
@@ -576,6 +577,7 @@ void AArena::OpenMapLibrary()
         MapMenu->SetArena(this);
     }
     HideMenus();
+    ShowMenuBackground();
     MapMenu->SetVisibility(ESlateVisibility::Visible);
     if (!MapMenu->IsInViewport()) MapMenu->AddToViewport(10);
     MapMenu->Refresh();

@@ -128,14 +128,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaMatchCameraFrameTest, "RLOOP.Arena.MatchC
 
 bool FArenaMatchCameraFrameTest::RunTest(const FString&)
 {
-    for (const auto Size : {FIntPoint(1920,1080),FIntPoint(1024,768),FIntPoint(2560,1080)})
-    {
-        const auto Frame=ArenaMatchCamera::Calculate(Size);
-        const double Height=Frame.OrthoWidth*Size.Y/Size.X;
-        TestTrue(TEXT("Maximum width fits safe area"),1700.0/Frame.OrthoWidth<=0.84+1e-9);
-        TestTrue(TEXT("Maximum height fits safe area"),1500.0/Height<=0.72+1e-9);
-        TestTrue(TEXT("Centered world"),Frame.Location.X==0 && Frame.Location.Y==0);
-    }
+    const FTransform Base(FRotator(-55,-90,0),FVector(0,1450,2070));
+    const auto Default=ArenaMatchCamera::Calculate(Base,1300,1100,1.0);
+    TestTrue(TEXT("Default uses authored transform"),Default.Equals(Base));
+    const auto Larger=ArenaMatchCamera::Calculate(Base,1500,1300,1.0);
+    TestTrue(TEXT("Larger map dollies back"),Larger.GetLocation().Size()>Base.GetLocation().Size());
+    TestTrue(TEXT("Angle unchanged"),Larger.GetRotation().Equals(Base.GetRotation()));
+    TestTrue(TEXT("Zero response locks position"),ArenaMatchCamera::Calculate(Base,900,700,0).Equals(Base));
     return true;
 }
 #endif

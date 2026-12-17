@@ -2,10 +2,10 @@
 #include "ArenaMatchCamera.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
+#include "GameFramework/DefaultPawn.h"
 #include "GameFramework/PlayerController.h"
-#include "InputCoreTypes.h"
-#include "Math/RotationMatrix.h"
 
 bool AArena::HasHumanParticipant() const
 {
@@ -19,110 +19,150 @@ bool AArena::CanNavigateMatchCamera() const
          (!HasHumanParticipant() &&
           (MatchState == EArenaMatchState::Running || MatchState == EArenaMatchState::Countdown)));
 }
+FTransform AArena::CalculateMatchCameraTransform_Implementation(double WidthCm,double HeightCm) const
+{
+    return ArenaMatchCamera::Calculate(MatchCameraTransform,WidthCm,HeightCm,MatchCameraSizeResponse);
+}
+ACameraActor* AArena::GetActiveMenuCamera() const
+{
+    if (!bMenuBackgroundActive) return nullptr;
+    return IsValid(MainMenuCamera) ? MainMenuCamera.Get() : MenuFallbackCamera.Get();
+}
+
+void AArena::EnsureFixedPawn()
+{
+    auto* PC=GetWorld()?GetWorld()->GetFirstPlayerController():nullptr;
+    if (!PC || !PC->IsLocalController() || IsValid(NavigationPawn)) return;
+    // Compatibility for old level GameMode overrides: remove the legacy
+    // flying sphere instead of merely pointing the camera elsewhere.
+    if (auto* Old=Cast<ADefaultPawn>(PC->GetPawn()))
+    {
+        PC->UnPossess();
+        Old->SetActorHiddenInGame(true);
+        Old->SetActorEnableCollision(false);
+        Old->Destroy();
+    }
+    if (!PC->GetPawn())
+    {
+        FActorSpawnParameters Params;
+        Params.Owner=this;
+        Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        if (auto* Anchor=GetWorld()->SpawnActor<APawn>(APawn::StaticClass(),
+            FVector::ZeroVector,FRotator::ZeroRotator,Params))
+            PC->Possess(Anchor);
+    }
+    FixedPawn=PC->GetPawn();
+}
+
+void AArena::ReleaseNavigationPawn()
+{
+    if (!IsValid(NavigationPawn)) { NavigationPawn=nullptr; return; }
+    auto* PC=GetWorld()?GetWorld()->GetFirstPlayerController():nullptr;
+    if (PC && PC->GetPawn()==NavigationPawn.Get())
+    {
+        PC->UnPossess();
+        if (FixedPawn.IsValid()) PC->Possess(FixedPawn.Get());
+    }
+    NavigationPawn->SetActorHiddenInGame(true);
+    NavigationPawn->SetActorEnableCollision(false);
+    NavigationPawn->Destroy();
+    NavigationPawn=nullptr;
+    if (PC && PC->PlayerCameraManager) PC->PlayerCameraManager->UnlockFOV();
+    EnsureFixedPawn();
+}
+
+bool AArena::EnterNavigationPawn()
+{
+    auto* PC=GetWorld()?GetWorld()->GetFirstPlayerController():nullptr;
+    if (!PC || !PC->IsLocalController()) return false;
+    if (IsValid(NavigationPawn))
+    {
+        if (PC->GetPawn()!=NavigationPawn.Get()) PC->Possess(NavigationPawn.Get());
+        if (PC->GetViewTarget()!=NavigationPawn.Get()) PC->SetViewTarget(NavigationPawn.Get());
+        return true;
+    }
+    if (!IsValid(ProductionCamera)) return false;
+    EnsureFixedPawn();
+    FActorSpawnParameters Params;
+    Params.Owner=this;
+    Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    const FTransform View=ProductionCamera->GetActorTransform();
+    NavigationPawn=GetWorld()->SpawnActor<ADefaultPawn>(ADefaultPawn::StaticClass(),
+        View.GetLocation(),View.Rotator(),Params);
+    if (!IsValid(NavigationPawn)) return false;
+    // Stock UE movement and input bindings, no replacement navigation.
+    // Hide its sphere mesh and remove collision for unobstructed observation.
+    NavigationPawn->SetActorHiddenInGame(true);
+    NavigationPawn->SetActorEnableCollision(false);
+    PC->Possess(NavigationPawn.Get());
+    if (PC->GetPawn()!=NavigationPawn.Get())
+    {
+        ReleaseNavigationPawn();
+        return false;
+    }
+    PC->SetControlRotation(View.Rotator());
+    PC->SetViewTarget(NavigationPawn.Get());
+    if (PC->PlayerCameraManager) PC->PlayerCameraManager->SetFOV(MatchCameraFOV);
+    return true;
+}
+
 void AArena::ClearProductionCamera()
 {
+    ReleaseNavigationPawn();
     if (IsValid(ProductionCamera))
     {
-        if (auto* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
-            if (PC->GetViewTarget() == ProductionCamera.Get())
-            {
-                AActor* Previous = PreviousProductionView.Get();
-                PC->SetViewTarget(IsValid(Previous) ? Previous : this);
-            }
+        if (auto* PC=GetWorld()?GetWorld()->GetFirstPlayerController():nullptr)
+            if (PC->GetViewTarget()==ProductionCamera.Get())
+                PC->SetViewTarget(this);
         ProductionCamera->Destroy();
     }
-    ProductionCamera = nullptr;
-    PreviousProductionView.Reset();
-    ProductionViewport = FIntPoint::ZeroValue;
-    bCameraNeedsReset = true;
-    bPerspectiveCamera = bCameraOneHeld = bCameraTwoHeld = false;
+    ProductionCamera=nullptr;
+    bCameraNeedsReset=true;
 }
-void AArena::UpdateProductionCamera(float DeltaTime)
+
+void AArena::UpdateProductionCamera(float)
 {
-    if (!bEnableGameMenus || bSandboxActive || (!IsProductionMatch() && !bSetupPreviewActive)) return;
-    auto* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+    if (!bEnableGameMenus || bSandboxActive) return;
+    auto* PC=GetWorld()?GetWorld()->GetFirstPlayerController():nullptr;
     if (!PC || !PC->IsLocalController()) return;
-    int32 X=0,Y=0;
-    PC->GetViewportSize(X,Y);
-    if (X<=0 || Y<=0) return;
-    const FIntPoint Size(X,Y);
-    const bool bSetup = bSetupPreviewActive && !IsProductionMatch();
-    const auto Frame = bSetup ? ArenaSandboxCamera::Calculate(Size) : ArenaMatchCamera::Calculate(Size);
+    if (bMenuBackgroundActive && !IsProductionMatch())
+    {
+        EnsureFixedPawn();
+        if (auto* Camera=GetActiveMenuCamera())
+            if (PC->GetViewTarget()!=Camera) PC->SetViewTarget(Camera);
+        return;
+    }
+    if (!IsProductionMatch() && !bSetupPreviewActive) return;
+    const bool bFree=CanNavigateMatchCamera();
+    const double Width=IsProductionMatch()?MatchConfig.map.width:PreviewDimensions.X;
+    const double Height=IsProductionMatch()?MatchConfig.map.height:PreviewDimensions.Y;
     if (!IsValid(ProductionCamera))
     {
-        PreviousProductionView = PC->GetViewTarget();
         FActorSpawnParameters Params;
-        Params.Owner = this;
-        Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-        ProductionCamera = GetWorld()->SpawnActor<ACameraActor>(
-            ACameraActor::StaticClass(),Frame.Location,Frame.Rotation,Params);
+        Params.Owner=this;
+        Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        const auto Frame=CalculateMatchCameraTransform(Width,Height);
+        ProductionCamera=GetWorld()->SpawnActor<ACameraActor>(ACameraActor::StaticClass(),
+            Frame.GetLocation(),Frame.Rotator(),Params);
         if (!IsValid(ProductionCamera)) return;
-        bCameraNeedsReset = true;
+        bCameraNeedsReset=true;
     }
-    auto* Camera = ProductionCamera->GetCameraComponent();
-    Camera->SetConstraintAspectRatio(true);
-    Camera->SetAspectRatio(static_cast<float>(X)/Y);
-    const bool bFree = CanNavigateMatchCamera();
-    const auto Reset = [&]()
+    if (bCameraNeedsReset)
     {
-        Camera->SetProjectionMode(ECameraProjectionMode::Orthographic);
-        Camera->SetOrthoWidth(static_cast<float>(Frame.OrthoWidth));
-        ProductionCamera->SetActorLocationAndRotation(Frame.Location,Frame.Rotation);
-        bPerspectiveCamera = false;
-    };
-    if (bCameraNeedsReset || bSetup || (!bFree && MatchState != EArenaMatchState::Finished &&
-        MatchState != EArenaMatchState::Error))
-        Reset();
-    bCameraNeedsReset = false;
-    ProductionViewport = Size;
-    if (PC->GetViewTarget() != ProductionCamera.Get()) PC->SetViewTarget(ProductionCamera.Get());
-
-    const bool One = PC->IsInputKeyDown(EKeys::One);
-    const bool Two = PC->IsInputKeyDown(EKeys::Two);
-    if (bFree)
-    {
-        if (One && !bCameraOneHeld) Reset();
-        if (Two && !bCameraTwoHeld)
-        {
-            const FRotator Angle(-60,-90,0);
-            const double Dist = Frame.OrthoWidth / (2.0*FMath::Tan(FMath::DegreesToRadians(35.0)));
-            Camera->SetProjectionMode(ECameraProjectionMode::Perspective);
-            Camera->SetFieldOfView(70);
-            ProductionCamera->SetActorLocationAndRotation(-Angle.Vector()*Dist,Angle);
-            bPerspectiveCamera = true;
-        }
-        const double Dt = FMath::Clamp(static_cast<double>(DeltaTime),0.0,0.05);
-        const auto Axis = [PC](const FKey& Plus,const FKey& Minus) {
-            return double(PC->IsInputKeyDown(Plus))-double(PC->IsInputKeyDown(Minus));
-        };
-        FVector Location = ProductionCamera->GetActorLocation();
-        FRotator Rotation = ProductionCamera->GetActorRotation();
-        if (bPerspectiveCamera)
-        {
-            float MouseX=0,MouseY=0;
-            if (PC->IsInputKeyDown(EKeys::RightMouseButton)) PC->GetInputMouseDelta(MouseX,MouseY);
-            Rotation.Yaw += Axis(EKeys::Right,EKeys::Left)*90.0*Dt + MouseX*0.18;
-            Rotation.Pitch = FMath::Clamp(Rotation.Pitch + Axis(EKeys::Up,EKeys::Down)*60.0*Dt-MouseY*0.18,-89.0,15.0);
-            const FVector Forward = FRotator(0,Rotation.Yaw,0).Vector();
-            const FVector Right = FRotationMatrix(FRotator(0,Rotation.Yaw,0)).GetUnitAxis(EAxis::Y);
-            Location += (Forward*Axis(EKeys::W,EKeys::S)+Right*Axis(EKeys::D,EKeys::A)+
-                FVector::UpVector*Axis(EKeys::E,EKeys::Q)).GetClampedToMaxSize(1.0)*SpectatorSpeedCm*Dt;
-        }
-        else
-        {
-            Location += FVector(Axis(EKeys::D,EKeys::A),Axis(EKeys::S,EKeys::W),0)
-                .GetClampedToMaxSize(1.0)*SpectatorSpeedCm*Dt;
-            Camera->SetOrthoWidth(static_cast<float>(FMath::Clamp(
-                static_cast<double>(Camera->OrthoWidth)*FMath::Exp(Axis(EKeys::Q,EKeys::E)*Dt),500.0,6500.0)));
-        }
-        Location.X=FMath::Clamp(Location.X,-4500.0,4500.0);
-        Location.Y=FMath::Clamp(Location.Y,-4500.0,4500.0);
-        Location.Z=FMath::Clamp(Location.Z,100.0,8000.0);
-        ProductionCamera->SetActorLocationAndRotation(Location,Rotation);
+        const auto Frame=CalculateMatchCameraTransform(Width,Height);
+        ProductionCamera->SetActorLocationAndRotation(Frame.GetLocation(),Frame.GetRotation());
+        auto* Camera=ProductionCamera->GetCameraComponent();
+        Camera->SetProjectionMode(ECameraProjectionMode::Perspective);
+        Camera->SetConstraintAspectRatio(false);
+        Camera->SetFieldOfView(MatchCameraFOV);
+        bCameraNeedsReset=false;
     }
-    bCameraOneHeld=One;
-    bCameraTwoHeld=Two;
+    if (bFree && EnterNavigationPawn()) return;
+    ReleaseNavigationPawn();
+    EnsureFixedPawn();
+    if (PC->GetViewTarget()!=ProductionCamera.Get()) PC->SetViewTarget(ProductionCamera.Get());
 }
+
 void AArena::ExitPausedMatch()
 {
     if (bMutatingMatch || MatchState!=EArenaMatchState::Paused || !IsProductionMatch()) return;
