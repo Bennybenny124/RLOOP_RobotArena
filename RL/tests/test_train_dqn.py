@@ -396,3 +396,47 @@ def test_opponent_stats_smoke_run_records_them(tmp_path):
     assert config["opponent_stats"] == ["turret:cooldown_ms=1800"]
     assert config["resolved"]["opponent_role_stats"] == {"turret": {"cooldown_ms": 1800}}
     assert load_checkpoint(str(run / "best.pt"))[1]["opponent_role_stats"] == {"turret": {"cooldown_ms": 1800}}
+
+
+COLLECT = os.path.join(RL_DIR, "tools", "collect_demos.py")
+
+
+def test_demo_options_are_checked():
+    train = load_train_module()
+    args = train.parse_args(["--name", "x"])
+    assert args.demos is None and args.demo_ratio == 0.25 and args.demo_margin == 0.1 and args.demo_pretrain == 0
+    for bad in (["--demo-ratio", "0"], ["--demo-ratio", "1"], ["--demo-margin", "-1"], ["--demo-margin-weight", "-1"],
+                ["--demos", "d", "--demo-pretrain", "-1"], ["--demo-pretrain", "5"]):
+        with pytest.raises(SystemExit):
+            train.parse_args(["--name", "x"] + bad)
+
+
+def test_demonstrations_are_collected_and_used_by_a_smoke_run(tmp_path):
+    collected = subprocess.run(
+        [sys.executable, COLLECT, "--name", "d", "--runs-root", str(tmp_path), "--matchup", "scout_vs_tank",
+         "--decisions", "200", "--opponents", "idle=constant:0,slow=teacher", "--shares", "idle=1,slow=1",
+         "--opponent-stats", "slow:cooldown_ms=2100", "--max-ticks", "300", "--spawn", "mixed",
+         "--spawn-min-distance", "100"], capture_output=True, text=True, env=os.environ.copy(), check=True)
+    assert "slow:" in collected.stdout
+    demos = tmp_path / "demos" / "d"
+    meta = json.loads((demos / "meta.json").read_text())
+    assert meta["per_opponent"]["slow"]["stats"] == {"cooldown_ms": 2100} and meta["decisions"] >= 200
+    run_args = [sys.executable, TRAIN, "--runs-root", str(tmp_path), "--matchup", "scout_vs_tank",
+                "--opponents", "idle=constant:0", "--schedule", "0:idle=1", "--eval-target", "idle"] + SMALL_RUN
+    subprocess.run(run_args + ["--name", "with_demos", "--demos", str(demos), "--demo-pretrain", "5", "--mirror"],
+                   capture_output=True, text=True, env=os.environ.copy(), check=True)
+    run = tmp_path / "with_demos"
+    config = json.loads((run / "config.json").read_text())
+    info = config["resolved"]["demos"]
+    assert info["decisions"] == meta["decisions"] and info["pretrain"] == 5 and info["margin"] == 0.1
+    assert config["resolved"]["learner"]["demo_margin_weight"] == 1.0
+    assert load_checkpoint(str(run / "last.pt"))[1]["demos"]["sha256"] == info["sha256"]
+    records = [json.loads(line) for line in (run / "metrics.jsonl").read_text().splitlines()]
+    assert records[0]["kind"] == "pretrain" and records[0]["updates"] == 5
+    assert records[1]["kind"] == "eval" and records[1]["decisions"] == 0
+    trained = [r for r in records if r["kind"] == "train" and r["updates"] > 5]
+    assert trained and all(r["margin_loss_mean"] is not None for r in trained)
+    refused = subprocess.run(run_args[:4] + ["--matchup", "tank_vs_scout"] + run_args[6:] +
+                             ["--name", "other_matchup", "--demos", str(demos)],
+                             capture_output=True, text=True, env=os.environ.copy())
+    assert refused.returncode != 0 and "matchup" in refused.stderr and not (tmp_path / "other_matchup").exists()

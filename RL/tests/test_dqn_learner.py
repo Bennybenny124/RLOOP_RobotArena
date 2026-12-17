@@ -72,6 +72,31 @@ def test_update_uses_huber_loss_on_the_chosen_action():
     assert lrn.updates == 1
 
 
+def test_margin_loss_only_on_masked_rows_and_only_with_a_weight():
+    # Q(vec=(1,0)) = [1, 0, 2] and Q(vec=(0,1)) = [0, 3, -1]; margin 0.5.
+    #   row 0, a_E = 0: max(1, 0.5, 2.5) - 1 = 1.5     row 1, a_E = 1: max(0.5, 3, -0.5) - 3 = 0
+    #   row 2, a_E = 2 (vec (1,0)): max(1.5, 0.5, 2) - 2 = 0
+    vec = [[1.0, 0.0], [0.0, 1.0], [1.0, 0.0]]
+    b = batch(next_vec=vec, reward=[0.0, 0.0, 0.0], discount=[0.0, 0.0, 0.0], vec=vec, action=[0, 1, 2])
+    lrn = learner(True, demo_margin=0.5, demo_margin_weight=2.0)
+    with torch.no_grad():
+        q_all = lrn.online(torch.zeros(3, 2, 25, 25), torch.tensor(vec))
+    action = torch.tensor([0, 1, 2])
+    assert float(lrn.margin_loss(q_all, action, torch.tensor([1.0, 1.0, 1.0]))) == pytest.approx(0.5)
+    assert float(lrn.margin_loss(q_all, action, torch.tensor([1.0, 0.0, 0.0]))) == pytest.approx(1.5)
+    assert float(lrn.margin_loss(q_all, action, torch.tensor([0.0, 1.0, 1.0]))) == 0.0
+    assert float(lrn.margin_loss(q_all, action, torch.zeros(3))) == 0.0
+    plain = learner(True).update(dict(b))
+    assert "margin_loss" not in plain
+    no_weight = learner(True, demo_margin=0.5).update(dict(b, margin_mask=np.ones(3, np.float32)))
+    assert "margin_loss" not in no_weight and no_weight["loss"] == pytest.approx(plain["loss"])
+    stats = lrn.update(dict(b, margin_mask=np.array([1.0, 0.0, 0.0], np.float32)))
+    assert stats["margin_loss"] == pytest.approx(1.5) and stats["loss"] == pytest.approx(plain["loss"])
+    # The margin term moves the weights: Q(row 0, a_E) up, Q(row 0, a=2) down.
+    w = lrn.online.w.detach()
+    assert w[0, 0] > ONLINE_W[0][0] and w[0, 2] < ONLINE_W[0][2]
+
+
 def test_gradient_norm_is_clipped():
     lrn = learner(True, lr=1.0, grad_clip=0.1)
     lrn.optimizer = torch.optim.SGD(lrn.online.parameters(), lr=1.0)
