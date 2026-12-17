@@ -82,9 +82,9 @@ maximum including the outside 100 cm walls within the left safe region.
 It adjusts only on viewport-size changes, not draft changes; entry/exit
 uses a camera cut and restores the previous view target on exit. The level
 floor must cover at least 1500 x 1300 cm (1700 x 1500 cm with perimeter).
-No map stores a camera transform. Match setup uses the same safe area;
-production gameplay uses a centered fixed profile or free spectator camera.
-Camera blends remain follow-up polishing.
+No map stores a camera transform. The safe area is exclusive to Sandbox;
+other modes use authored perspective cameras or stock DefaultPawn navigation.
+See [match flow](playable-match-flow.md#production-camera-setup-preview-and-pause).
 
 - Apply size: 100 cm increments; if obstacles or moved spawns exist, press
   Confirm clear + resize to clear them and reset spawn points.

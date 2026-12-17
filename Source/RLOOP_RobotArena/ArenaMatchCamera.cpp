@@ -114,7 +114,7 @@ void AArena::ClearProductionCamera()
     {
         if (auto* PC=GetWorld()?GetWorld()->GetFirstPlayerController():nullptr)
             if (PC->GetViewTarget()==ProductionCamera.Get())
-                PC->SetViewTarget(this);
+                PC->SetViewTarget(FixedPawn.IsValid() ? static_cast<AActor*>(FixedPawn.Get()) : this);
         ProductionCamera->Destroy();
     }
     ProductionCamera=nullptr;

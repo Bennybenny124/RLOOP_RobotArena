@@ -2,6 +2,9 @@
 #include "../Arena.h"
 #include "../ArenaMatchSetup.h"
 #include "../ArenaMatchCamera.h"
+#include "../RloopArenaGameMode.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/DefaultPawn.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 
@@ -128,6 +131,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaMatchCameraFrameTest, "RLOOP.Arena.MatchC
 
 bool FArenaMatchCameraFrameTest::RunTest(const FString&)
 {
+    const auto* Mode=GetDefault<ARloopArenaGameMode>();
+    TestTrue(TEXT("GameMode default is inert pawn"),Mode->DefaultPawnClass.Get()==APawn::StaticClass());
+    TestFalse(TEXT("GameMode does not auto-spawn flying pawn"),Mode->DefaultPawnClass->IsChildOf(ADefaultPawn::StaticClass()));
     const FTransform Base(FRotator(-55,-90,0),FVector(0,1450,2070));
     const auto Default=ArenaMatchCamera::Calculate(Base,1300,1100,1.0);
     TestTrue(TEXT("Default uses authored transform"),Default.Equals(Base));
