@@ -42,7 +42,10 @@ bool AArena::OpenSandbox(FString& Error)
         return false;
     }
     Camera->GetCameraComponent()->SetProjectionMode(ECameraProjectionMode::Orthographic);
-    Camera->GetCameraComponent()->bConstrainAspectRatio = false;
+    // Match the real viewport aspect exactly so the projection uses the
+    // horizontal OrthoWidth regardless of the player's FOV-axis policy.
+    Camera->GetCameraComponent()->SetConstraintAspectRatio(true);
+    Camera->GetCameraComponent()->SetAspectRatio(1920.0f/1080.0f);
     Camera->GetCameraComponent()->SetOrthoWidth(static_cast<float>(Frame.OrthoWidth));
 
     HideMenus();
@@ -56,6 +59,7 @@ bool AArena::OpenSandbox(FString& Error)
     // first rendered camera frame. No camera movement on map resize/edit.
     PC->SetViewTarget(Camera);
     Menu->SetArena(this);
+    Menu->ForceVolatile(true); // NativePaint follows projection and drag state.
     Menu->AddToViewport(20);
     ApplyMenuInput();
     Menu->RefreshPreview();
@@ -76,6 +80,7 @@ void AArena::UpdateSandboxCamera()
         SandboxViewport = Size;
         const auto Frame = ArenaSandboxCamera::Calculate(Size);
         SandboxCamera->SetActorLocationAndRotation(Frame.Location, Frame.Rotation);
+        SandboxCamera->GetCameraComponent()->SetAspectRatio(static_cast<float>(X)/Y);
         SandboxCamera->GetCameraComponent()->SetOrthoWidth(static_cast<float>(Frame.OrthoWidth));
     }
     if (PC->GetViewTarget() != SandboxCamera.Get())

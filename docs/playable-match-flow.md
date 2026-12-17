@@ -4,7 +4,7 @@
 
 1. Build the Development Editor target with the editor closed (new reflected classes and UMG module dependency require a full build rather than relying on Live Coding).
 2. Open Content/Arena.umap. Select its BP_Arena actor. In Arena Menu enable Enable Game Menus; leave Main Menu Class, Match Setup Menu Class and Match Result Menu Class unset to use the native fallback layout. Keep Local PvP enabled for automatic advancement. Retain the existing visual theme and camera settings.
-3. Play in Editor or Standalone. Start Game opens setup; Manage Replays and Manage Maps open their native libraries (see [map library](map-library.md) and [replay guide](ue5-replay.md)). Exit Game uses QuitGame (in PIE it ends the play session).
+3. Play in Editor or Standalone. Start Game opens setup; Manage Replays and Manage Maps open their native libraries (see [map library](map-library.md) and [replay guide](ue5-replay.md)); + New Map opens the fixed overhead 3D sandbox. Exit Game uses QuitGame (in PIE it ends the play session).
 4. Choose a catalog map, mode and two different roles. PvP = both keyboard, PvC = Player0 keyboard and Player1 computer, CvC = both computer. Teacher selection is role-derived; computer slots also support compatible AI models. Start Match initializes the selected map and inline abilities, hides the menus and runs a three-second countdown. No countdown artwork is provided; use the query below in a BP HUD.
 
 ## Generate editable Widget Blueprints (recommended)

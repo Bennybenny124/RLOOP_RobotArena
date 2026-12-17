@@ -15,6 +15,7 @@
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Rendering/DrawElements.h"
+#include "Rendering/DrawElementTypes.h"
 
 namespace
 {
@@ -74,9 +75,9 @@ TSharedRef<SWidget> UArenaSandboxMenu::RebuildWidget()
         Scroll->AddChild(Panel);
         SandboxLabel(Tree,*Panel,TEXT("SANDBOX / NEW MAP"));
         SandboxLabel(Tree,*Panel,TEXT("Map name"));
-        Name = Tree.ConstructWidget<UEditableTextBox>();
-        Name->SetText(FText::FromString(TEXT("Custom Arena")));
-        Panel->AddChildToVerticalBox(Name)->SetPadding(FMargin(3));
+        MapName = Tree.ConstructWidget<UEditableTextBox>();
+        MapName->SetText(FText::FromString(TEXT("Custom Arena")));
+        Panel->AddChildToVerticalBox(MapName)->SetPadding(FMargin(3));
         SandboxLabel(Tree,*Panel,TEXT("Width (cm)"));
         Width = Tree.ConstructWidget<UComboBoxString>();
         for (int32 Value=ArenaMapLimits::MinWidth; Value<=ArenaMapLimits::MaxWidth; Value+=100)
@@ -305,7 +306,7 @@ void UArenaSandboxMenu::HandleRandomCount()
 }
 void UArenaSandboxMenu::HandleSave()
 {
-    if (!IsValid(Arena) || !Name || !Width || !Height) return;
+    if (!IsValid(Arena) || !MapName || !Width || !Height) return;
     // Never save a size different from the one currently shown in 3D.
     if (FCString::Atoi(*Width->GetSelectedOption()) != Draft.Get().WidthCm ||
         FCString::Atoi(*Height->GetSelectedOption()) != Draft.Get().HeightCm)
@@ -315,7 +316,7 @@ void UArenaSandboxMenu::HandleSave()
     }
     FString Error, Id;
     if (!ApplyRandomCount(Error) || !Draft.Validate(Error) ||
-        !Arena->CreateMap(Name->GetText().ToString(),Draft.Get(),Id,Error))
+        !Arena->CreateMap(MapName->GetText().ToString(),Draft.Get(),Id,Error))
     {
         SetStatus(Error);
         return;
@@ -353,8 +354,8 @@ int32 UArenaSandboxMenu::NativePaint(const FPaintArgs& Args, const FGeometry& Ge
         if (P.X<0 || Q.X<0 || P.X>=Size.X*ArenaSandboxCamera::ToolLeft ||
             Q.X>=Size.X*ArenaSandboxCamera::ToolLeft || P.Y<0 || Q.Y<0 ||
             P.Y>Size.Y || Q.Y>Size.Y) return;
-        TArray<FVector2D> Points{P,Q};
-        FSlateDrawElement::MakeLines(Elements,Base+1,Geometry.ToPaintGeometry(),Points,
+        TArray<FVector2f> Points{FVector2f(P),FVector2f(Q)};
+        FSlateDrawElement::MakeLines(Elements,Base+1,Geometry.ToPaintGeometry(),MoveTemp(Points),
             ESlateDrawEffect::None,Color,true,Thickness);
     };
     const auto Rect = [&](FVector2D Min,FVector2D Max,FLinearColor Color,float Thickness)

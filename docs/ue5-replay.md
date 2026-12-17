@@ -10,8 +10,7 @@ replay libraries share a fixed-cover/perimeter thumbnail. Built-in maps and
 custom maps referenced by replay headers cannot be deleted. Unreadable or
 incompatible headers block custom deletion until reference uncertainty is
 resolved. See [map library](map-library.md). Replay still uses the existing
-overhead camera; spectator navigation, assembly animations and the
-sandbox editor are separate work.
+overhead camera; spectator navigation and assembly animations remain separate work. Use Manage Maps > + New Map to create a new catalog map in the sandbox.
 
 ## Build and PIE verification
 

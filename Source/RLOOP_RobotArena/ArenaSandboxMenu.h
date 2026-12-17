@@ -39,7 +39,7 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<UComboBoxString> Tool;
     UPROPERTY(Transient)
-    TObjectPtr<UEditableTextBox> Name;
+    TObjectPtr<UEditableTextBox> MapName;
     UPROPERTY(Transient)
     TObjectPtr<UEditableTextBox> RandomCount;
     UPROPERTY(Transient)

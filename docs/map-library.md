@@ -44,8 +44,8 @@ Manage Maps opens a native scrollable library from the main menu, with map
 name/type, dimensions, random count and a walls/fixed-cover-only thumbnail.
 Selecting a row reveals Delete and its eligibility reason; actual deletion
 requires confirmation and a fresh repository/reference check. The trailing
-+ New Map slot is inactive until the sandbox editor is implemented. AArena's
-CreateMap accepts a complete draft for that editor. The active map and all
++ New Map slot opens the native sandbox editor. AArena's
+CreateMap accepts a complete draft and writes a new immutable entry. The active map and all
 built-in maps are protected. The repository itself scans ReplayV1 headers
 in Saved/Replays by ID, even if their geometry digest no longer matches.
 An invalid/unreadable header or directory enumeration failure blocks custom
@@ -66,9 +66,69 @@ updated.
 
 Map validation and the single-file rewrite both use Core's existing hash;
 the emitted JSON is reread before replacement to reject precision loss.
-No sandbox UI, camera policy, drop animations or preview changes are included.
+## Sandbox mode
+
+Production catalog geometry is limited to 900–1500 cm wide and 700–1300 cm
+high, in 100 cm steps. These bounds apply to catalog loads and creates,
+not headless Core or inline Debug. A map already outside the bounds must
+be corrected by making a new identity; never alter a referenced map's
+geometry or digest. The default map stays unchanged.
+
+Manage Maps > + New Map opens a fresh empty 1300 x 1100 cm draft with
+three random boxes and centered-cell spawn markers. The same level, permanent
+floor and visual theme are used. The right-hand scrollable toolbar reserves
+30% of the viewport. A separate fixed orthographic camera frames the global
+maximum including the outside 100 cm walls within the left safe region.
+It adjusts only on viewport-size changes, not draft changes; entry/exit
+uses a camera cut and restores the previous view target on exit. The level
+floor must cover at least 1500 x 1300 cm (1700 x 1500 cm with perimeter).
+No map stores a camera transform. The other production camera profiles
+and camera blends are follow-up work.
+
+- Apply size: 100 cm increments; if obstacles or moved spawns exist, press
+  Confirm clear + resize to clear them and reset spawn points.
+- Fixed cover: press and drag on the ground grid, release to commit one
+  rectangular Core obstacle (one 100 cm tile instance per selected cell).
+  Green/red outline shows candidate validity; releasing outside cancels.
+- Movable box: click a grid cell center; places one 80 cm box.
+- Spawn P0/P1: click a grid cell center; blue/red 50 cm markers.
+- Erase: click inside an authored obstacle to remove the entire obstacle.
+  The perimeter is automatic and cannot be erased.
+- Random boxes: enter an integer and apply, or save to apply the value.
+  No randomly generated objects or seed during editing.
+- Save new map: validates geometry, count, grid, non-overlap, free area,
+  name and applied size; writes a new GUID to the tracked JSON catalog.
+  Invalid edits preserve the previous valid draft. Random placement can
+  still fail for a particular seed at match start. Cancel discards the draft.
+  Existing maps are never opened for editing.
+
+The draft reuses FArenaMapRepository::ValidateDraft. Core validation uses
+a temporary zero-random configuration only; the active match is not reset
+or stepped. FArenaPresenter::BuildMapPreview shares the wall/cover path
+without robot actors, with a separate preview instance and no live scene
+callbacks. Slate draws the grid, markers, obstacle outlines and drag
+selection (also available in packaged builds). Rebuild only after committed
+geometry edits; cleanup on exit/EndPlay preserves the level floor. If
+assets are missing, a preview error is shown and geometry outlines remain.
+The gameplay setup preview can reuse BuildMapPreview later; it is not yet
+wired to map/robot selection. Drop animation and spectator camera policy
+remain separate polishing work.
+
+### Manual acceptance
+
+- Enter and cancel; no catalog write, match snapshot or controller tick.
+- Resize minimum/maximum, odd/even grids, confirm clearing, and resize the
+  window: all walls fit the left safe area and pointer/outline alignment
+  holds. Check actual floor coverage and art.
+- Drag both directions, overlap a spawn/cover (reject), release outside,
+  click place a box, move a spawn, erase the whole fixed rectangle.
+- Save, return to list, start a match on the new map, record/watch replay,
+  verify deletion blocked until its replay is deleted, relaunch and reload.
+- Repeat in standalone/packaged Win64; verify writable catalog, UI mouse
+  capture, projection, camera restoration and no stale preview actors.
+
 
 Run `RLOOP.Arena.MapRepository` in UE5 Editor Automation. It uses a temporary
 catalog, tests round-trip and uncertain-header deletion protection, verifies the default map hash
 against Core and rejects invalid/corrupt data without overwriting the file.
-Run RLOOP.Arena.ReplayLifecycle and RLOOP.Arena.MenuLayout as well. ReplayLifecycle uses an isolated catalog and replay directory and checks selection, cross-map playback, actual reference protection and deletion after the last replay is removed. Packaged write permissions and UE5 compilation still require local verification.
+Run RLOOP.Arena.SandboxDraft, RLOOP.Arena.SandboxCamera, RLOOP.Arena.SnapshotPresenter, RLOOP.Arena.ReplayLifecycle and RLOOP.Arena.MenuLayout as well. ReplayLifecycle uses an isolated catalog and replay directory and checks selection, cross-map playback, actual reference protection and deletion after the last replay is removed. Packaged write permissions and UE5 compilation still require local verification.
