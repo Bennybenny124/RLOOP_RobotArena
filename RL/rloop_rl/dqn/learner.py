@@ -18,6 +18,8 @@ class LearnerConfig:
     grad_clip: float = 10.0      # max global gradient norm
     target_update: int = 2000    # gradient steps between hard target syncs
     batch_size: int = 256
+    demo_margin: float = 0.0         # large-margin loss on demonstration samples (DQfD); 0 weight disables it
+    demo_margin_weight: float = 0.0
 
     def to_dict(self):
         return asdict(self)
@@ -84,11 +86,30 @@ class DQNLearner:
             bootstrap = next_q.max(dim=1).values
         return batch["reward"].float() + batch["discount"].float() * bootstrap
 
+    def margin_loss(self, q_all: torch.Tensor, action: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        """DQfD large-margin loss, mean over the rows with ``mask`` > 0 (0 if there are none):
+        max_a [Q(s, a) + margin * (a != a_E)] - Q(s, a_E), where a_E is the batch action."""
+        rows = mask > 0
+        if not bool(rows.any()):
+            return q_all.new_zeros(())
+        q, a = q_all[rows], action[rows].long()
+        bonus = torch.full_like(q, float(self.config.demo_margin))
+        bonus.scatter_(1, a.unsqueeze(1), 0.0)
+        return ((q + bonus).max(dim=1).values - q.gather(1, a.unsqueeze(1)).squeeze(1)).mean()
+
     def update(self, batch: Dict[str, np.ndarray]) -> Dict[str, float]:
+        """One gradient step: Huber TD loss on every row, plus ``demo_margin_weight`` times the
+        margin loss on the rows of ``batch["margin_mask"]`` when the batch has that key."""
         b = batch_to_tensors(batch, self.device)
         target = self.targets(b)
-        q = self.online(b["probe"], b["vec"]).gather(1, b["action"].long().unsqueeze(1)).squeeze(1)
-        loss = nn.functional.huber_loss(q, target, delta=self.config.huber_delta)
+        q_all = self.online(b["probe"], b["vec"])
+        q = q_all.gather(1, b["action"].long().unsqueeze(1)).squeeze(1)
+        td_loss = nn.functional.huber_loss(q, target, delta=self.config.huber_delta)
+        loss = td_loss
+        margin = None
+        if "margin_mask" in b and self.config.demo_margin_weight > 0:
+            margin = self.margin_loss(q_all, b["action"], b["margin_mask"])
+            loss = td_loss + self.config.demo_margin_weight * margin
         self.optimizer.zero_grad(set_to_none=True)
         loss.backward()
         grad_norm = nn.utils.clip_grad_norm_(self.online.parameters(), self.config.grad_clip)
@@ -96,7 +117,10 @@ class DQNLearner:
         self.updates += 1
         if self.updates % self.config.target_update == 0:
             self.sync_target()
-        return {"loss": float(loss.detach()), "q_mean": float(q.detach().mean()), "grad_norm": float(grad_norm)}
+        out = {"loss": float(td_loss.detach()), "q_mean": float(q.detach().mean()), "grad_norm": float(grad_norm)}
+        if margin is not None:
+            out["margin_loss"] = float(margin.detach())
+        return out
 
     def sync_target(self) -> None:
         self.target.load_state_dict(self.online.state_dict())
