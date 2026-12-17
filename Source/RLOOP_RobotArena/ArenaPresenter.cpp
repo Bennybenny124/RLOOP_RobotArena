@@ -2,6 +2,7 @@
 #include "ArenaVisualLayout.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include <utility>
 
 namespace
 {
@@ -88,10 +89,30 @@ AArenaVisualActor* FArenaPresenter::Spawn(AActor& Owner, TSubclassOf<AArenaVisua
 bool FArenaPresenter::Build(AActor& Owner, const FArenaVisualTheme& Theme,
                              const rloop::WorldStateV3& Snapshot)
 {
-    Clear();
     if (Snapshot.result == rloop::MatchResult::NotStarted)
         return Fail(TEXT("No committed match snapshot."));
+    return BuildInternal(Owner, Theme, Snapshot, true);
+}
 
+bool FArenaPresenter::BuildMapPreview(AActor& Owner, const FArenaVisualTheme& Theme,
+                                      const FArenaMapConfig& Map)
+{
+    FString Error;
+    rloop::MapConfig Geometry;
+    if (!Map.ToCore(Geometry, Error)) return Fail(Error);
+    // A presentation-only geometry carrier, never passed to Core or published
+    // as an authoritative snapshot. Authored obstacle order is retained.
+    rloop::WorldStateV3 Preview;
+    Preview.width = Geometry.width;
+    Preview.height = Geometry.height;
+    Preview.obstacles = std::move(Geometry.obstacles);
+    return BuildInternal(Owner, Theme, Preview, false);
+}
+
+bool FArenaPresenter::BuildInternal(AActor& Owner, const FArenaVisualTheme& Theme,
+                                     const rloop::WorldStateV3& Snapshot, bool bIncludeRobots)
+{
+    Clear();
     FArenaVisualTileLayout Layout;
     FString Error;
     if (!ArenaVisualLayout::TryBuildArenaLayout(Snapshot.width, Snapshot.height, Layout, Error))
@@ -124,7 +145,7 @@ bool FArenaPresenter::Build(AActor& Owner, const FArenaVisualTheme& Theme,
         return Fail(FString::Printf(TEXT("Scene needs %lld tile instances; presentation limit is %lld."),
             static_cast<long long>(Total), static_cast<long long>(MaxTileInstances)));
 
-    for (const auto& Robot : Snapshot.robots)
+    if (bIncludeRobots) for (const auto& Robot : Snapshot.robots)
         if (!ArenaVisualLayout::MatchesFootprint(FVector2D(Robot.halfExtent * 2.0, Robot.halfExtent * 2.0), RobotFootprint))
             return Fail(TEXT("Robot visual footprint must be 50 x 50 cm."));
 
@@ -149,7 +170,7 @@ bool FArenaPresenter::Build(AActor& Owner, const FArenaVisualTheme& Theme,
     if (!CheckClass(Theme.WallTile, TileFootprint, TEXT("Wall Tile"), true) ||
         !CheckClass(Theme.WallCorner, TileFootprint, TEXT("Wall Corner"), true))
         return Fail(Error);
-    for (int32 Slot = 0; Slot < 2; ++Slot)
+    if (bIncludeRobots) for (int32 Slot = 0; Slot < 2; ++Slot)
         if (!CheckClass(RobotClass(Theme, Snapshot.robots[Slot].type).Get(), RobotFootprint,
                         Slot == 0 ? TEXT("Player 0 robot") : TEXT("Player 1 robot")))
             return Fail(Error);
@@ -202,7 +223,7 @@ bool FArenaPresenter::Build(AActor& Owner, const FArenaVisualTheme& Theme,
         Obstacles.Add(Obstacle.id, Visual);
     }
 
-    for (int32 Slot = 0; Slot < 2; ++Slot)
+    if (bIncludeRobots) for (int32 Slot = 0; Slot < 2; ++Slot)
     {
         const auto& Robot = Snapshot.robots[Slot];
         const FString Label = FString::Printf(TEXT("Player %d robot"), Slot);

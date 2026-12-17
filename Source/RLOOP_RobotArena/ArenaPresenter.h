@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "ArenaVisualActor.h"
 #include "CoreTypes.h"
+#include "ArenaMapConfig.h"
 #include "ArenaPresenter.generated.h"
 
 // Hard class references: assign authored BP children on Arena or BP_Arena.
@@ -33,6 +34,9 @@ class RLOOP_ROBOTARENA_API FArenaPresenter
 {
 public:
     bool Build(AActor& Owner, const FArenaVisualTheme& Theme, const rloop::WorldStateV3& Snapshot);
+    // Geometry-only preview. No authoritative match, seed, random boxes or
+    // robot actors. The sandbox supplies colored spawn markers separately.
+    bool BuildMapPreview(AActor& Owner, const FArenaVisualTheme& Theme, const FArenaMapConfig& Map);
     // Dynamic visuals receive positions only; rotation/scale are not driven here.
     void Update(const rloop::WorldStateV3& Previous, const rloop::WorldStateV3& Current, double Alpha);
     void Clear();
@@ -53,6 +57,8 @@ private:
     bool bReady = false;
     FString LastError;
 
+    bool BuildInternal(AActor& Owner, const FArenaVisualTheme& Theme,
+                       const rloop::WorldStateV3& Layout, bool bIncludeRobots);
     AArenaVisualActor* Spawn(AActor& Owner, TSubclassOf<AArenaVisualActor> Class,
                              FVector2D Center, const FString& Label);
     bool Fail(const FString& Error);
