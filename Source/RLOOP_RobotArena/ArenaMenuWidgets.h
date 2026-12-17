@@ -306,10 +306,27 @@ private:
     TObjectPtr<UTextBlock> Countdown;
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> Hint;
+};
+
+UCLASS(Blueprintable)
+class RLOOP_ROBOTARENA_API UArenaPauseMenu : public UUserWidget
+{
+    GENERATED_BODY()
+public:
+    void SetArena(AArena* InArena) { Arena=InArena; }
+protected:
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Menu")
+    TObjectPtr<UButton> ContinueButton;
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Menu")
+    TObjectPtr<UButton> QuitButton;
+    virtual TSharedRef<SWidget> RebuildWidget() override;
+    virtual void NativeConstruct() override;
+    virtual void NativeDestruct() override;
+private:
     UPROPERTY(Transient)
-    TObjectPtr<UVerticalBox> PausePanel;
+    TObjectPtr<AArena> Arena;
     UFUNCTION()
     void HandleContinue();
     UFUNCTION()
-    void HandleExit();
+    void HandleQuit();
 };

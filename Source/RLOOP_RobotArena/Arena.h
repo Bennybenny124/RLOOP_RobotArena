@@ -21,6 +21,7 @@ class ADefaultPawn;
 class APawn;
 class UArenaSandboxMenu;
 class UArenaMatchControls;
+class UArenaPauseMenu;
 class USceneComponent;
 class UArenaMainMenu;
 class UArenaMatchSetupMenu;
@@ -281,6 +282,12 @@ private:
     UPROPERTY(EditAnywhere, Category = "Arena Menu")
     TSubclassOf<UArenaMatchResultMenu> MatchResultMenuClass;
 
+    UPROPERTY(EditAnywhere, Category = "Arena Menu")
+    TSubclassOf<UArenaPauseMenu> PauseMenuClass;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UArenaPauseMenu> PauseMenu;
+
     UPROPERTY(Transient)
     TObjectPtr<UArenaMainMenu> MainMenu;
 
@@ -339,6 +346,7 @@ private:
     TWeakObjectPtr<APawn> FixedPawn;
     bool bCameraNeedsReset = true;
     bool bPauseKeyHeld = false;
+    bool bCameraShuttingDown = false;
     void EnsureFixedPawn();
     void ReleaseNavigationPawn();
     bool EnterNavigationPawn();

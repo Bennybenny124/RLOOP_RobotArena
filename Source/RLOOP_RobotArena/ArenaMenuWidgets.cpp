@@ -1077,34 +1077,72 @@ TSharedRef<SWidget> UArenaMatchControls::RebuildWidget()
         Hint->SetAutoWrapText(true);
         Hint->SetVisibility(ESlateVisibility::HitTestInvisible);
         Place(Hint,FAnchors(0.08f,0.88f,0.92f,0.99f));
-        PausePanel=WidgetTree->ConstructWidget<UVerticalBox>();
-        Place(PausePanel,FAnchors(0.76f,0.02f,0.98f,0.20f));
-        PausePanel->AddChildToVerticalBox(ReplayLabel(*WidgetTree,TEXT("PAUSED")));
-        ReplayButton(*WidgetTree,*PausePanel,TEXT("Continue"))->OnClicked.AddUniqueDynamic(this,&UArenaMatchControls::HandleContinue);
-        ReplayButton(*WidgetTree,*PausePanel,TEXT("Exit match"))->OnClicked.AddUniqueDynamic(this,&UArenaMatchControls::HandleExit);
-        PausePanel->SetVisibility(ESlateVisibility::Collapsed);
     }
     return Super::RebuildWidget();
 }
 void UArenaMatchControls::Refresh(bool bShowCountdown)
 {
-    if (!IsValid(Arena) || !Countdown || !PausePanel || !Hint) return;
+    if (!IsValid(Arena) || !Countdown || !Hint) return;
     const auto State=Arena->GetMatchState();
     const bool bCount=State==EArenaMatchState::Countdown && bShowCountdown;
     Countdown->SetVisibility(bCount?ESlateVisibility::HitTestInvisible:ESlateVisibility::Collapsed);
     if (bCount) Countdown->SetText(FText::AsNumber(FMath::Max(1,FMath::CeilToInt(Arena->GetCountdownRemainingSeconds()))));
-    PausePanel->SetVisibility(State==EArenaMatchState::Paused?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);
-    Hint->SetText(FText::FromString(Arena->CanNavigateMatchCamera()
-        ? TEXT("WASD move | Q/E zoom or height | 1 overhead | 2 perspective | arrows / RMB look | Esc pause / continue")
-        : TEXT("Esc: pause")));
+    Hint->SetText(FText::FromString(TEXT("P: pause")));
 }
-void UArenaMatchControls::HandleContinue() { if (IsValid(Arena)) Arena->ResumeMatch(); }
-void UArenaMatchControls::HandleExit() { if (IsValid(Arena)) Arena->ExitPausedMatch(); }
+TSharedRef<SWidget> UArenaPauseMenu::RebuildWidget()
+{
+    if (WidgetTree && !WidgetTree->RootWidget)
+    {
+        ArenaMenuLayout::BuildPause(*WidgetTree);
+        ContinueButton=Cast<UButton>(WidgetTree->FindWidget(TEXT("ContinueButton")));
+        QuitButton=Cast<UButton>(WidgetTree->FindWidget(TEXT("QuitButton")));
+    }
+    return Super::RebuildWidget();
+}
+void UArenaPauseMenu::NativeConstruct()
+{
+    Super::NativeConstruct();
+    if (ContinueButton) ContinueButton->OnClicked.AddUniqueDynamic(this,&UArenaPauseMenu::HandleContinue);
+    if (QuitButton) QuitButton->OnClicked.AddUniqueDynamic(this,&UArenaPauseMenu::HandleQuit);
+}
+void UArenaPauseMenu::NativeDestruct()
+{
+    if (ContinueButton) ContinueButton->OnClicked.RemoveDynamic(this,&UArenaPauseMenu::HandleContinue);
+    if (QuitButton) QuitButton->OnClicked.RemoveDynamic(this,&UArenaPauseMenu::HandleQuit);
+    Super::NativeDestruct();
+}
+void UArenaPauseMenu::HandleContinue() { if (IsValid(Arena)) Arena->ResumeMatch(); }
+void UArenaPauseMenu::HandleQuit() { if (IsValid(Arena)) Arena->ExitPausedMatch(); }
 void AArena::SyncMatchControls()
 {
+    const bool bPaused=bEnableGameMenus && IsProductionMatch() && MatchState==EArenaMatchState::Paused;
+    if (!bPaused)
+    {
+        if (PauseMenu) PauseMenu->RemoveFromParent();
+        PauseMenu=nullptr;
+    }
+    else
+    {
+        auto* PC=GetWorld()?GetWorld()->GetFirstPlayerController():nullptr;
+        if (PC && PC->IsLocalController())
+        {
+            if (!IsValid(PauseMenu))
+            {
+                UClass* Class=PauseMenuClass ? PauseMenuClass.Get() : UArenaPauseMenu::StaticClass();
+                PauseMenu=CreateWidget<UArenaPauseMenu>(PC,Class);
+                if (!IsValid(PauseMenu) && Class!=UArenaPauseMenu::StaticClass())
+                    PauseMenu=CreateWidget<UArenaPauseMenu>(PC,UArenaPauseMenu::StaticClass());
+                if (IsValid(PauseMenu))
+                {
+                    PauseMenu->SetArena(this);
+                    PauseMenu->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+                }
+            }
+            if (IsValid(PauseMenu) && !PauseMenu->IsInViewport()) PauseMenu->AddToViewport(90);
+        }
+    }
     const bool bVisible=bEnableGameMenus && IsProductionMatch() &&
-        (MatchState==EArenaMatchState::Countdown || MatchState==EArenaMatchState::Running ||
-         MatchState==EArenaMatchState::Paused);
+        (MatchState==EArenaMatchState::Countdown || MatchState==EArenaMatchState::Running);
     if (!bVisible)
     {
         if (MatchControls) MatchControls->RemoveFromParent();

@@ -35,6 +35,10 @@ bool FArenaMenuLayoutTest::RunTest(const FString&)
     TestNotNull(TEXT("ResultText"), Cast<UTextBlock>(Result->FindWidget(TEXT("ResultText"))));
     TestNotNull(TEXT("RestartButton"), Cast<UButton>(Result->FindWidget(TEXT("RestartButton"))));
     TestNotNull(TEXT("ExitMatchButton"), Cast<UButton>(Result->FindWidget(TEXT("ExitMatchButton"))));
+    UWidgetTree* Pause = NewObject<UWidgetTree>();
+    ArenaMenuLayout::BuildPause(*Pause);
+    TestNotNull(TEXT("ContinueButton"), Cast<UButton>(Pause->FindWidget(TEXT("ContinueButton"))));
+    TestNotNull(TEXT("QuitButton"), Cast<UButton>(Pause->FindWidget(TEXT("QuitButton"))));
     return true;
 }
 #endif

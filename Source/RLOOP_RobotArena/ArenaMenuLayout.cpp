@@ -13,6 +13,8 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Border.h"
 #include "Components/ScrollBox.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 
 namespace ArenaMenuLayout
 {
@@ -70,7 +72,7 @@ void BuildMain(UWidgetTree& Tree)
 
 void BuildSetup(UWidgetTree& Tree)
 {
-    // Match setup and Sandbox share the same left-side camera safe area.
+    // Default layout only; custom WBP layouts can freely position controls.
     auto* Root = Tree.ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("MenuRoot"));
     Tree.RootWidget = Root;
     Root->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
@@ -114,5 +116,32 @@ void BuildResult(UWidgetTree& Tree)
     AddText(Tree, Panel, TEXT("ResultText"), TEXT("Match Finished"))->SetAutoWrapText(true);
     AddButton(Tree, Panel, TEXT("RestartButton"), TEXT("Restart"));
     AddButton(Tree, Panel, TEXT("ExitMatchButton"), TEXT("Exit Match"));
+}
+
+void BuildPause(UWidgetTree& Tree)
+{
+    auto* Root=Tree.ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(),TEXT("PauseRoot"));
+    Tree.RootWidget=Root;
+    Root->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    auto* Row=Tree.ConstructWidget<UHorizontalBox>();
+    Row->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    auto* Slot=Root->AddChildToCanvas(Row);
+    Slot->SetAnchors(FAnchors(0.5f,1.0f));
+    Slot->SetAlignment(FVector2D(0.5,1.0));
+    Slot->SetOffsets(FMargin(0,-24,0,0));
+    Slot->SetAutoSize(true);
+    const auto Add=[&](FName Name,const TCHAR* Caption)
+    {
+        auto* Button=Tree.ConstructWidget<UButton>(UButton::StaticClass(),Name);
+#if WITH_EDITORONLY_DATA
+        Button->bIsVariable=true;
+#endif
+        auto* Label=Tree.ConstructWidget<UTextBlock>();
+        Label->SetText(FText::FromString(Caption));
+        Button->AddChild(Label);
+        Row->AddChildToHorizontalBox(Button)->SetPadding(FMargin(8,4));
+    };
+    Add(TEXT("ContinueButton"),TEXT("Continue"));
+    Add(TEXT("QuitButton"),TEXT("Quit"));
 }
 }

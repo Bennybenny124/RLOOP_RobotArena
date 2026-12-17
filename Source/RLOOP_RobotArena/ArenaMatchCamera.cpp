@@ -31,6 +31,7 @@ ACameraActor* AArena::GetActiveMenuCamera() const
 
 void AArena::EnsureFixedPawn()
 {
+    if (bCameraShuttingDown) return;
     auto* PC=GetWorld()?GetWorld()->GetFirstPlayerController():nullptr;
     if (!PC || !PC->IsLocalController() || IsValid(NavigationPawn)) return;
     // Compatibility for old level GameMode overrides: remove the legacy
@@ -61,7 +62,7 @@ void AArena::ReleaseNavigationPawn()
     if (PC && PC->GetPawn()==NavigationPawn.Get())
     {
         PC->UnPossess();
-        if (FixedPawn.IsValid()) PC->Possess(FixedPawn.Get());
+        if (!bCameraShuttingDown && FixedPawn.IsValid()) PC->Possess(FixedPawn.Get());
     }
     NavigationPawn->SetActorHiddenInGame(true);
     NavigationPawn->SetActorEnableCollision(false);

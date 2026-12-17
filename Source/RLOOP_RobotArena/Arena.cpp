@@ -123,11 +123,14 @@ void AArena::BeginPlay()
 
 void AArena::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    bCameraShuttingDown=true;
     CloseSandboxSession(false);
     ClearSetupPreview();
     ClearProductionCamera();
     if (MatchControls) MatchControls->RemoveFromParent();
     MatchControls = nullptr;
+    if (PauseMenu) PauseMenu->RemoveFromParent();
+    PauseMenu = nullptr;
     if (MainMenu) MainMenu->RemoveFromParent();
     if (MatchSetupMenu) MatchSetupMenu->RemoveFromParent();
     if (MatchResultMenu) MatchResultMenu->RemoveFromParent();
