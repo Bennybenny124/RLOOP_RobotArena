@@ -276,6 +276,8 @@ private:
 
     TArray<FArenaMapEntry> Catalog;
     FString SelectedId;
+    UFUNCTION()
+    void HandleNewMap();
     void UpdateSelection();
     UFUNCTION()
     void HandleDelete();

@@ -16,6 +16,8 @@
 #include "Arena.generated.h"
 
 class UCameraComponent;
+class ACameraActor;
+class UArenaSandboxMenu;
 class USceneComponent;
 class UArenaMainMenu;
 class UArenaMatchSetupMenu;
@@ -74,6 +76,18 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "Arena|Map")
     void OpenMapLibrary();
+
+    UFUNCTION(BlueprintCallable, Category = "Arena|Map")
+    bool OpenSandbox(FString& Error);
+
+    UFUNCTION(BlueprintCallable, Category = "Arena|Map")
+    void CloseSandbox();
+
+    UFUNCTION(BlueprintPure, Category = "Arena|Map")
+    bool IsSandboxActive() const { return bSandboxActive; }
+
+    // Presentation-only preview; never updates the committed match snapshot.
+    bool RefreshMapPreview(const FArenaMapConfig& Map, FString& Error);
 
     bool ListMaps(TArray<FArenaMapEntry>& Out, FString& Error) const;
     bool CanDeleteMap(const FString& MapId, FString& Error) const;
@@ -259,6 +273,17 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UArenaMapMenu> MapMenu;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UArenaSandboxMenu> SandboxMenu;
+    UPROPERTY(Transient)
+    TObjectPtr<ACameraActor> SandboxCamera;
+    TWeakObjectPtr<AActor> PreSandboxViewTarget;
+    FIntPoint SandboxViewport = FIntPoint::ZeroValue;
+    bool bSandboxActive = false;
+    FArenaPresenter PreviewPresenter;
+    void UpdateSandboxCamera();
+    void CloseSandboxSession(bool bRestoreCamera = true);
 
     FArenaMapRepository MapRepository;
     // Empty in production; automation isolates local replay files.

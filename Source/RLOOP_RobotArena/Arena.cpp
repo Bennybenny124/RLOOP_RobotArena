@@ -121,6 +121,7 @@ void AArena::BeginPlay()
 
 void AArena::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    CloseSandboxSession(false);
     if (MainMenu) MainMenu->RemoveFromParent();
     if (MatchSetupMenu) MatchSetupMenu->RemoveFromParent();
     if (MatchResultMenu) MatchResultMenu->RemoveFromParent();
@@ -143,7 +144,7 @@ bool AArena::StartMatch()
 
 bool AArena::StartMatchWithConfig(const FArenaMapConfig& Map, const FRobotAbilitySet& Abilities)
 {
-    if (bMutatingMatch) return false;
+    if (bSandboxActive || bMutatingMatch) return false;
     TGuardValue<bool> Mutation(bMutatingMatch, true);
     rloop::ArenaConfig Config;
     FString Error;
@@ -157,7 +158,7 @@ bool AArena::StartMatchWithConfig(const FArenaMapConfig& Map, const FRobotAbilit
 
 bool AArena::StartConfiguredMatch(const FArenaMatchSetup& Setup)
 {
-    if (bMutatingMatch || MatchState == EArenaMatchState::Running ||
+    if (bSandboxActive || bMutatingMatch || MatchState == EArenaMatchState::Running ||
         MatchState == EArenaMatchState::Countdown || MatchState == EArenaMatchState::Paused)
         return false;
     TGuardValue<bool> Mutation(bMutatingMatch, true);
@@ -190,7 +191,7 @@ bool AArena::StartConfiguredMatch(const FArenaMatchSetup& Setup)
 
 bool AArena::RestartMatch()
 {
-    if (bMutatingMatch) return false;
+    if (bSandboxActive || bMutatingMatch) return false;
     TGuardValue<bool> Mutation(bMutatingMatch, true);
     if (!bHasCapturedConfig)
         return FailStart(TEXT("No successfully captured match configuration"));
@@ -434,7 +435,7 @@ bool AArena::DeleteReplay(const FString& Filename, FString& Error)
 
 bool AArena::StartReplay(const FString& Filename)
 {
-    if (bMutatingMatch || MatchState == EArenaMatchState::Running ||
+    if (bSandboxActive || bMutatingMatch || MatchState == EArenaMatchState::Running ||
         MatchState == EArenaMatchState::Countdown || MatchState == EArenaMatchState::Paused) return false;
     TGuardValue<bool> Mutation(bMutatingMatch, true);
     TArray<FArenaMapEntry> Maps;
@@ -507,7 +508,7 @@ void AArena::ResumeMatch()
 
 void AArena::StopMatch()
 {
-    if (bMutatingMatch) return;
+    if (bSandboxActive || bMutatingMatch) return;
     TGuardValue<bool> Mutation(bMutatingMatch, true);
     const auto PreviousState = MatchState;
     const bool bHadScene = Presenter.IsReady();
@@ -678,7 +679,7 @@ bool AArena::RequiresKeyboard() const
 
 void AArena::AdvanceMatch(double DeltaTime, const rloop::ActionsV2& LocalActions)
 {
-    if (bMutatingMatch) return;
+    if (bSandboxActive || bMutatingMatch) return;
     TGuardValue<bool> Mutation(bMutatingMatch, true);
     const auto PreviousState = MatchState;
     ClearFrame();
@@ -773,6 +774,11 @@ void AArena::UpdateVisualPresentation()
 void AArena::Tick(float DeltaTime)
 {
     Super::Tick(DeltaTime);
+    if (bSandboxActive)
+    {
+        UpdateSandboxCamera();
+        return; // no live-match input, restart, controller or simulation ticks
+    }
     DebugPresentation.Update(DeltaTime);
 
     APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;

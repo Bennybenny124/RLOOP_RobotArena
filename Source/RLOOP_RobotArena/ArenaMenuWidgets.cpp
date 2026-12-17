@@ -493,6 +493,7 @@ void AArena::ApplyGameplayInput()
 
 void AArena::HideMenus()
 {
+    CloseSandboxSession();
     if (MainMenu) MainMenu->SetVisibility(ESlateVisibility::Collapsed);
     if (MatchSetupMenu) MatchSetupMenu->SetVisibility(ESlateVisibility::Collapsed);
     if (ReplayMenu) ReplayMenu->SetVisibility(ESlateVisibility::Collapsed);
@@ -948,11 +949,9 @@ void UArenaMapMenu::Refresh()
             Button->Configure(this, Entry.Id);
             Entries->AddChild(Button);
         }
-        // The sandbox owns map authoring, not this read/delete library. Keep
-        // the agreed trailing + slot visible but inactive until #74 connects it.
         auto* NewMap = WidgetTree->ConstructWidget<UButton>();
-        NewMap->AddChild(ReplayLabel(*WidgetTree, TEXT("+ New Map (Sandbox pending)")));
-        NewMap->SetIsEnabled(false);
+        NewMap->AddChild(ReplayLabel(*WidgetTree, TEXT("+ New Map")));
+        NewMap->OnClicked.AddUniqueDynamic(this, &UArenaMapMenu::HandleNewMap);
         Entries->AddChild(NewMap);
         Status->SetText(FText::FromString(FString::Printf(TEXT("%d map(s) | %s"),
             Catalog.Num(), *Arena->GetMapCatalogPath())));
@@ -1017,4 +1016,12 @@ void UArenaMapMenu::HandleBack()
 void UArenaMapMenu::HandleRefresh()
 {
     Refresh();
+}
+
+void UArenaMapMenu::HandleNewMap()
+{
+    if (!IsValid(Arena)) return;
+    FString Error;
+    if (!Arena->OpenSandbox(Error) && Status)
+        Status->SetText(FText::FromString(Error));
 }
