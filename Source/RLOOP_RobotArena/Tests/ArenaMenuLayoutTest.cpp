@@ -20,7 +20,7 @@ bool FArenaMenuLayoutTest::RunTest(const FString&)
 
     UWidgetTree* Setup = NewObject<UWidgetTree>();
     ArenaMenuLayout::BuildSetup(*Setup);
-    for (const TCHAR* Name : {TEXT("ModeComboBox"), TEXT("Player0RoleComboBox"),
+    for (const TCHAR* Name : {TEXT("MapComboBox"), TEXT("ModeComboBox"), TEXT("Player0RoleComboBox"),
         TEXT("Player1RoleComboBox")})
         TestNotNull(Name, Cast<UComboBoxString>(Setup->FindWidget(FName(Name))));
     for (const TCHAR* Name : {TEXT("StartMatchButton"), TEXT("BackButton")})
