@@ -27,6 +27,7 @@ import numpy as np
 import rloop_native as rn
 import torch
 
+from rloop_rl.replay_recording import add_replay_arguments, validate_replay_arguments, recording_from_args
 from rloop_rl import (OpponentPool, RewardWeights, ScenarioSampler, TrainEnv, apply_role_stats, config_to_dict,
                       make_policy, parse_matchup, parse_role_stats, run_matches)
 from rloop_rl.demos import DemoBuffer, check_demos, load_demos
@@ -201,7 +202,9 @@ def parse_args(argv):
     g.add_argument("--eval-target-games", type=int, default=50, help="seeds (x2 sides) against the target")
     g.add_argument("--eval-games", type=int, default=20, help="seeds (x2 sides) against every other opponent")
     g.add_argument("--log-interval", type=int, default=10_000)
+    add_replay_arguments(p, training=True)
     args = p.parse_args(argv)
+    validate_replay_arguments(p, args)
     for name in ("decisions", "envs", "repeat", "n_step", "target_update", "batch_size", "buffer_size",
                  "updates_per_step", "eval_interval", "eval_target_games", "eval_games", "log_interval", "threads"):
         if getattr(args, name) < 1:
@@ -324,14 +327,15 @@ def evaluate(policy, args, base_config, device):
     """Greedy policy against every pool opponent (fresh instances, checkpoint opponents on
     ``device``); the target opponent also plays the canonical exact-spawn games."""
     opponent_role = parse_matchup(args.matchup)[1]
-    common = dict(matchup=args.matchup, repeat=args.repeat, num_threads=args.threads)
+    common = dict(matchup=args.matchup, repeat=args.repeat, num_threads=args.threads,
+                  replay_recording=recording_from_args(args, rn.ArenaConfig().map, evaluation=True))
     results = {}
     for name, spec in args.opponent_specs.items():
         games = args.eval_target_games if name == args.eval_target else args.eval_games
         report = run_matches(policy, make_policy(spec, args.repeat, device), seeds=range(games),
                              jitter_cm=args.jitter_cm,
                              base_config=opponent_config(base_config, opponent_role, args.role_stats.get(name)),
-                             **common)
+                             replay_identities=(args.name, spec), **common)
         s = report.summary
         results[name] = {"matches": s["matches"], "win": s["win"], "loss": s["loss"], "draw": s["draw"],
                          "win_rate": s["win_rate"], "win_rate_ci95": s["win_rate_ci95"],
@@ -340,7 +344,7 @@ def evaluate(policy, args, base_config, device):
     canonical = run_matches(policy, make_policy(args.opponent_specs[args.eval_target], args.repeat, device),
                             seeds=[0], jitter_cm=0.0,
                             base_config=opponent_config(base_config, opponent_role, args.role_stats.get(args.eval_target)),
-                            **common)
+                            replay_identities=(args.name, args.opponent_specs[args.eval_target]), **common)
     results[args.eval_target]["canonical"] = [
         {k: r[k] for k in ("a_side", "result", "end", "ticks", "phi_end")} for r in canonical.records]
     return results
@@ -392,7 +396,8 @@ def main(argv=None):
     weights = RewardWeights(hp=args.w_hp, terminal=args.w_terminal, wasted_shot=args.w_wasted_shot, time=args.w_time,
                             draw=args.w_draw)
     env = TrainEnv(args.envs, sampler, pool, weights, repeat=args.repeat, num_threads=args.threads, seed=args.seed,
-                   opponent_stats=args.role_stats)
+                   opponent_stats=args.role_stats,
+                   replay_recording=recording_from_args(args, rn.ArenaConfig().map))
 
     learner_config = LearnerConfig(gamma=args.gamma, n_step=args.n_step, double=args.double, lr=args.lr,
                                    huber_delta=args.huber_delta, grad_clip=args.grad_clip,

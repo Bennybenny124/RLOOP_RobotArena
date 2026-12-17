@@ -7,6 +7,7 @@ import rloop_native as rn
 from .opponent_pool import Opponent, OpponentPool
 from .reward import RewardWeights, compute_reward, outcome
 from .scenarios import ScenarioSampler, apply_role_stats
+from .replay_recording import ReplayRecording, policy_metadata
 
 _RESULT_NAMES = {1: "win", -1: "loss", 0: "draw"}
 _ADVANCED = int(rn.StepStatus.Advanced)
@@ -54,7 +55,8 @@ class TrainEnv:
 
     def __init__(self, n_envs: int, sampler: ScenarioSampler, opponent: Union[Opponent, OpponentPool],
                  weights: RewardWeights = RewardWeights(), repeat: int = 6, num_threads: int = 1,
-                 seed: int = 0, opponent_stats: Optional[Mapping[str, Mapping[str, int]]] = None):
+                 seed: int = 0, opponent_stats: Optional[Mapping[str, Mapping[str, int]]] = None,
+                 replay_recording: Optional[ReplayRecording] = None):
         if n_envs < 1:
             raise ValueError("n_envs must be at least 1")
         if repeat < 1:
@@ -71,6 +73,7 @@ class TrainEnv:
         self.weights = weights
         self.repeat = int(repeat)
         self.seed = int(seed)
+        self.replay_recording = replay_recording
         self._vec = rn.VecArena(self.n_envs, num_threads)
         self._rows = np.arange(self.n_envs)
         n = self.n_envs
@@ -140,6 +143,11 @@ class TrainEnv:
         self.decisions += self.n_envs
         finished = np.flatnonzero(done)
         episodes = [self._episode_record(int(i), out) for i in finished]
+        if self.replay_recording is not None:
+            for i, record in zip(finished, episodes):
+                ordinal = int(self.episode_counts[i]) * self.n_envs + int(i)
+                if self.replay_recording.selected(ordinal):
+                    record["replay_path"] = self.replay_recording.save(self._vec, i, "training")
         info = {
             "terminal_probe": terminal_probe,
             "terminal_vec": terminal_vec,
@@ -183,6 +191,17 @@ class TrainEnv:
             controllers = [["teacher" if p != self.learner_side[i] and self.pool.is_teacher[self.opponent_index[i]]
                             else None for p in range(2)] for i in indices]
         self._vec.reset_envs([int(i) for i in indices], seeds, configs, controllers)
+        if self.replay_recording is not None:
+            for i in indices:
+                ordinal = int(self.episode_counts[i]) * self.n_envs + int(i)
+                if not self.replay_recording.selected(ordinal):
+                    continue
+                k = int(self.opponent_index[i])
+                metadata = [None, None]
+                side = int(self.learner_side[i])
+                metadata[side] = ["training_agent", "", self.replay_recording.identity]
+                metadata[1 - side] = policy_metadata(self.pool.opponents[k], str(self.opponent_names[k]))
+                self.replay_recording.begin(self._vec, i, metadata)
         self.episode_seeds[indices] = np.array(seeds, dtype=np.uint64)
         self._hp[indices] = self._max_hp[indices]
         self._return[indices] = 0.0

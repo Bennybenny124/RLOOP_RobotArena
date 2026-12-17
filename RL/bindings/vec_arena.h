@@ -3,6 +3,7 @@
 // tested and sanitized without the Python module. Uses only the public Core API; every
 // observation comes from buildObservation.
 #include "CoreArena.h"
+#include "CoreReplayFiles.h"
 #include "CoreController.h"
 #include <array>
 #include <condition_variable>
@@ -86,6 +87,14 @@ public:
     void resetEnvs(const std::vector<std::size_t>& indices, const std::vector<std::uint64_t>& seeds,
                    const std::vector<ArenaConfig>& configs, const std::vector<EnvControllers>& controllers = {});
 
+    // Optional per-episode recording, started after reset and before any step.
+    void beginReplay(std::size_t index, const std::string& mapId, const MapConfig& originalMap,
+                     const std::array<ReplayControllerV1,2>& metadata);
+    // Empty if no completed recording; throws on publication failure.
+    std::string saveCompletedReplay(std::size_t index, const std::string& directory,
+                                    ReplayFileSource source, const std::string& mapId,
+                                    const MapConfig& originalMap);
+
     // actions: envCount*2 ints (env-major, player 0 then 1). Validates every action (0-17)
     // and that every env was reset before stepping any env (std::invalid_argument /
     // std::logic_error). Holds each action for up to `repeat` ticks, stopping early at a
@@ -100,6 +109,7 @@ private:
         CoreArena arena;
         ArenaConfig config;
         std::array<std::unique_ptr<Controller>, 2> controllers; // null = External
+        std::unique_ptr<ReplayRecorder> recorder; // allocated only for selected episodes
         bool started = false;
     };
     void stepEnv(std::size_t index, const std::int64_t* actions, int repeat);

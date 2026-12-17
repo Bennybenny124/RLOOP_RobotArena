@@ -1,10 +1,13 @@
 #include "ArenaMenuWidgets.h"
 #include "Arena.h"
 #include "Engine/World.h"
+#include "Misc/Paths.h"
 #include "GameFramework/PlayerController.h"
 #include <initializer_list>
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
+#include "Components/CheckBox.h"
+#include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
@@ -49,7 +52,13 @@ void UArenaMainMenu::NativeConstruct()
     Super::NativeConstruct();
     if (StartGameButton) StartGameButton->OnClicked.AddUniqueDynamic(this, &UArenaMainMenu::HandleStart);
     if (ExitGameButton) ExitGameButton->OnClicked.AddUniqueDynamic(this, &UArenaMainMenu::HandleExit);
-    if (ManageReplaysButton) ManageReplaysButton->SetIsEnabled(false);
+    if (ManageReplaysButton)
+    {
+        ManageReplaysButton->SetIsEnabled(true);
+        ManageReplaysButton->OnClicked.AddUniqueDynamic(this, &UArenaMainMenu::HandleReplays);
+        if (auto* Label = Cast<UTextBlock>(ManageReplaysButton->GetChildAt(0)))
+            Label->SetText(FText::FromString(TEXT("Manage Replays")));
+    }
     if (ManageMapsButton) ManageMapsButton->SetIsEnabled(false);
 }
 
@@ -57,12 +66,18 @@ void UArenaMainMenu::NativeDestruct()
 {
     if (StartGameButton) StartGameButton->OnClicked.RemoveDynamic(this, &UArenaMainMenu::HandleStart);
     if (ExitGameButton) ExitGameButton->OnClicked.RemoveDynamic(this, &UArenaMainMenu::HandleExit);
+    if (ManageReplaysButton) ManageReplaysButton->OnClicked.RemoveDynamic(this, &UArenaMainMenu::HandleReplays);
     Super::NativeDestruct();
 }
 
 void UArenaMainMenu::HandleStart()
 {
     if (IsValid(Arena)) Arena->OpenMatchSetup();
+}
+
+void UArenaMainMenu::HandleReplays()
+{
+    if (IsValid(Arena)) Arena->OpenReplayLibrary();
 }
 
 void UArenaMainMenu::HandleExit()
@@ -88,6 +103,7 @@ TSharedRef<SWidget> UArenaMatchSetupMenu::RebuildWidget()
         Player0ControllerText = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("Player0ControllerText")));
         Player1ControllerText = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("Player1ControllerText")));
         ErrorText = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("ErrorText")));
+        RecordMatchCheckBox = Cast<UCheckBox>(WidgetTree->FindWidget(TEXT("RecordMatchCheckBox")));
         StartMatchButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("StartMatchButton")));
         BackButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("BackButton")));
     }
@@ -108,6 +124,18 @@ void UArenaMatchSetupMenu::NativeConstruct()
     }
     if (Player0ComputerComboBox) Player0ComputerComboBox->OnSelectionChanged.AddUniqueDynamic(this, &UArenaMatchSetupMenu::HandleSelectionChanged);
     if (Player1ComputerComboBox) Player1ComputerComboBox->OnSelectionChanged.AddUniqueDynamic(this, &UArenaMatchSetupMenu::HandleSelectionChanged);
+    if (!RecordMatchCheckBox && WidgetTree && StartMatchButton)
+    {
+        if (auto* Panel = Cast<UVerticalBox>(StartMatchButton->GetParent()))
+        {
+            RecordMatchCheckBox = WidgetTree->ConstructWidget<UCheckBox>(UCheckBox::StaticClass(), TEXT("NativeRecordMatchCheckBox"));
+            auto* Label = WidgetTree->ConstructWidget<UTextBlock>();
+            Label->SetText(FText::FromString(TEXT("Record Match")));
+            RecordMatchCheckBox->AddChild(Label);
+            Panel->AddChildToVerticalBox(RecordMatchCheckBox)->SetPadding(FMargin(4.0f));
+        }
+    }
+    if (RecordMatchCheckBox) RecordMatchCheckBox->SetIsChecked(Selection.bRecordMatch);
     if (StartMatchButton) StartMatchButton->OnClicked.AddUniqueDynamic(this, &UArenaMatchSetupMenu::HandleStart);
     if (BackButton) BackButton->OnClicked.AddUniqueDynamic(this, &UArenaMatchSetupMenu::HandleBack);
     RefreshSelection();
@@ -135,6 +163,7 @@ bool UArenaMatchSetupMenu::ReadSelection(FArenaMatchSetup& Out) const
     Out.Mode = static_cast<ERloopMatchMode>(Mode);
     Out.Player0Role = static_cast<ERloopRobotType>(Role0);
     Out.Player1Role = static_cast<ERloopRobotType>(Role1);
+    if (RecordMatchCheckBox) Out.bRecordMatch = RecordMatchCheckBox->IsChecked();
     const auto ReadComputer = [](const UComboBoxString* Combo, ERloopComputerSource& Source, FString& Id)
     {
         if (!Combo)
@@ -310,6 +339,10 @@ void UArenaMatchResultMenu::RefreshResult()
             default: break;
         }
     }
+    if (Arena->IsReplayPlayback() && Arena->GetMatchState() == EArenaMatchState::Finished)
+        Message += TEXT("\nReplay verified");
+    const FString SaveMessage = Arena->GetReplaySaveMessage();
+    if (!SaveMessage.IsEmpty()) Message += TEXT("\n") + SaveMessage;
     if (ResultText) ResultText->SetText(FText::FromString(Message));
 }
 
@@ -375,6 +408,7 @@ void AArena::HideMenus()
 {
     if (MainMenu) MainMenu->SetVisibility(ESlateVisibility::Collapsed);
     if (MatchSetupMenu) MatchSetupMenu->SetVisibility(ESlateVisibility::Collapsed);
+    if (ReplayMenu) ReplayMenu->SetVisibility(ESlateVisibility::Collapsed);
     if (MatchResultMenu)
     {
         MatchResultMenu->SetVisibility(ESlateVisibility::Collapsed);
@@ -405,10 +439,40 @@ void AArena::OpenMatchSetup()
     ApplyMenuInput();
 }
 
+void AArena::OpenReplayLibrary()
+{
+    if (bMutatingMatch || MatchState == EArenaMatchState::Running ||
+        MatchState == EArenaMatchState::Countdown || MatchState == EArenaMatchState::Paused ||
+        MatchState == EArenaMatchState::Finished || !EnsureMenus()) return;
+    auto* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+    if (!PC || !PC->IsLocalController()) return;
+    if (!IsValid(ReplayMenu))
+    {
+        ReplayMenu = CreateWidget<UArenaReplayMenu>(PC, UArenaReplayMenu::StaticClass());
+        if (!IsValid(ReplayMenu)) return;
+        ReplayMenu->SetArena(this);
+    }
+    HideMenus();
+    ReplayMenu->SetVisibility(ESlateVisibility::Visible);
+    if (!ReplayMenu->IsInViewport()) ReplayMenu->AddToViewport(10);
+    ReplayMenu->Refresh();
+    ApplyMenuInput();
+}
+
+void AArena::ExitReplay()
+{
+    if (bMutatingMatch || !IsReplayPlayback()) return;
+    StopMatch();
+    CapturedReplay.reset();
+    bHasCapturedConfig = false;
+    OpenReplayLibrary();
+}
+
 void AArena::ExitMatchToSetup()
 {
     if (bMutatingMatch || !bEnableGameMenus ||
         (MatchState != EArenaMatchState::Finished && MatchState != EArenaMatchState::Error)) return;
+    if (IsReplayPlayback()) { ExitReplay(); return; }
     StopMatch();
     OpenMatchSetup();
 }
@@ -476,4 +540,168 @@ void AArena::SyncMenuForMatchState()
     {
         HideMenus();
     }
+}
+
+
+namespace
+{
+const TCHAR* ReplayRole(rloop::RobotType Role)
+{
+    switch (Role)
+    {
+        case rloop::RobotType::Tank: return TEXT("Tank");
+        case rloop::RobotType::Scout: return TEXT("Scout");
+        case rloop::RobotType::Ranged: return TEXT("Ranged");
+    }
+    return TEXT("Unknown");
+}
+FString ReplayPlayer(const rloop::ReplayHeaderV1& H, int32 Player)
+{
+    const auto& C = H.controllers[Player];
+    FString Label = UTF8_TO_TCHAR(C.kind.c_str());
+    if (!C.modelId.empty()) Label += FString(TEXT(" / ")) + UTF8_TO_TCHAR(C.modelId.c_str());
+    else if (!C.identity.empty()) Label += FString(TEXT(" / ")) + UTF8_TO_TCHAR(C.identity.c_str());
+    return FString::Printf(TEXT("%s (%s)"), ReplayRole(H.config.robots[Player].type), *Label);
+}
+FString ReplaySummary(const rloop::ReplayHeaderV1& H)
+{
+    const TCHAR* Result = H.result.result == rloop::MatchResult::Draw ? TEXT("Draw") :
+        H.result.result == rloop::MatchResult::Player0Win ? TEXT("P0 wins") : TEXT("P1 wins");
+    const double Seconds = static_cast<double>(H.result.ticks) / H.config.tickRateHz;
+    return FString::Printf(TEXT("%s | %s\n%s | %.2f s | HP %.2f/%.2f vs %.2f/%.2f\nMap: %s"),
+        *ReplayPlayer(H, 0), *ReplayPlayer(H, 1), Result, Seconds,
+        static_cast<double>(H.result.finalHp[0]) / rloop::hpScale,
+        static_cast<double>(H.result.maxHp[0]) / rloop::hpScale,
+        static_cast<double>(H.result.finalHp[1]) / rloop::hpScale,
+        static_cast<double>(H.result.maxHp[1]) / rloop::hpScale,
+        UTF8_TO_TCHAR(H.map.id.c_str()));
+}
+UTextBlock* ReplayLabel(UWidgetTree& Tree, const FString& Text)
+{
+    auto* Label = Tree.ConstructWidget<UTextBlock>();
+    Label->SetText(FText::FromString(Text));
+    Label->SetAutoWrapText(true);
+    return Label;
+}
+UButton* ReplayButton(UWidgetTree& Tree, UVerticalBox& Panel, const TCHAR* Text)
+{
+    auto* Button = Tree.ConstructWidget<UButton>();
+    Button->AddChild(ReplayLabel(Tree, Text));
+    Panel.AddChildToVerticalBox(Button)->SetPadding(FMargin(3));
+    return Button;
+}
+}
+
+void UArenaReplayEntryButton::Configure(UArenaReplayMenu* InMenu, const FString& InFilename)
+{
+    Menu = InMenu;
+    Filename = InFilename;
+    OnClicked.AddUniqueDynamic(this, &UArenaReplayEntryButton::HandleSelect);
+}
+void UArenaReplayEntryButton::HandleSelect()
+{
+    if (IsValid(Menu)) Menu->Select(Filename);
+}
+
+TSharedRef<SWidget> UArenaReplayMenu::RebuildWidget()
+{
+    if (WidgetTree && !WidgetTree->RootWidget)
+    {
+        auto* Root = WidgetTree->ConstructWidget<UOverlay>();
+        WidgetTree->RootWidget = Root;
+        auto* Size = WidgetTree->ConstructWidget<USizeBox>();
+        Size->SetWidthOverride(760.0f);
+        auto* OverlaySlot = Root->AddChildToOverlay(Size);
+        OverlaySlot->SetHorizontalAlignment(HAlign_Center);
+        OverlaySlot->SetVerticalAlignment(VAlign_Center);
+        auto* Panel = WidgetTree->ConstructWidget<UVerticalBox>();
+        Size->AddChild(Panel);
+        Panel->AddChildToVerticalBox(ReplayLabel(*WidgetTree, TEXT("REPLAY LIBRARY")));
+        auto* ListSize = WidgetTree->ConstructWidget<USizeBox>();
+        ListSize->SetHeightOverride(340.0f);
+        Panel->AddChildToVerticalBox(ListSize);
+        Entries = WidgetTree->ConstructWidget<UScrollBox>();
+        ListSize->AddChild(Entries);
+        Details = ReplayLabel(*WidgetTree, TEXT("Select a replay"));
+        Panel->AddChildToVerticalBox(Details);
+        Status = ReplayLabel(*WidgetTree, TEXT(""));
+        Panel->AddChildToVerticalBox(Status);
+        WatchButton = ReplayButton(*WidgetTree, *Panel, TEXT("Watch"));
+        DeleteButton = ReplayButton(*WidgetTree, *Panel, TEXT("Delete"));
+        ConfirmDeleteButton = ReplayButton(*WidgetTree, *Panel, TEXT("Confirm deletion"));
+        auto* RefreshButton = ReplayButton(*WidgetTree, *Panel, TEXT("Refresh"));
+        auto* BackButton = ReplayButton(*WidgetTree, *Panel, TEXT("Back"));
+        WatchButton->OnClicked.AddUniqueDynamic(this, &UArenaReplayMenu::HandleWatch);
+        DeleteButton->OnClicked.AddUniqueDynamic(this, &UArenaReplayMenu::HandleDelete);
+        ConfirmDeleteButton->OnClicked.AddUniqueDynamic(this, &UArenaReplayMenu::HandleConfirmDelete);
+        RefreshButton->OnClicked.AddUniqueDynamic(this, &UArenaReplayMenu::HandleRefresh);
+        BackButton->OnClicked.AddUniqueDynamic(this, &UArenaReplayMenu::HandleBack);
+    }
+    return Super::RebuildWidget();
+}
+
+void UArenaReplayMenu::Refresh()
+{
+    if (!IsValid(Arena) || !Entries) return;
+    SelectedFilename.Reset();
+    Arena->ListReplays(Catalog);
+    Entries->ClearChildren();
+    for (const auto& Entry : Catalog)
+    {
+        auto* Button = WidgetTree->ConstructWidget<UArenaReplayEntryButton>();
+        FString Text = FPaths::GetBaseFilename(Entry.Filename);
+        if (Entry.bHeaderValid) Text += TEXT("\n") + ReplaySummary(Entry.Header);
+        if (!Entry.bWatchable) Text += TEXT("\nUnavailable: ") + Entry.Error;
+        Button->AddChild(ReplayLabel(*WidgetTree, Text));
+        Button->Configure(this, Entry.Filename);
+        Entries->AddChild(Button);
+    }
+    Status->SetText(FText::FromString(FString::Printf(TEXT("%d replay(s) | %s"), Catalog.Num(), *ArenaReplayRepository::Directory())));
+    UpdateSelection();
+}
+
+void UArenaReplayMenu::Select(const FString& Filename)
+{
+    SelectedFilename = Filename;
+    UpdateSelection();
+}
+void UArenaReplayMenu::UpdateSelection()
+{
+    const auto* Entry = Catalog.FindByPredicate([this](const FArenaReplayEntry& E) { return E.Filename.Equals(SelectedFilename, ESearchCase::CaseSensitive); });
+    const bool bSelected = Entry != nullptr;
+    WatchButton->SetVisibility(bSelected ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    WatchButton->SetIsEnabled(Entry && Entry->bWatchable);
+    DeleteButton->SetVisibility(bSelected ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    ConfirmDeleteButton->SetVisibility(ESlateVisibility::Collapsed);
+    Details->SetText(FText::FromString(Entry ? FPaths::GetBaseFilename(Entry->Filename) : TEXT("Select a replay")));
+}
+void UArenaReplayMenu::HandleWatch()
+{
+    if (!IsValid(Arena) || SelectedFilename.IsEmpty()) return;
+    if (!Arena->StartReplay(SelectedFilename))
+    {
+        Status->SetText(FText::FromString(Arena->GetLastError()));
+        WatchButton->SetIsEnabled(false);
+    }
+}
+void UArenaReplayMenu::HandleDelete()
+{
+    if (SelectedFilename.IsEmpty()) return;
+    ConfirmDeleteButton->SetVisibility(ESlateVisibility::Visible);
+    Status->SetText(FText::FromString(FString(TEXT("Delete this replay permanently? ")) + SelectedFilename));
+}
+void UArenaReplayMenu::HandleConfirmDelete()
+{
+    if (!IsValid(Arena) || SelectedFilename.IsEmpty()) return;
+    FString Error;
+    if (Arena->DeleteReplay(SelectedFilename, Error)) Refresh();
+    else Status->SetText(FText::FromString(Error));
+}
+void UArenaReplayMenu::HandleBack()
+{
+    if (IsValid(Arena)) Arena->OpenMainMenu();
+}
+void UArenaReplayMenu::HandleRefresh()
+{
+    Refresh();
 }

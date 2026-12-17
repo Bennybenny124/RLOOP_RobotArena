@@ -448,3 +448,52 @@ Use `CoreArena::step(ActionsV2)` (two discrete values, each 0-17), `WorldStateV3
 ## Local ONNX export for UE5
 
 For registered local checkpoints, the offline `RL/tools/export_onnx.py` tool exports the fixed ObservationV1/ActionV2 ABI without the native binding, checks SHA-256, and compares PyTorch with ONNX Runtime on synthetic inputs. See [model export and management guide](../Models/README.md#export-and-publish-rl-team) for dependencies, all CLI parameters, fixed ABI, publishing and troubleshooting. The game uses Native ORT and reads the ONNX/JSON directly; no UAsset or catalog generation. It does not download models or change training behavior. Name the local checkpoint after the release (e.g. `tank_vs_ranged_v3.pt`); the CLI infers its ID. Use `--publish` to create the ONNX and JSON release pair under `Models/<matchup>/`. Follow the [model release and Git LFS conventions](../Models/README.md).
+
+## Formal replay recording (ReplayV1)
+
+The native VecArena optionally records actual committed actions (including
+native Teacher actions and every tick within repeat), ordered events and state
+digests using the shared Core recorder. After reset and before stepping, call
+`vec.begin_replay(index, map_id, original_map, controllers)`, where controllers
+is two [kind, model_id, identity] string triples in slot order. Once terminal,
+call `vec.save_completed_replay(index, directory, "training" or "evaluation",
+map_id, original_map)` before resetting; it returns the published path, or an
+empty string if no completed recording. Reset discards untaken or incomplete
+recordings. Recording errors raise; no partial replay is published. Unselected
+envs do not allocate a recorder. `rn.verify_replay_file(path, map_id, original_map)`
+reopens and verifies the file, raising on mismatch. The caller must supply the
+immutable base map, not the episode's sampled MapConfig. See
+[ReplayV1](../docs/replay-v1.md) for file format and filesystem requirements.
+
+
+### Training and evaluation selection
+
+Recording is off by default. Enable via ReplayRecording(directory, map_id,
+original_map, every=N) on TrainEnv or run_matches; N=1 records all, N>1
+records ordinal 0 and every Nth episode/match. Training ordinal is
+episode_count * n_envs + env_index; evaluation ordinal is the index in
+(seed, side) order within each run_matches call. No extra RNG is consumed.
+TrainEnv saves selected terminal episodes before auto-reset, and run_matches
+saves selected terminal matches before returning. Records include replay_path
+only for saved matches. Unfinished training episodes at shutdown are discarded.
+A recording error raises rather than silently publishing an invalid file.
+
+CLI: train_dqn.py --replay-every N enables training; --eval-replay-every N
+enables periodic evaluations independently. match.py --replay-every N
+enables evaluation. Both accept --replay-dir (default project Saved/Replays)
+and require --replay-map-id when enabled. For the current UE5 inline-map bridge use the placed AArena's ReplayMapId
+(default: default), and the original map must match the level's inline
+MapConfig exactly. The full map repository/catalog (#69) has not been integrated. For custom authored geometry use the Python
+API with its actual original MapConfig and corresponding stable ID. An
+episode's random boxes, spawn or stats are recorded as resolved overrides.
+A generated file is Core-verifiable now; UE playback requires the matching
+inline Map ID/content (or the future map repository). No new map file
+format is invented here.
+
+Example (replace MAP_ID with the actual immutable map's ID):
+
+    python RL/tools/match.py --matchup tank_vs_ranged --a teacher --b chase_fire --games 2 --replay-every 1 --replay-map-id MAP_ID
+
+Training/evaluation identity strings are descriptive run/policy identities,
+not requirements to load a model. No game playback dependency on Python.
+The old analysis trace and DQN ReplayBuffer behavior is unchanged.

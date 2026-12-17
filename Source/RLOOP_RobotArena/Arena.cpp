@@ -10,6 +10,7 @@
 #include "InputCoreTypes.h"
 #include "Robot.h"
 #include "CoreCombat.h"
+#include "CoreReplayHash.h"
 #include "CoreTankTeacher.h"
 #include "CoreScoutTeacher.h"
 #include "CoreRangedTeacher.h"
@@ -25,6 +26,33 @@ public:
 private:
     const rloop::ActionV2& Action;
 };
+
+// Replay reads only the recorded action for the current pre-step tick.
+class FReplayRobotController final : public rloop::Controller
+{
+public:
+    explicit FReplayRobotController(std::shared_ptr<const rloop::ReplayV1> InReplay) : Replay(std::move(InReplay)) {}
+    rloop::ActionV2 action(const rloop::WorldStateV3& State, std::size_t Player) override
+    {
+        if (!Replay || Player >= 2 || State.tick >= Replay->ticks.size()) return {-1};
+        return Replay->ticks[static_cast<std::size_t>(State.tick)].actions[Player];
+    }
+private:
+    std::shared_ptr<const rloop::ReplayV1> Replay;
+};
+
+const char* OriginalControllerKind(ERloopControllerType Type)
+{
+    switch (Type)
+    {
+        case ERloopControllerType::Keyboard: return "human";
+        case ERloopControllerType::AI: return "ai";
+        case ERloopControllerType::TankTeacher:
+        case ERloopControllerType::ScoutTeacher:
+        case ERloopControllerType::RangedTeacher: return "teacher";
+        default: return "";
+    }
+}
 
 FVector ToPresentationVector(const rloop::Vec2& Value)
 {
@@ -96,6 +124,8 @@ void AArena::EndPlay(const EEndPlayReason::Type EndPlayReason)
     if (MainMenu) MainMenu->RemoveFromParent();
     if (MatchSetupMenu) MatchSetupMenu->RemoveFromParent();
     if (MatchResultMenu) MatchResultMenu->RemoveFromParent();
+    if (ReplayMenu) ReplayMenu->RemoveFromParent();
+    ReplayMenu = nullptr;
     MainMenu = nullptr;
     MatchSetupMenu = nullptr;
     MatchResultMenu = nullptr;
@@ -141,9 +171,13 @@ bool AArena::StartConfiguredMatch(const FArenaMatchSetup& Setup)
         return FailStart(FString(TEXT("Robot abilities: ")) + Error);
     if (!ResolvedMap.ToCore(Config.map, Error))
         return FailStart(FString(TEXT("Arena map: ")) + Error);
+    rloop::MapConfig Original;
+    if (Setup.bRecordMatch && !MapConfig.ToCore(Original, Error))
+        return FailStart(FString(TEXT("Replay base map: ")) + Error);
     return ResetMatch(Config, {ResolvedMap.Player0.ControllerType,
                               ResolvedMap.Player1.ControllerType}, true,
-                      {ResolvedMap.Player0.ModelId, ResolvedMap.Player1.ModelId});
+                      {ResolvedMap.Player0.ModelId, ResolvedMap.Player1.ModelId},
+                      Setup.bRecordMatch, Setup.bRecordMatch ? &Original : nullptr, ReplayMapId);
 }
 
 bool AArena::RestartMatch()
@@ -156,20 +190,32 @@ bool AArena::RestartMatch()
     const auto Config = MatchConfig;
     const auto Types = ControllerTypes;
     const auto ModelIds = CapturedModelIds;
-    return ResetMatch(Config, Types, bCapturedUsesCountdown, ModelIds);
+    const auto Original = CapturedOriginalMap;
+    const auto MapId = CapturedReplayMapId;
+    return ResetMatch(Config, Types, bCapturedUsesCountdown, ModelIds, bCapturedRecord,
+                      bCapturedRecord ? &Original : nullptr, MapId, CapturedReplay);
 }
 
 bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
                         const std::array<ERloopControllerType, 2>& Types, bool bUseCountdown,
-                        const std::array<FString, 2>& ModelIds)
+                        const std::array<FString, 2>& ModelIds, bool bRecord,
+                        const rloop::MapConfig* OriginalMap, const FString& MapId,
+                        std::shared_ptr<const rloop::ReplayV1> Playback)
 {
     rloop::CoreArena Candidate;
     // A new seed for each start/restart; headless callers supply their own seed.
     const FGuid MatchGuid = FGuid::NewGuid();
-    const std::uint64_t Seed = Config.map.randomBoxCount > 0
-        ? (static_cast<std::uint64_t>(MatchGuid.A) << 32) | MatchGuid.B : 0;
+    const std::uint64_t Seed = Playback ? Playback->header.seed : (Config.map.randomBoxCount > 0
+        ? (static_cast<std::uint64_t>(MatchGuid.A) << 32) | MatchGuid.B : 0);
     if (Candidate.reset(Seed, Config) != rloop::ResetStatus::Ready)
         return FailStart(FString(TEXT("Arena config: ")) + UTF8_TO_TCHAR(Candidate.lastError().c_str()));
+
+    if (Playback)
+    {
+        std::string Error;
+        if (!rloop::verifyReplayInitial(Playback->header, Candidate.state(), Error))
+            return FailStart(UTF8_TO_TCHAR(Error.c_str()));
+    }
 
     // Load selected AI models before capturing the new configuration. A failed
     // load leaves the previous successfully captured restart config intact.
@@ -189,6 +235,18 @@ bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
         ConcreteIds[Index] = Release.Id;
     }
 
+    rloop::ReplayRecorder CandidateRecorder;
+    if (bRecord && !Playback)
+    {
+        if (!OriginalMap) return FailStart(TEXT("Missing original replay map"));
+        std::array<rloop::ReplayControllerV1, 2> Metadata;
+        for (std::size_t Index = 0; Index < Types.size(); ++Index)
+            Metadata[Index] = {OriginalControllerKind(Types[Index]), TCHAR_TO_UTF8(*ConcreteIds[Index]), ""};
+        std::string Error;
+        if (!CandidateRecorder.begin(TCHAR_TO_UTF8(*MapId), *OriginalMap, Config, Metadata, Candidate.state(), Error))
+            return FailStart(FString(TEXT("Replay recording: ")) + UTF8_TO_TCHAR(Error.c_str()));
+    }
+
     const bool bFirstValidMatch = !bHasSnapshot;
     const auto PreviousState = MatchState;
     const bool bHadScene = Presenter.IsReady();
@@ -200,6 +258,12 @@ bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
     CapturedModelIds = MoveTemp(ConcreteIds);
     bHasCapturedConfig = true;
     bCapturedUsesCountdown = bUseCountdown;
+    CapturedReplay = std::move(Playback);
+    bCapturedRecord = bRecord && !CapturedReplay;
+    CapturedOriginalMap = OriginalMap ? *OriginalMap : rloop::MapConfig{};
+    CapturedReplayMapId = MapId;
+    Recorder = std::move(CandidateRecorder);
+    ReplaySaveMessage.Reset();
     for (std::size_t Index = 0; Index < Controllers.size(); ++Index)
     {
         switch (ControllerTypes[Index])
@@ -216,6 +280,9 @@ bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
             case ERloopControllerType::AI:
                 Controllers[Index] = MoveTemp(AIControllers[Index]);
                 break;
+            case ERloopControllerType::Replay:
+                Controllers[Index] = std::make_unique<FReplayRobotController>(CapturedReplay);
+                break;
             case ERloopControllerType::Keyboard:
                 Controllers[Index] = std::make_unique<FBufferedRobotController>(KeyboardActions[Index]);
                 break;
@@ -229,7 +296,7 @@ bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
     LastError.Reset();
     if (bEnableVisualPresentation && !Presenter.Build(*this, VisualTheme, CurrentSnapshot))
         UE_LOG(LogTemp, Warning, TEXT("Arena visual scene initialization failed: %s"), *Presenter.GetLastError());
-    if (bUseDebugCamera && bFirstValidMatch) FArenaDebugPresentation::ActivateCamera(*this);
+    if (CapturedReplay || (bUseDebugCamera && bFirstValidMatch)) FArenaDebugPresentation::ActivateCamera(*this);
     NotifyLifecycle(PreviousState, bHadScene, OldGeneration, Presenter.IsReady());
     return true;
 }
@@ -243,6 +310,7 @@ void AArena::ClearFrame()
 
 void AArena::InvalidateMatch()
 {
+    Recorder.cancel();
     Presenter.Clear();
     CountdownRemaining = 0.0;
     ClearFrame();
@@ -271,6 +339,7 @@ bool AArena::FailStart(const FString& Error)
 
 void AArena::FailStep(rloop::StepStatus Status)
 {
+    Recorder.cancel();
     Accumulator = 0.0;
     KeyboardActions = {};
     Controllers = {};
@@ -280,6 +349,67 @@ void AArena::FailStep(rloop::StepStatus Status)
         static_cast<unsigned long long>(CurrentSnapshot.tick), StepStatusName(Status));
     UE_LOG(LogTemp, Error, TEXT("%s"), *LastError);
     // Keep committed snapshots and earlier successful ticks from this advance.
+}
+
+void AArena::ListReplays(TArray<FArenaReplayEntry>& Out) const
+{
+    rloop::MapConfig Original;
+    FString Error;
+    if (!MapConfig.ToCore(Original, Error)) { Out.Reset(); return; }
+    ArenaReplayRepository::List(ReplayMapId, Original, Out);
+}
+
+bool AArena::DeleteReplay(const FString& Filename, FString& Error)
+{
+    if (bMutatingMatch || MatchState == EArenaMatchState::Running ||
+        MatchState == EArenaMatchState::Countdown || MatchState == EArenaMatchState::Paused)
+    {
+        Error = TEXT("Cannot delete a replay during a match"); return false;
+    }
+    return ArenaReplayRepository::Delete(Filename, Error);
+}
+
+bool AArena::StartReplay(const FString& Filename)
+{
+    if (bMutatingMatch || MatchState == EArenaMatchState::Running ||
+        MatchState == EArenaMatchState::Countdown || MatchState == EArenaMatchState::Paused) return false;
+    TGuardValue<bool> Mutation(bMutatingMatch, true);
+    rloop::MapConfig Original;
+    if (!MapConfig.ToCore(Original, LastError)) return false;
+    auto Playback = std::make_shared<rloop::ReplayV1>();
+    if (!ArenaReplayRepository::Load(Filename, ReplayMapId, Original, *Playback, LastError)) return false;
+    rloop::ArenaConfig Config;
+    std::string Error;
+    if (!rloop::prepareReplay(Playback->header, TCHAR_TO_UTF8(*ReplayMapId), Original, Config, Error))
+    {
+        LastError = UTF8_TO_TCHAR(Error.c_str()); return false;
+    }
+    return ResetMatch(Config, {ERloopControllerType::Replay, ERloopControllerType::Replay},
+                      true, {}, false, nullptr, ReplayMapId, Playback);
+}
+
+void AArena::FinishRecording()
+{
+    rloop::ReplayV1 Replay;
+    if (!Recorder.takeCompleted(Replay)) return;
+    FString Filename, Error;
+    if (ArenaReplayRepository::Save(Replay, CapturedReplayMapId, CapturedOriginalMap, Filename, Error))
+    {
+        ReplaySaveMessage = FString(TEXT("Replay saved: ")) + Filename;
+        UE_LOG(LogTemp, Display, TEXT("%s"), *ReplaySaveMessage);
+    }
+    else
+    {
+        ReplaySaveMessage = FString(TEXT("Replay save failed: ")) + Error;
+        UE_LOG(LogTemp, Error, TEXT("%s"), *ReplaySaveMessage);
+    }
+}
+
+void AArena::FailReplayStep(const FString& Error)
+{
+    FailStep(rloop::StepStatus::InvalidAction);
+    LastError = FString(TEXT("Replay verification failed: ")) + Error;
+    UE_LOG(LogTemp, Error, TEXT("%s"), *LastError);
 }
 
 void AArena::PauseMatch()
@@ -505,11 +635,37 @@ void AArena::AdvanceMatch(double DeltaTime, const rloop::ActionsV2& LocalActions
     TArray<FArenaCombatEvent> CombatEvents;
     while (Accumulator >= Dt)
     {
-        auto Step = rloop::stepControllers(Simulation, *Controllers[0], *Controllers[1]);
+        const auto Before = Simulation.state();
+        if (CapturedReplay && Before.tick >= CapturedReplay->ticks.size())
+        {
+            FailReplayStep(TEXT("Missing recorded tick"));
+            break;
+        }
+        const rloop::ActionsV2 Pair{{Controllers[0]->action(Before, 0), Controllers[1]->action(Before, 1)}};
+        auto Step = Simulation.step(Pair);
         if (Step.status != rloop::StepStatus::Advanced)
         {
             FailStep(Step.status);
             break;
+        }
+        if (CapturedReplay)
+        {
+            std::string Error;
+            if (!rloop::verifyReplayStep(CapturedReplay->header,
+                CapturedReplay->ticks[static_cast<std::size_t>(Before.tick)], Step, Error))
+            {
+                FailReplayStep(UTF8_TO_TCHAR(Error.c_str()));
+                break;
+            }
+        }
+        if (Recorder.active())
+        {
+            std::string Error;
+            if (!Recorder.append(Pair, Step, Error))
+            {
+                ReplaySaveMessage = FString(TEXT("Replay recording failed: ")) + UTF8_TO_TCHAR(Error.c_str());
+                UE_LOG(LogTemp, Error, TEXT("%s"), *ReplaySaveMessage);
+            }
         }
         Accumulator -= Dt;
         PreviousSnapshot = std::move(CurrentSnapshot);
@@ -518,6 +674,14 @@ void AArena::AdvanceMatch(double DeltaTime, const rloop::ActionsV2& LocalActions
         AppendCombatEvents(AdvancedTicks.back(), CombatEvents);
         if (Simulation.isTerminal())
         {
+            if (CapturedReplay)
+            {
+                UE_LOG(LogTemp, Display, TEXT("Replay verification PASS at tick %llu"), static_cast<unsigned long long>(CurrentSnapshot.tick));
+            }
+            else
+            {
+                FinishRecording();
+            }
             MatchState = EArenaMatchState::Finished;
             Accumulator = 0.0;
             KeyboardActions = {};
@@ -544,6 +708,14 @@ void AArena::Tick(float DeltaTime)
 
     APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
     const bool bRestart = PC && PC->IsInputKeyDown(EKeys::R);
+    const bool bEscape = PC && PC->IsInputKeyDown(EKeys::Escape);
+    const bool bExitReplay = IsReplayPlayback() && bEscape && !bReplayEscapeHeld;
+    bReplayEscapeHeld = bEscape;
+    if (bExitReplay)
+    {
+        ExitReplay();
+        return;
+    }
     if (bEnableGameMenus && !bMenusInitialized && PC && MatchState == EArenaMatchState::Idle)
         OpenMainMenu();
 

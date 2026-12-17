@@ -1,6 +1,7 @@
 #include "ArenaMenuLayout.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
+#include "Components/CheckBox.h"
 #include "Components/ComboBoxString.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -58,7 +59,7 @@ void BuildMain(UWidgetTree& Tree)
     auto& Panel = *MakeFallbackPanel(Tree);
     AddText(Tree, Panel, TEXT("TitleText"), TEXT("RLOOP ROBOT ARENA"));
     AddButton(Tree, Panel, TEXT("StartGameButton"), TEXT("Start Game"));
-    AddButton(Tree, Panel, TEXT("ManageReplaysButton"), TEXT("Manage Replays (Coming Soon)"));
+    AddButton(Tree, Panel, TEXT("ManageReplaysButton"), TEXT("Manage Replays"));
     AddButton(Tree, Panel, TEXT("ManageMapsButton"), TEXT("Manage Maps (Coming Soon)"));
     AddButton(Tree, Panel, TEXT("ExitGameButton"), TEXT("Exit Game"));
 }
@@ -77,6 +78,11 @@ void BuildSetup(UWidgetTree& Tree)
     AddControl<UComboBoxString>(Tree, Panel, TEXT("Player1RoleComboBox"));
     AddText(Tree, Panel, TEXT("Player1ControllerText"), TEXT("Human"));
     AddControl<UComboBoxString>(Tree, Panel, TEXT("Player1ComputerComboBox"));
+    auto* Record = AddControl<UCheckBox>(Tree, Panel, TEXT("RecordMatchCheckBox"));
+    auto* RecordLabel = Tree.ConstructWidget<UTextBlock>();
+    RecordLabel->SetText(FText::FromString(TEXT("Record Match")));
+    Record->AddChild(RecordLabel);
+    Record->SetIsChecked(true);
     AddText(Tree, Panel, TEXT("ErrorText"), TEXT(""))->SetAutoWrapText(true);
     AddButton(Tree, Panel, TEXT("StartMatchButton"), TEXT("Start"));
     AddButton(Tree, Panel, TEXT("BackButton"), TEXT("Back"));

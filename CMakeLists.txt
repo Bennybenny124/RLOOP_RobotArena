@@ -2,6 +2,10 @@ cmake_minimum_required(VERSION 3.16)
 project(RLOOPHeadless LANGUAGES CXX)
 
 add_library(rloop_core STATIC
+    Source/RLOOP_RobotArena/CoreReplayFiles.cpp
+    Source/RLOOP_RobotArena/CoreReplaySession.cpp
+    Source/RLOOP_RobotArena/CoreReplayCodec.cpp
+    Source/RLOOP_RobotArena/CoreReplayHash.cpp
     Source/RLOOP_RobotArena/CoreArena.cpp
     Source/RLOOP_RobotArena/CoreRobot.cpp
     Source/RLOOP_RobotArena/CoreKinematics.cpp
@@ -26,6 +30,21 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(test_replay_files tests/test_replay_files.cpp)
+    target_link_libraries(test_replay_files PRIVATE rloop_core)
+    add_test(NAME replay_files COMMAND test_replay_files)
+    add_executable(test_replay_session tests/test_replay_session.cpp)
+    target_link_libraries(test_replay_session PRIVATE rloop_core)
+    add_test(NAME replay_session COMMAND test_replay_session)
+    add_executable(test_replay_codec tests/test_replay_codec.cpp)
+    target_link_libraries(test_replay_codec PRIVATE rloop_core)
+    add_test(NAME replay_codec COMMAND test_replay_codec)
+    add_executable(test_replay_hash tests/test_replay_hash.cpp)
+    target_link_libraries(test_replay_hash PRIVATE rloop_core)
+    add_test(NAME replay_hash COMMAND test_replay_hash)
+    add_executable(test_replay_config tests/test_replay_config.cpp)
+    target_link_libraries(test_replay_config PRIVATE rloop_core)
+    add_test(NAME replay_config COMMAND test_replay_config)
     add_executable(test_world_simulation tests/test_world_simulation.cpp)
     target_link_libraries(test_world_simulation PRIVATE rloop_core)
     add_test(NAME world_simulation COMMAND test_world_simulation)

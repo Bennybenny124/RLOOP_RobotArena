@@ -3,6 +3,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/ComboBoxString.h"
+#include "Components/CheckBox.h"
 #include "Components/TextBlock.h"
 #include "Misc/AutomationTest.h"
 
@@ -24,6 +25,10 @@ bool FArenaMenuLayoutTest::RunTest(const FString&)
         TestNotNull(Name, Cast<UComboBoxString>(Setup->FindWidget(FName(Name))));
     for (const TCHAR* Name : {TEXT("StartMatchButton"), TEXT("BackButton")})
         TestNotNull(Name, Cast<UButton>(Setup->FindWidget(FName(Name))));
+
+    auto* Record = Cast<UCheckBox>(Setup->FindWidget(TEXT("RecordMatchCheckBox")));
+    if (TestNotNull(TEXT("RecordMatchCheckBox"), Record))
+        TestTrue(TEXT("Record Match defaults to checked"), Record->IsChecked());
 
     UWidgetTree* Result = NewObject<UWidgetTree>();
     ArenaMenuLayout::BuildResult(*Result);
