@@ -68,6 +68,8 @@ void BuildSetup(UWidgetTree& Tree)
 {
     auto& Panel = *MakeFallbackPanel(Tree);
     AddText(Tree, Panel, TEXT("TitleText"), TEXT("Start Game"));
+    AddText(Tree, Panel, TEXT("MapLabel"), TEXT("Map"));
+    AddControl<UComboBoxString>(Tree, Panel, TEXT("MapComboBox"));
     AddText(Tree, Panel, TEXT("ModeLabel"), TEXT("Mode"));
     AddControl<UComboBoxString>(Tree, Panel, TEXT("ModeComboBox"));
     AddText(Tree, Panel, TEXT("Player0Label"), TEXT("Player 0"));

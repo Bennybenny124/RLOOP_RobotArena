@@ -7,13 +7,13 @@ namespace ArenaReplayRepository
 {
 namespace
 {
-    bool PathFor(const FString& Filename, FString& Out)
+    bool PathFor(const FString& Filename, FString& Out, const FString& DirectoryOverride)
     {
         if (Filename.IsEmpty() || Filename != FPaths::GetCleanFilename(Filename) ||
             Filename.Contains(TEXT("/")) || Filename.Contains(TEXT("\\")) ||
             Filename.Contains(TEXT(":")) ||
             !Filename.EndsWith(TEXT(".rloopreplay"), ESearchCase::IgnoreCase)) return false;
-        Out = FPaths::Combine(Directory(), Filename);
+        Out = FPaths::Combine(DirectoryOverride.IsEmpty() ? Directory() : DirectoryOverride, Filename);
         return true;
     }
     std::filesystem::path NativePath(const FString& Path)
@@ -119,45 +119,98 @@ bool CheckMapReferences(const FString& MapId, FString& Error, const FString& Dir
     return true;
 }
 
-void List(const FString& MapId, const rloop::MapConfig& Map, TArray<FArenaReplayEntry>& Out)
+namespace
 {
-    FString ScanError;
-    if (!ScanHeaders(Out, ScanError))
-        UE_LOG(LogTemp, Warning, TEXT("%s"), *ScanError);
+const FArenaMapEntry* ResolveMap(const rloop::ReplayHeaderV1& Header,
+    const TArray<FArenaMapEntry>& Maps, rloop::MapConfig& Map, FString& Error)
+{
+    const FString Id = UTF8_TO_TCHAR(Header.map.id.c_str());
+    const auto* Entry = Maps.FindByPredicate([&Id](const FArenaMapEntry& E) {
+        return E.Id.Equals(Id, ESearchCase::CaseSensitive);
+    });
+    if (!Entry)
+    {
+        Error = FString(TEXT("Replay map is missing: ")) + Id;
+        return nullptr;
+    }
+    if (!Entry->ContentHash.Equals(UTF8_TO_TCHAR(Header.map.sha256.c_str()), ESearchCase::CaseSensitive))
+    {
+        Error = FString(TEXT("Replay map content hash mismatch: ")) + Id;
+        return nullptr;
+    }
+    if (!Entry->Config.ToCore(Map, Error)) return nullptr;
+    return Entry;
+}
+}
+
+bool List(const TArray<FArenaMapEntry>& Maps, const FString& CatalogError,
+          TArray<FArenaReplayEntry>& Out, FString& ScanError,
+          const FString& DirectoryOverride)
+{
+    const bool bScanned = ScanHeaders(Out, ScanError, DirectoryOverride);
     for (auto& Entry : Out)
     {
         if (!Entry.bHeaderValid) continue;
+        if (!CatalogError.IsEmpty())
+        {
+            Entry.Error = CatalogError;
+            continue;
+        }
+        rloop::MapConfig Map;
+        const auto* Definition = ResolveMap(Entry.Header, Maps, Map, Entry.Error);
+        if (!Definition) continue;
+        Entry.MapName = Definition->Name;
+        Entry.ThumbnailMap = Definition->Config;
         rloop::ArenaConfig Config;
-        std::string Error;
-        Entry.bWatchable = rloop::prepareReplay(Entry.Header, TCHAR_TO_UTF8(*MapId), Map, Config, Error);
-        Entry.Error = UTF8_TO_TCHAR(Error.c_str());
+        std::string Reason;
+        Entry.bWatchable = rloop::prepareReplay(Entry.Header,
+            TCHAR_TO_UTF8(*Definition->Id), Map, Config, Reason);
+        Entry.Error = UTF8_TO_TCHAR(Reason.c_str());
     }
+    return bScanned;
 }
-bool Load(const FString& Filename, const FString& MapId, const rloop::MapConfig& Map,
-          rloop::ReplayV1& Out, FString& Error)
+
+bool Load(const FString& Filename, const TArray<FArenaMapEntry>& Maps,
+          rloop::ReplayV1& Out, rloop::ArenaConfig& Config, FString& Error,
+          const FString& DirectoryOverride)
 {
     Error.Reset();
     FString Path;
-    if (!PathFor(Filename, Path)) { Error = TEXT("Invalid replay filename"); return false; }
+    if (!PathFor(Filename, Path, DirectoryOverride))
+    {
+        Error = TEXT("Invalid replay filename");
+        return false;
+    }
     std::ifstream In(NativePath(Path), std::ios::binary);
     if (!In) { Error = TEXT("Cannot open replay"); return false; }
     rloop::ReplayV1 Candidate;
     std::string Reason;
-    if (!rloop::readReplay(In, Candidate, Reason) ||
-        !rloop::verifyReplay(Candidate, TCHAR_TO_UTF8(*MapId), Map, Reason))
+    if (!rloop::readReplay(In, Candidate, Reason))
     {
-        Error = UTF8_TO_TCHAR(Reason.c_str()); return false;
+        Error = UTF8_TO_TCHAR(Reason.c_str());
+        return false;
     }
+    rloop::MapConfig Map;
+    const auto* Definition = ResolveMap(Candidate.header, Maps, Map, Error);
+    if (!Definition) return false;
+    rloop::ArenaConfig Resolved;
+    if (!rloop::prepareReplay(Candidate.header, TCHAR_TO_UTF8(*Definition->Id), Map, Resolved, Reason) ||
+        !rloop::verifyReplay(Candidate, TCHAR_TO_UTF8(*Definition->Id), Map, Reason))
+    {
+        Error = UTF8_TO_TCHAR(Reason.c_str());
+        return false;
+    }
+    Config = std::move(Resolved);
     Out = std::move(Candidate);
     return true;
 }
 bool Save(const rloop::ReplayV1& Replay, const FString& MapId, const rloop::MapConfig& Map,
-          FString& Filename, FString& Error)
+          FString& Filename, FString& Error, const FString& DirectoryOverride)
 {
     Error.Reset();
     std::filesystem::path Published;
     std::string Reason;
-    if (!rloop::saveReplayFile(NativePath(Directory()), rloop::ReplayFileSource::Game, Replay,
+    if (!rloop::saveReplayFile(NativePath(DirectoryOverride.IsEmpty() ? Directory() : DirectoryOverride), rloop::ReplayFileSource::Game, Replay,
                                TCHAR_TO_UTF8(*MapId), Map, Published, Reason))
     {
         Error = UTF8_TO_TCHAR(Reason.c_str()); return false;
@@ -167,11 +220,11 @@ bool Save(const rloop::ReplayV1& Replay, const FString& MapId, const rloop::MapC
     Filename = UTF8_TO_TCHAR(Utf8.c_str());
     return true;
 }
-bool Delete(const FString& Filename, FString& Error)
+bool Delete(const FString& Filename, FString& Error, const FString& DirectoryOverride)
 {
     Error.Reset();
     FString Path;
-    if (!PathFor(Filename, Path)) { Error = TEXT("Invalid replay filename"); return false; }
+    if (!PathFor(Filename, Path, DirectoryOverride)) { Error = TEXT("Invalid replay filename"); return false; }
     if (!IFileManager::Get().Delete(*Path, true, false, true))
     {
         Error = TEXT("Cannot delete replay file"); return false;

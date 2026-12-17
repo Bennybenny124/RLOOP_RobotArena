@@ -163,7 +163,13 @@ bool AArena::StartConfiguredMatch(const FArenaMatchSetup& Setup)
     TGuardValue<bool> Mutation(bMutatingMatch, true);
     FArenaMapConfig ResolvedMap;
     FString Error;
-    if (!Setup.Resolve(MapConfig, ResolvedMap, Error))
+    FArenaMapEntry Definition;
+    if (!MapRepository.Find(Setup.MapId, Definition, Error))
+    {
+        LastError = Error;
+        return false;
+    }
+    if (!Setup.Resolve(Definition.Config, ResolvedMap, Error))
     {
         LastError = Error;
         return false;
@@ -174,12 +180,12 @@ bool AArena::StartConfiguredMatch(const FArenaMatchSetup& Setup)
     if (!ResolvedMap.ToCore(Config.map, Error))
         return FailStart(FString(TEXT("Arena map: ")) + Error);
     rloop::MapConfig Original;
-    if (Setup.bRecordMatch && !MapConfig.ToCore(Original, Error))
+    if (Setup.bRecordMatch && !Definition.Config.ToCore(Original, Error))
         return FailStart(FString(TEXT("Replay base map: ")) + Error);
     return ResetMatch(Config, {ResolvedMap.Player0.ControllerType,
                               ResolvedMap.Player1.ControllerType}, true,
                       {ResolvedMap.Player0.ModelId, ResolvedMap.Player1.ModelId},
-                      Setup.bRecordMatch, Setup.bRecordMatch ? &Original : nullptr, ReplayMapId);
+                      Setup.bRecordMatch, Setup.bRecordMatch ? &Original : nullptr, Definition.Id);
 }
 
 bool AArena::RestartMatch()
@@ -367,28 +373,20 @@ bool AArena::CheckMapRemovalGuard(const FString& MapId, FString& Error) const
         Error = TEXT("Cannot delete a map used by an active match");
         return false;
     }
-    return ArenaReplayRepository::CheckMapReferences(MapId, Error);
+    Error.Reset();
+    return true;
 }
 
 bool AArena::CanDeleteMap(const FString& MapId, FString& Error) const
 {
-    FArenaMapEntry Entry;
-    if (!MapRepository.Find(MapId, Entry, Error)) return false;
-    if (Entry.bBuiltIn)
-    {
-        Error = TEXT("Built-in maps cannot be deleted");
-        return false;
-    }
-    return CheckMapRemovalGuard(MapId, Error);
+    return CheckMapRemovalGuard(MapId, Error) &&
+        MapRepository.CanDelete(MapId, Error, ReplayDirectoryOverride);
 }
 
 bool AArena::DeleteMap(const FString& MapId, FString& Error)
 {
-    // Re-read the catalog and re-check replay headers immediately before
-    // committing deletion; the UI's enabled state is never authoritative.
-    if (!MapRepository.Delete(MapId, [this](const FString& Id, FString& Reason) {
-        return CheckMapRemovalGuard(Id, Reason);
-    }, Error)) return false;
+    if (!CheckMapRemovalGuard(MapId, Error) ||
+        !MapRepository.Delete(MapId, Error, ReplayDirectoryOverride)) return false;
     if (CapturedReplayMapId.Equals(MapId, ESearchCase::CaseSensitive))
     {
         bHasCapturedConfig = false;
@@ -413,12 +411,15 @@ bool AArena::CreateMap(const FString& Name, const FArenaMapConfig& Draft, FStrin
     return true;
 }
 
-void AArena::ListReplays(TArray<FArenaReplayEntry>& Out) const
+void AArena::ListReplays(TArray<FArenaReplayEntry>& Out, FString* ScanError) const
 {
-    rloop::MapConfig Original;
-    FString Error;
-    if (!MapConfig.ToCore(Original, Error)) { Out.Reset(); return; }
-    ArenaReplayRepository::List(ReplayMapId, Original, Out);
+    TArray<FArenaMapEntry> Maps;
+    FString CatalogError, ReplayError;
+    MapRepository.List(Maps, CatalogError);
+    ArenaReplayRepository::List(Maps, CatalogError, Out, ReplayError, ReplayDirectoryOverride);
+    if (ScanError)
+        *ScanError = CatalogError.IsEmpty() ? ReplayError
+            : ReplayError.IsEmpty() ? CatalogError : CatalogError + TEXT("\n") + ReplayError;
 }
 
 bool AArena::DeleteReplay(const FString& Filename, FString& Error)
@@ -428,7 +429,7 @@ bool AArena::DeleteReplay(const FString& Filename, FString& Error)
     {
         Error = TEXT("Cannot delete a replay during a match"); return false;
     }
-    return ArenaReplayRepository::Delete(Filename, Error);
+    return ArenaReplayRepository::Delete(Filename, Error, ReplayDirectoryOverride);
 }
 
 bool AArena::StartReplay(const FString& Filename)
@@ -436,18 +437,15 @@ bool AArena::StartReplay(const FString& Filename)
     if (bMutatingMatch || MatchState == EArenaMatchState::Running ||
         MatchState == EArenaMatchState::Countdown || MatchState == EArenaMatchState::Paused) return false;
     TGuardValue<bool> Mutation(bMutatingMatch, true);
-    rloop::MapConfig Original;
-    if (!MapConfig.ToCore(Original, LastError)) return false;
+    TArray<FArenaMapEntry> Maps;
+    if (!MapRepository.List(Maps, LastError)) return false;
     auto Playback = std::make_shared<rloop::ReplayV1>();
-    if (!ArenaReplayRepository::Load(Filename, ReplayMapId, Original, *Playback, LastError)) return false;
     rloop::ArenaConfig Config;
-    std::string Error;
-    if (!rloop::prepareReplay(Playback->header, TCHAR_TO_UTF8(*ReplayMapId), Original, Config, Error))
-    {
-        LastError = UTF8_TO_TCHAR(Error.c_str()); return false;
-    }
+    if (!ArenaReplayRepository::Load(Filename, Maps, *Playback, Config, LastError, ReplayDirectoryOverride))
+        return false;
+    const FString MapId = UTF8_TO_TCHAR(Playback->header.map.id.c_str());
     return ResetMatch(Config, {ERloopControllerType::Replay, ERloopControllerType::Replay},
-                      true, {}, false, nullptr, ReplayMapId, Playback);
+                      true, {}, false, nullptr, MapId, Playback);
 }
 
 void AArena::FinishRecording()
@@ -455,7 +453,16 @@ void AArena::FinishRecording()
     rloop::ReplayV1 Replay;
     if (!Recorder.takeCompleted(Replay)) return;
     FString Filename, Error;
-    if (ArenaReplayRepository::Save(Replay, CapturedReplayMapId, CapturedOriginalMap, Filename, Error))
+    FArenaMapEntry Definition;
+    bool bMapStillValid = MapRepository.Find(CapturedReplayMapId, Definition, Error);
+    if (bMapStillValid && !Definition.ContentHash.Equals(
+        UTF8_TO_TCHAR(Replay.header.map.sha256.c_str()), ESearchCase::CaseSensitive))
+    {
+        Error = TEXT("Original map content changed during the match");
+        bMapStillValid = false;
+    }
+    if (bMapStillValid && ArenaReplayRepository::Save(Replay, CapturedReplayMapId,
+        CapturedOriginalMap, Filename, Error, ReplayDirectoryOverride))
     {
         ReplaySaveMessage = FString(TEXT("Replay saved: ")) + Filename;
         UE_LOG(LogTemp, Display, TEXT("%s"), *ReplaySaveMessage);

@@ -28,10 +28,13 @@ public:
     bool Find(const FString& Id, FArenaMapEntry& Out, FString& Error) const;
     bool Create(const FString& Name, const FArenaMapConfig& Draft, FString& OutId, FString& Error) const;
 
-    // Guard is mandatory and must check current replay references / active
-    // match. No unsafe unguarded delete overload. Built-in check is internal.
-    bool Delete(const FString& Id, TFunctionRef<bool(const FString&, FString&)> Guard,
-                FString& Error) const;
+    // Both operations check built-in status and current replay headers.
+    // AArena separately checks active/captured match state. The optional
+    // replay-directory override is for isolated automation only.
+    bool CanDelete(const FString& Id, FString& Error,
+                   const FString& ReplayDirectoryOverride = FString{}) const;
+    bool Delete(const FString& Id, FString& Error,
+                const FString& ReplayDirectoryOverride = FString{}) const;
 
 private:
     FString OverridePath;

@@ -33,11 +33,19 @@ bool FArenaMapRepositoryTest::RunTest(const FString&)
         AddError(TEXT("Could not create isolated test catalog"));
         return false;
     }
-    struct FCleanup { FString Path; ~FCleanup() { IFileManager::Get().Delete(*Path, false, true); } } Cleanup{Filename};
+    const FString ReplayDir = Filename + TEXT(".replays");
+    struct FCleanup
+    {
+        FString Path, Replays;
+        ~FCleanup()
+        {
+            IFileManager::Get().Delete(*Path, false, true);
+            IFileManager::Get().DeleteDirectory(*Replays, false, true);
+        }
+    } Cleanup{Filename, ReplayDir};
     FArenaMapRepository Repo(Filename);
-    const auto Allow = [](const FString&, FString&) { return true; };
-    const auto Refuse = [](const FString&, FString& Reason) { Reason = TEXT("Referenced"); return false; };
-    TestFalse(TEXT("Cannot delete built-in"), Repo.Delete(TEXT("default"), Allow, Error));
+    TestTrue(TEXT("Create isolated replay directory"), IFileManager::Get().MakeDirectory(*ReplayDir, true));
+    TestFalse(TEXT("Cannot delete built-in"), Repo.Delete(TEXT("default"), Error, ReplayDir));
 
     FArenaMapConfig Draft = BuiltIn.Config;
     Draft.RandomBoxCount = 0;
@@ -56,9 +64,12 @@ bool FArenaMapRepositoryTest::RunTest(const FString&)
     TestTrue(TEXT("Controllers not persisted"), Entry.Config.Player0.ControllerType == ERloopControllerType::Keyboard);
     TestTrue(TEXT("Model not persisted"), Entry.Config.Player0.ModelId.IsEmpty());
     TestTrue(TEXT("Hash differs from default"), Entry.ContentHash != BuiltIn.ContentHash);
-    TestFalse(TEXT("Reference guard prevents deletion"), Repo.Delete(Id, Refuse, Error));
+    const FString UnknownReplay = FPaths::Combine(ReplayDir, TEXT("unknown.rloopreplay"));
+    TestTrue(TEXT("Create unreadable replay header"), FFileHelper::SaveStringToFile(TEXT("invalid"), *UnknownReplay));
+    TestFalse(TEXT("Uncertain reference guard prevents deletion"), Repo.Delete(Id, Error, ReplayDir));
     TestTrue(TEXT("Still present"), Repo.Find(Id, Entry, Error));
-    TestTrue(TEXT("Delete unreferenced map"), Repo.Delete(Id, Allow, Error));
+    TestTrue(TEXT("Remove uncertain replay"), IFileManager::Get().Delete(*UnknownReplay, true, false, true));
+    TestTrue(TEXT("Delete unreferenced map"), Repo.Delete(Id, Error, ReplayDir));
     TestFalse(TEXT("Removed"), Repo.Find(Id, Entry, Error));
 
     Draft.WidthCm = 1234.0;

@@ -59,7 +59,7 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Arena|Match")
     bool StartMatchWithConfig(const FArenaMapConfig& Map, const FRobotAbilitySet& Abilities);
 
-    // Production entry: inline geometry/abilities, mode-derived controllers, tick-zero countdown.
+    // Production entry: catalog map ID, inline abilities, mode-derived controllers, tick-zero countdown.
     UFUNCTION(BlueprintCallable, Category = "Arena|Match")
     bool StartConfiguredMatch(const FArenaMatchSetup& Setup);
 
@@ -93,7 +93,7 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Arena|Replay")
     void ExitReplay();
 
-    void ListReplays(TArray<FArenaReplayEntry>& Out) const;
+    void ListReplays(TArray<FArenaReplayEntry>& Out, FString* ScanError = nullptr) const;
     bool DeleteReplay(const FString& Filename, FString& Error);
     FString GetReplaySaveMessage() const { return ReplaySaveMessage; }
 
@@ -206,10 +206,6 @@ private:
     UPROPERTY(EditAnywhere, Category = "Arena Map")
     FArenaMapConfig MapConfig;
 
-    // Inline-map bridge until the immutable map catalog (#69) is integrated.
-    UPROPERTY(EditAnywhere, Category = "Arena Map")
-    FString ReplayMapId = TEXT("default");
-
     // Legacy property name: enables automatic match advancement in Tick.
     UPROPERTY(EditAnywhere, Category = "Local PvP")
     bool bLocalPvP = true;
@@ -265,6 +261,8 @@ private:
     TObjectPtr<UArenaMapMenu> MapMenu;
 
     FArenaMapRepository MapRepository;
+    // Empty in production; automation isolates local replay files.
+    FString ReplayDirectoryOverride;
     bool CheckMapRemovalGuard(const FString& MapId, FString& Error) const;
 
     bool EnsureMenus();

@@ -1,4 +1,5 @@
 #include "ArenaMapRepository.h"
+#include "ArenaReplayRepository.h"
 #include "ArenaPresenter.h"
 #include "ArenaVisualLayout.h"
 #include "CoreArena.h"
@@ -305,6 +306,26 @@ bool FArenaMapRepository::Write(const TArray<FArenaMapEntry>& Entries, FString& 
     if (FTCHARToUTF8(*Json).Length() > MaxBytes)
         return Fail(Error, TEXT("Map catalog exceeds file size limit"));
 
+    // Verify that JSON encoding preserves immutable geometry hashes exactly.
+    TSharedPtr<FJsonObject> RoundTrip;
+    if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), RoundTrip) || !RoundTrip)
+        return Fail(Error, TEXT("Cannot reread serialized catalog"));
+    const auto RoundTripMaps = Field(*RoundTrip, TEXT("maps"), EJson::Array);
+    if (!RoundTripMaps || RoundTripMaps->AsArray().Num() != Entries.Num())
+        return Fail(Error, TEXT("Map catalog round-trip count mismatch"));
+    for (int32 Index = 0; Index < Entries.Num(); ++Index)
+    {
+        FArenaMapEntry Decoded;
+        const auto& V = RoundTripMaps->AsArray()[Index];
+        if (!V || V->Type != EJson::Object || !DecodeEntry(*V->AsObject(), Decoded, Error))
+            return Fail(Error, TEXT("Cannot reread serialized map"));
+        const auto& Original = Entries[Index];
+        if (Decoded.Id != Original.Id || Decoded.ContentHash != Original.ContentHash ||
+            !Decoded.Name.Equals(Original.Name, ESearchCase::CaseSensitive) ||
+            Decoded.bBuiltIn != Original.bBuiltIn)
+            return Fail(Error, TEXT("Map catalog round trip would change immutable data"));
+    }
+
     // Same-directory replacement: never remove the live file before the new
     // file has been written. A failed rename preserves the old catalog.
     const FString Filename = Path();
@@ -346,8 +367,18 @@ bool FArenaMapRepository::Create(const FString& Name, const FArenaMapConfig& Dra
     return true;
 }
 
-bool FArenaMapRepository::Delete(const FString& Id,
-    TFunctionRef<bool(const FString&, FString&)> Guard, FString& Error) const
+bool FArenaMapRepository::CanDelete(const FString& Id, FString& Error,
+    const FString& ReplayDirectoryOverride) const
+{
+    using namespace ArenaMapCatalogDetail;
+    FArenaMapEntry Entry;
+    if (!Find(Id, Entry, Error)) return false;
+    if (Entry.bBuiltIn) return Fail(Error, TEXT("Built-in maps cannot be deleted"));
+    return ArenaReplayRepository::CheckMapReferences(Id, Error, ReplayDirectoryOverride);
+}
+
+bool FArenaMapRepository::Delete(const FString& Id, FString& Error,
+    const FString& ReplayDirectoryOverride) const
 {
     using namespace ArenaMapCatalogDetail;
     TArray<FArenaMapEntry> Entries;
@@ -357,7 +388,7 @@ bool FArenaMapRepository::Delete(const FString& Id,
     });
     if (Index == INDEX_NONE) return Fail(Error, FString(TEXT("Map not found: ")) + Id);
     if (Entries[Index].bBuiltIn) return Fail(Error, TEXT("Built-in maps cannot be deleted"));
-    if (!Guard(Id, Error)) return false;
+    if (!ArenaReplayRepository::CheckMapReferences(Id, Error, ReplayDirectoryOverride)) return false;
     Entries.RemoveAt(Index);
     return Write(Entries, Error);
 }

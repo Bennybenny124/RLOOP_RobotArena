@@ -67,12 +67,17 @@ class RLOOP_ROBOTARENA_API UArenaMatchSetupMenu : public UUserWidget
 
 public:
     void SetArena(AArena* InArena);
-    // Refresh loose model availability each time the setup page is opened.
+    // Refresh catalog and model availability each time setup opens.
+    void RefreshMaps();
     void RefreshModels() { RefreshSelection(); }
+    bool HasMapSelector() const { return IsValid(MapComboBox.Get()); }
 
 protected:
     UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Menu")
     TObjectPtr<UComboBoxString> ModeComboBox;
+
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
+    TObjectPtr<UComboBoxString> MapComboBox;
 
     UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Menu")
     TObjectPtr<UComboBoxString> Player0RoleComboBox;
@@ -118,6 +123,8 @@ private:
     TObjectPtr<AArena> Arena;
 
     FArenaMatchSetup Selection;
+    TArray<FString> MapIds;
+    FString MapCatalogError;
     bool bRefreshingSelection = false;
 
     void RefreshComputerOptions(int32 PlayerIndex);

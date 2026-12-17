@@ -28,6 +28,10 @@ struct RLOOP_ROBOTARENA_API FArenaMatchSetup
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Match")
     ERloopMatchMode Mode = ERloopMatchMode::PvP;
 
+    // Stable ID from the immutable, local map catalog.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Match")
+    FString MapId = TEXT("default");
+
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Match")
     ERloopRobotType Player0Role = ERloopRobotType::Tank;
 
