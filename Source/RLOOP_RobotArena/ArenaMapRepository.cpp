@@ -141,7 +141,8 @@ bool DecodeEntry(const FJsonObject& Object, FArenaMapEntry& Out, FString& Error)
     const auto Spawns = Field(Object, TEXT("spawnPositions"), EJson::Array);
     const auto Obstacles = Field(Object, TEXT("obstacles"), EJson::Array);
     auto& C = Out.Config;
-    if (!Id || !Name || !BuiltIn || !Spawns || !Obstacles ||
+    // Reject unknown v1 fields rather than silently dropping them on rewrite.
+    if (Object.Values.Num() != 8 || !Id || !Name || !BuiltIn || !Spawns || !Obstacles ||
         !Number(Object, TEXT("widthCm"), C.WidthCm) ||
         !Number(Object, TEXT("heightCm"), C.HeightCm) ||
         !Integer(Object, TEXT("randomBoxCount"), 256, C.RandomBoxCount) ||
@@ -162,7 +163,7 @@ bool DecodeEntry(const FJsonObject& Object, FArenaMapEntry& Out, FString& Error)
         const auto& O = *Value->AsObject();
         FArenaMapObstacle Obstacle;
         const auto Movable = Field(O, TEXT("movable"), EJson::Boolean);
-        if (!Movable || !Integer(O, TEXT("id"), MAX_int32, Obstacle.Id) ||
+        if (O.Values.Num() != 4 || !Movable || !Integer(O, TEXT("id"), MAX_int32, Obstacle.Id) ||
             !Vector(Field(O, TEXT("center"), EJson::Array), Obstacle.Center) ||
             !Vector(Field(O, TEXT("halfExtent"), EJson::Array), Obstacle.HalfExtent))
             return Fail(Error, TEXT("Invalid obstacle fields"));
@@ -248,7 +249,7 @@ bool FArenaMapRepository::List(TArray<FArenaMapEntry>& Out, FString& Error) cons
         return Fail(Error, FString(TEXT("Invalid map catalog JSON: ")) + Filename);
     int32 Version = 0;
     const auto Maps = Field(*Root, TEXT("maps"), EJson::Array);
-    if (!Integer(*Root, TEXT("schemaVersion"), SchemaVersion, Version) ||
+    if (Root->Values.Num() != 2 || !Integer(*Root, TEXT("schemaVersion"), SchemaVersion, Version) ||
         Version != SchemaVersion || !Maps || Maps->AsArray().Num() > MaxMaps)
         return Fail(Error, TEXT("Unsupported map catalog schema or map count"));
 
@@ -292,7 +293,7 @@ bool FArenaMapRepository::Write(const TArray<FArenaMapEntry>& Entries, FString& 
 {
     using namespace ArenaMapCatalogDetail;
     if (Entries.Num() > MaxMaps) return Fail(Error, TEXT("Map catalog is full"));
-    auto Root = MakeShared<FJsonObject>();
+    const TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
     Root->SetNumberField(TEXT("schemaVersion"), SchemaVersion);
     TArray<TSharedPtr<FJsonValue>> Maps;
     for (const auto& Entry : Entries)
@@ -300,7 +301,7 @@ bool FArenaMapRepository::Write(const TArray<FArenaMapEntry>& Entries, FString& 
     Root->SetArrayField(TEXT("maps"), Maps);
     FString Json;
     const auto Writer = TJsonWriterFactory<>::Create(&Json);
-    if (!FJsonSerializer::Serialize(Root.ToSharedRef(), Writer))
+    if (!FJsonSerializer::Serialize(Root, Writer))
         return Fail(Error, TEXT("Cannot serialize map catalog"));
     Json += TEXT("\n");
     if (FTCHARToUTF8(*Json).Length() > MaxBytes)

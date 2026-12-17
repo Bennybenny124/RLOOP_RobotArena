@@ -27,6 +27,7 @@ bool FArenaMapRepositoryTest::RunTest(const FString&)
     const FString Filename = FPaths::Combine(FPaths::ProjectSavedDir(),
         TEXT("MapCatalogTest-") + FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".json"));
     FString Original;
+    IFileManager::Get().MakeDirectory(*FPaths::ProjectSavedDir(), true);
     if (!FFileHelper::LoadFileToString(Original, *Source.Path()) ||
         !FFileHelper::SaveStringToFile(Original, *Filename))
     {

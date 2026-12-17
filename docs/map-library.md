@@ -26,8 +26,8 @@ No match seed or random positions are chosen while listing maps. Actual reset
 can still reject a seed-dependent random layout. The permanent floor must
 cover the supported map dimensions.
 
-List/read fails closed on malformed, unsupported, duplicate-ID or missing
-catalogs rather than replacing them. Create and guarded Delete reload,
+List/read fails closed on malformed, unsupported, duplicate-ID, unknown v1
+fields or missing catalogs rather than replacing them. Create and guarded Delete reload,
 validate and replace the complete file via a same-directory temporary file
 and filesystem rename; failed writes do not remove the previous catalog.
 Single game-thread writer only; do not edit the file concurrently with the
