@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "../Arena.h"
 #include "../ArenaMatchSetup.h"
+#include "../ArenaMatchCamera.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 
@@ -68,6 +69,7 @@ bool FArenaProductionCountdownTest::RunTest(const FString&)
         return false;
     }
     TestTrue(TEXT("Countdown state"), Arena->GetMatchState() == EArenaMatchState::Countdown);
+    TestFalse(TEXT("PvP countdown camera locked"), Arena->CanNavigateMatchCamera());
     TestEqual(TEXT("Three seconds"), Arena->GetCountdownRemainingSeconds(), 3.0);
     TestFalse(TEXT("Duplicate start rejected"), Arena->StartConfiguredMatch(Setup));
     const double MatchTime = Arena->GetRemainingTimeSeconds();
@@ -87,6 +89,7 @@ bool FArenaProductionCountdownTest::RunTest(const FString&)
     Arena->AdvanceMatch(0.02, Idle);
     TestEqual(TEXT("First tick"), Arena->GetCurrentSnapshot().tick, uint64(1));
     TestTrue(TEXT("Match clock decreases"), Arena->GetRemainingTimeSeconds() < MatchTime);
+    TestFalse(TEXT("PvP running camera locked"), Arena->CanNavigateMatchCamera());
     TestTrue(TEXT("Production restart"), Arena->RestartMatch());
     TestTrue(TEXT("Restart countdown"), Arena->GetMatchState() == EArenaMatchState::Countdown);
     TestEqual(TEXT("Restart at tick zero"), Arena->GetCurrentSnapshot().tick, uint64(0));
@@ -101,7 +104,38 @@ bool FArenaProductionCountdownTest::RunTest(const FString&)
     TestTrue(TEXT("Exit match stops session"), Arena->GetMatchState() == EArenaMatchState::Stopped);
     TestFalse(TEXT("Exit clears snapshot"), Arena->HasValidSnapshot());
     TestTrue(TEXT("Another match can start"), Arena->StartConfiguredMatch(Setup));
+    Arena->StopMatch();
+    for (const auto Mode : {ERloopMatchMode::PvC,ERloopMatchMode::CvC})
+    {
+        Setup.Mode=Mode;
+        if (!TestTrue(TEXT("Computer match starts"),Arena->StartConfiguredMatch(Setup))) break;
+        const bool bFree=Mode==ERloopMatchMode::CvC;
+        TestEqual(TEXT("Countdown permission"),Arena->CanNavigateMatchCamera(),bFree);
+        Arena->AdvanceMatch(3.0,Idle);
+        TestEqual(TEXT("Running permission"),Arena->CanNavigateMatchCamera(),bFree);
+        Arena->PauseMatch();
+        TestTrue(TEXT("Paused permission"),Arena->CanNavigateMatchCamera());
+        Arena->ResumeMatch();
+        TestTrue(TEXT("Resume policy"),Arena->GetMatchState()==(bFree?EArenaMatchState::Running:EArenaMatchState::Countdown));
+        TestEqual(TEXT("Resume camera permission"),Arena->CanNavigateMatchCamera(),bFree);
+        Arena->StopMatch();
+    }
     World->DestroyWorld(false);
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaMatchCameraFrameTest, "RLOOP.Arena.MatchCameraFrame",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FArenaMatchCameraFrameTest::RunTest(const FString&)
+{
+    for (const auto Size : {FIntPoint(1920,1080),FIntPoint(1024,768),FIntPoint(2560,1080)})
+    {
+        const auto Frame=ArenaMatchCamera::Calculate(Size);
+        const double Height=Frame.OrthoWidth*Size.Y/Size.X;
+        TestTrue(TEXT("Maximum width fits safe area"),1700.0/Frame.OrthoWidth<=0.84+1e-9);
+        TestTrue(TEXT("Maximum height fits safe area"),1500.0/Height<=0.72+1e-9);
+        TestTrue(TEXT("Centered world"),Frame.Location.X==0 && Frame.Location.Y==0);
+    }
     return true;
 }
 #endif

@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
+#include "Math/RotationMatrix.h"
 
 bool AArena::HasHumanParticipant() const
 {

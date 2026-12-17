@@ -82,8 +82,9 @@ maximum including the outside 100 cm walls within the left safe region.
 It adjusts only on viewport-size changes, not draft changes; entry/exit
 uses a camera cut and restores the previous view target on exit. The level
 floor must cover at least 1500 x 1300 cm (1700 x 1500 cm with perimeter).
-No map stores a camera transform. The other production camera profiles
-and camera blends are follow-up work.
+No map stores a camera transform. Match setup uses the same safe area;
+production gameplay uses a centered fixed profile or free spectator camera.
+Camera blends remain follow-up polishing.
 
 - Apply size: 100 cm increments; if obstacles or moved spawns exist, press
   Confirm clear + resize to clear them and reset spawn points.
@@ -110,9 +111,10 @@ callbacks. Slate draws the grid, markers, obstacle outlines and drag
 selection (also available in packaged builds). Rebuild only after committed
 geometry edits; cleanup on exit/EndPlay preserves the level floor. If
 assets are missing, a preview error is shown and geometry outlines remain.
-The gameplay setup preview can reuse BuildMapPreview later; it is not yet
-wired to map/robot selection. Drop animation and spectator camera policy
-remain separate polishing work.
+The gameplay setup preview reuses BuildMapPreview and SetPreviewRobot,
+with unchanged map geometry retained on role switches. The production camera
+policy is implemented; see [match flow](playable-match-flow.md). Drop
+animations remain separate polishing work.
 
 ### Manual acceptance
 

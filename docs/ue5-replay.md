@@ -9,8 +9,7 @@ in the catalog; never rewrite hashes to force playback. The live map and
 replay libraries share a fixed-cover/perimeter thumbnail. Built-in maps and
 custom maps referenced by replay headers cannot be deleted. Unreadable or
 incompatible headers block custom deletion until reference uncertainty is
-resolved. See [map library](map-library.md). Replay still uses the existing
-overhead camera; spectator navigation and assembly animations remain separate work. Use Manage Maps > + New Map to create a new catalog map in the sandbox.
+resolved. See [map library](map-library.md). Replay starts in the same overhead spectator view as CvC, with free navigation during countdown, running and pause. Assembly animations remain separate work. Use Manage Maps > + New Map to create a new catalog map in the sandbox.
 
 ## Build and PIE verification
 
@@ -35,8 +34,7 @@ overhead camera; spectator navigation and assembly animations remain separate wo
    replay controllers consume recorded actions by pre-step tick. No original
    model, teacher or human input is required. Output Log Replay verification
    PASS and result Replay verified confirm exact terminal match. R restarts
-   playback with the same seed and actions; Escape or terminal Exit Match
-   returns to library. Blueprint PauseMatch/ResumeMatch freeze/resume ticks.
+   playback with the same seed and actions from the result screen. Escape pauses or continues; paused Exit match or terminal Exit Match returns to the library. Playback resumes without changing camera position or restarting countdown. See [match flow](playable-match-flow.md) for navigation.
 5. Manage Maps: check built-in Delete disabled; a custom referenced map
    cannot be deleted even through the repository. Delete the last referencing
    replay through Manage Replays and check that the custom map becomes

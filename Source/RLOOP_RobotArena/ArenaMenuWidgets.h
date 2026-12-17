@@ -14,6 +14,7 @@ class UButton;
 class UTextBlock;
 class UCheckBox;
 class UScrollBox;
+class UVerticalBox;
 class UArenaReplayMenu;
 class UArenaMapMenu;
 
@@ -306,7 +307,7 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> Hint;
     UPROPERTY(Transient)
-    TObjectPtr<class UVerticalBox> PausePanel;
+    TObjectPtr<UVerticalBox> PausePanel;
     UFUNCTION()
     void HandleContinue();
     UFUNCTION()

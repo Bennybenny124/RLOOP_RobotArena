@@ -5,7 +5,7 @@
 1. Build the Development Editor target with the editor closed (new reflected classes and UMG module dependency require a full build rather than relying on Live Coding).
 2. Open Content/Arena.umap. Select its BP_Arena actor. In Arena Menu enable Enable Game Menus; leave Main Menu Class, Match Setup Menu Class and Match Result Menu Class unset to use the native fallback layout. Keep Local PvP enabled for automatic advancement. Retain the existing visual theme and camera settings.
 3. Play in Editor or Standalone. Start Game opens setup; Manage Replays and Manage Maps open their native libraries (see [map library](map-library.md) and [replay guide](ue5-replay.md)); + New Map opens the fixed overhead 3D sandbox. Exit Game uses QuitGame (in PIE it ends the play session).
-4. Choose a catalog map, mode and two different roles. PvP = both keyboard, PvC = Player0 keyboard and Player1 computer, CvC = both computer. Teacher selection is role-derived; computer slots also support compatible AI models. Start Match initializes the selected map and inline abilities, hides the menus and runs a three-second countdown. No countdown artwork is provided; use the query below in a BP HUD.
+4. Choose a catalog map, mode and two different roles. PvP = both keyboard, PvC = Player0 keyboard and Player1 computer, CvC = both computer. Teacher selection is role-derived; computer slots also support compatible AI models. Start Match initializes the selected map and inline abilities, hides the menus and runs a three-second countdown. A native countdown indicator is provided (disable Arena Menu > Show Native Countdown if the BP HUD already displays it).
 
 ## Generate editable Widget Blueprints (recommended)
 
@@ -36,7 +36,7 @@ Create Widget Blueprints via Pick Parent Class (All Classes if necessary). Choos
 | ArenaMatchResultMenu | Button | RestartButton |
 | ArenaMatchResultMenu | Button | ExitMatchButton |
 
-Set button captions by placing Text children; C++ populates dropdown options, validates selection, disables Start on duplicate roles, manages menu visibility, disables placeholders and wires click handlers. Do not add duplicate OnClicked or OnSelectionChanged graph handlers. In the placed BP_Arena (or Class Defaults) set Arena Menu > Main Menu Class, Match Setup Menu Class and Match Result Menu Class to your three Widget Blueprints. Do not manually create/add the same widgets to the viewport. AArena retains the widgets for the session, so returning to setup preserves selection. The existing floor/camera are unchanged.
+Set button captions by placing Text children; C++ populates dropdown options, validates selection, disables Start on duplicate roles, manages menu visibility, disables placeholders and wires click handlers. Do not add duplicate OnClicked or OnSelectionChanged graph handlers. In the placed BP_Arena (or Class Defaults) set Arena Menu > Main Menu Class, Match Setup Menu Class and Match Result Menu Class to your three Widget Blueprints. Do not manually create/add the same widgets to the viewport. AArena retains the widgets for the session, so returning to setup preserves selection. The floor remains level-owned. Native setup reserves the right 30% for controls; old custom setup WBP assets are preserved but not used unless Use Custom Setup Layout With Preview is enabled on AArena. Before enabling it, move the custom controls into the right 30% safe area.
 
 ## Blueprint HUD and terminal navigation
 
@@ -50,17 +50,52 @@ Use a BP HUD or existing BP_Arena to create your own gameplay HP/time widget. AA
 - RestartMatch(): result button (or existing R key) restarts last successfully captured setup, including new random boxes when configured, and runs countdown again.
 - ExitMatchToSetup(): result/error button stops match and returns to the retained setup; it does not exit the application. Do not invoke lifecycle mutation from OnMatchStateChanged or other Arena lifecycle callbacks. Button clicks after callbacks are safe.
 
-The terminal state leaves the scene/snapshot available and automatically displays Player 0 Wins / Player 1 Wins / Draw, Restart and Exit Match above the gameplay HUD, and enables the cursor using Game And UI input mode. The result menu is hidden on restart or exit; R remains supported. Restart uses the captured setup; Exit Match returns to the setup with previous selections. The menu uses UI Only; live play uses Game Only. Camera restrictions and pause UI are follow-up work. Recording, map/replay libraries and learned models are integrated separately; see their current guides. Add optional ComboBoxString MapComboBox to custom setup WBP assets (vertical-panel fallback or native setup if absent). Legacy debug can be restored by disabling Enable Game Menus; direct StartMatch/StartMatchWithConfig remain immediate.
+The terminal state leaves the scene/snapshot available and automatically displays Player 0 Wins / Player 1 Wins / Draw, Restart and Exit Match above the gameplay HUD, and enables the cursor using Game And UI input mode. The result menu is hidden on restart or exit; R remains supported. Restart uses the captured setup; Exit Match returns to the setup with previous selections. The menu uses UI Only; live play uses Game Only. Production camera permissions and pause UI are implemented (see below). Recording, map/replay libraries and learned models are integrated separately; see their current guides. Add optional ComboBoxString MapComboBox to custom setup WBP assets (vertical-panel fallback or native setup if absent). Legacy debug can be restored by disabling Enable Game Menus; direct StartMatch/StartMatchWithConfig remain immediate.
+
+## Production camera, setup preview and pause
+
+Start Game renders authored geometry and both selected roles before starting.
+Changing the map replaces preview geometry, changing one role replaces only
+that robot, and changing a controller or recording preference does not
+rebuild the scene. No Core match, model inference, random-box placement or
+match seed is created by preview. Start uses the authoritative reset and
+rebuilds the actual scene. Drop animations are not included yet.
+
+The native setup and sandbox use the same fixed orthographic left safe area
+with the maximum 1700 x 1500 cm outside-wall footprint. PvP and PvC running
+and countdown use the centered fixed overhead profile (84% screen width,
+72% height); both reset to it before the 3-second resume countdown. PvC
+uses the existing P0 human policy; no fog of war/follow camera in this slice.
+CvC and replay may navigate during countdown, running and pause, regardless
+of recorded live controllers. The initial spectator view is overhead.
+Camera framing depends on viewport size, not selected map. Cross-page
+transitions and reset are cuts for now.
+
+- Esc during a production running match pauses; Esc again or Continue
+  resumes. In PIE, Editor may intercept Esc to end the session; use
+  Standalone for the keyboard test or invoke PauseMatch/ResumeMatch in BP.
+- Paused controls: Continue and Exit match. Exit discards unfinished
+  recordings; live returns to setup, playback returns to replay library.
+- Free camera: WASD pan/move; 1 resets overhead; 2 selects perspective;
+  Q/E zoom out/in in overhead or descend/ascend in perspective; arrows
+  or hold RMB and move mouse to look in perspective. Spectator Speed Cm
+  is editable on Arena. Click/focus the game viewport if UI captured keys.
+- No camera controls during running/countdown with a human participant.
+  Core inputs are unchanged. Resume of human games holds the same snapshot
+  for three seconds; CvC/replay resume directly without changing camera.
+  Debug direct starts retain the previous debug camera and controls.
 
 ## Validation checklist
 
-- Native and custom menus: start at main menu without a snapshot; exit works; two placeholders disabled; Back returns to main.
+- Native and custom menus: start at main menu without a snapshot; exit works; both libraries accessible; Back returns to main.
 - All modes: correct controller mapping, PvC human always slot 0, reject same role, change selections repeatedly, start once.
-- Countdown: tick zero, HP and match clock unchanged through GO; no old delta or input advances the GO frame; R only during Running/Finished.
+- Countdown: tick zero, HP and match clock unchanged through GO; no old delta or input advances the GO frame; R restarts only at Finished in production; inline Debug retains R during Running.
+- Preview: switch maps and roles, check no random boxes and no camera shift, back clears preview; test setup panel at 16:9 and 4:3.
+- Camera: try controls in all modes, pause/continue human games, verify fixed framing before countdown and unchanged tick/HP, spectator position retained on CvC/replay resume.
 - Result: terminal snapshot remains available; result menu appears automatically with correct winner/draw. Restart button and R reset and count down; Exit Match clears scene and preserves choices. Start another match and verify no duplicate menus.
 - Generator: create three assets with one click, check Designer names and class assignments, Save All, reopen and test. Click again and confirm no existing layout/class is overwritten.
 - Debug: disable menus, auto-start and existing keyboard/controller/debug controls continue to work.
-- Run Unreal Editor automation `RLOOP.Arena.MenuLayout`, `RLOOP.Arena.ProductionMatchSetup`, `RLOOP.Arena.ProductionCountdown`, `RLOOP.Arena.MatchLifecycle` and `RLOOP.Arena.BlueprintPresentationAPI`. Headless Core is unchanged. Actual UMG rendering and packaged runtime should be tested locally.
+- Run Unreal Editor automation `RLOOP.Arena.MenuLayout`, `RLOOP.Arena.ProductionMatchSetup`, `RLOOP.Arena.ProductionCountdown`, `RLOOP.Arena.MatchCameraFrame`, `RLOOP.Arena.MatchLifecycle` and `RLOOP.Arena.BlueprintPresentationAPI`. Headless Core is unchanged. Actual UMG rendering and packaged runtime should be tested locally.
 
 ## Result menu troubleshooting
 

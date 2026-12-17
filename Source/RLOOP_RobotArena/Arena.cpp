@@ -260,6 +260,7 @@ bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
             return FailStart(FString(TEXT("Replay recording: ")) + UTF8_TO_TCHAR(Error.c_str()));
     }
 
+    ClearSetupPreview(); // remove preview actors before spawning committed visuals
     const bool bFirstValidMatch = !bHasSnapshot;
     const auto PreviousState = MatchState;
     const bool bHadScene = Presenter.IsReady();
