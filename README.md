@@ -13,6 +13,7 @@ Two-robot arena with PvP, PvC, CvC; headless C++ gameplay core, Python DQN train
 - [Local AI controller and match setup (#79)](docs/ue5-ai-controller.md)
 - [Playtest: launch the latest approved game](Playtest/README.md)
 - [Internal Win64 packaging and test handoff (#80)](docs/internal-packaging.md)
+- [Local map catalog (schema v1)](docs/map-library.md)
 - [Contributing / Git conventions](CONTRIBUTING.md)
 - [Historical specification v1.0](docs/archive/RLOOP_spec_v1.0.md)
 

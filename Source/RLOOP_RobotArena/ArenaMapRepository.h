@@ -1,0 +1,39 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "ArenaMapConfig.h"
+
+// Catalog entries are immutable through the game API. The legacy UE config
+// is reused in memory, but only layout fields are serialized. Base roles are
+// canonical ReplayV1 hash inputs, not selectable match roles.
+struct FArenaMapEntry
+{
+    FString Id;
+    FString Name;
+    bool bBuiltIn = false;
+    FArenaMapConfig Config;
+    FString ContentHash;
+};
+
+// Game-thread, single-writer local catalog. Each operation reloads the file
+// so external edits are visible and failures never replace the last good file.
+class RLOOP_ROBOTARENA_API FArenaMapRepository
+{
+public:
+    // Explicit path is intended for isolated tests.
+    explicit FArenaMapRepository(FString InPath = FString{}) : OverridePath(MoveTemp(InPath)) {}
+
+    FString Path() const;
+    bool List(TArray<FArenaMapEntry>& Out, FString& Error) const;
+    bool Find(const FString& Id, FArenaMapEntry& Out, FString& Error) const;
+    bool Create(const FString& Name, const FArenaMapConfig& Draft, FString& OutId, FString& Error) const;
+
+    // Guard is mandatory and must check current replay references / active
+    // match. No unsafe unguarded delete overload. Built-in check is internal.
+    bool Delete(const FString& Id, TFunctionRef<bool(const FString&, FString&)> Guard,
+                FString& Error) const;
+
+private:
+    FString OverridePath;
+    bool Write(const TArray<FArenaMapEntry>& Entries, FString& Error) const;
+};
