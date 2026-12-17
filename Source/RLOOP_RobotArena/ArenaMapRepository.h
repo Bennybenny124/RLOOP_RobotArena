@@ -23,6 +23,8 @@ public:
     // Explicit path is intended for isolated tests.
     explicit FArenaMapRepository(FString InPath = FString{}) : OverridePath(MoveTemp(InPath)) {}
 
+    // Shared production geometry checks; no match seed or random layout.
+    static bool ValidateDraft(const FArenaMapConfig& Draft, FString& Error);
     FString Path() const;
     bool List(TArray<FArenaMapEntry>& Out, FString& Error) const;
     bool Find(const FString& Id, FArenaMapEntry& Out, FString& Error) const;

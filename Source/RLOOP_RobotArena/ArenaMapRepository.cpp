@@ -1,4 +1,5 @@
 #include "ArenaMapRepository.h"
+#include "ArenaSandboxDraft.h"
 #include "ArenaReplayRepository.h"
 #include "ArenaPresenter.h"
 #include "ArenaVisualLayout.h"
@@ -60,6 +61,7 @@ bool Validate(FArenaMapEntry& Entry, FString& Error)
     if (Entry.Id == TEXT("default") && !Entry.bBuiltIn)
         return Fail(Error, TEXT("The default map must be built-in"));
 
+    if (!ArenaMapLimits::ValidateSize(Entry.Config.WidthCm, Entry.Config.HeightCm, Error)) return false;
     NormalizeSpawns(Entry.Config);
     rloop::MapConfig Original;
     if (!Entry.Config.ToCore(Original, Error)) return false;
@@ -95,6 +97,13 @@ bool Validate(FArenaMapEntry& Entry, FString& Error)
     rloop::CoreArena Core;
     if (Core.reset(0, Check) != rloop::ResetStatus::Ready)
         return Fail(Error, UTF8_TO_TCHAR(Core.lastError().c_str()));
+    // Necessary (not sufficient) free-area test. Actual random placement is
+    // still seed-dependent and only performed on real match reset.
+    double FreeArea = Original.width * Original.height - 2.0 * 50.0 * 50.0;
+    for (const auto& O : Original.obstacles)
+        FreeArea -= 4.0 * O.halfExtent.x * O.halfExtent.y;
+    if (Original.randomBoxCount * 80.0 * 80.0 > FreeArea + 1e-6)
+        return Fail(Error, TEXT("Not enough free area for requested random boxes"));
     const auto Hash = rloop::replayMapSha256(Original);
     if (Hash.empty()) return Fail(Error, TEXT("Cannot hash map configuration"));
     Entry.ContentHash = UTF8_TO_TCHAR(Hash.c_str());
@@ -224,6 +233,16 @@ std::filesystem::path NativePath(const FString& Path)
 #endif
 #endif
 }
+}
+
+bool FArenaMapRepository::ValidateDraft(const FArenaMapConfig& Draft, FString& Error)
+{
+    FArenaMapEntry Entry;
+    Entry.Id = TEXT("draft");
+    Entry.Name = TEXT("Draft");
+    Entry.Config = Draft;
+    Error.Reset();
+    return ArenaMapCatalogDetail::Validate(Entry, Error);
 }
 
 FString FArenaMapRepository::Path() const
