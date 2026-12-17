@@ -288,3 +288,27 @@ private:
     UFUNCTION()
     void HandleRefresh();
 };
+
+UCLASS()
+class RLOOP_ROBOTARENA_API UArenaMatchControls : public UUserWidget
+{
+    GENERATED_BODY()
+public:
+    void SetArena(AArena* InArena) { Arena=InArena; }
+    void Refresh(bool bShowCountdown);
+protected:
+    virtual TSharedRef<SWidget> RebuildWidget() override;
+private:
+    UPROPERTY(Transient)
+    TObjectPtr<AArena> Arena;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> Countdown;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> Hint;
+    UPROPERTY(Transient)
+    TObjectPtr<class UVerticalBox> PausePanel;
+    UFUNCTION()
+    void HandleContinue();
+    UFUNCTION()
+    void HandleExit();
+};

@@ -101,7 +101,15 @@ bool FArenaReplayLifecycleTest::RunTest(const FString&)
     const auto PausedTick = Arena->GetCurrentSnapshot().tick;
     Arena->AdvanceMatch(0.25, Move);
     TestEqual(TEXT("Recording pause freezes tick"), Arena->GetCurrentSnapshot().tick, PausedTick);
+    TestTrue(TEXT("Paused human match allows navigation"), Arena->CanNavigateMatchCamera());
+    const auto PausedHash = rloop::replayStateSha256(Arena->GetCurrentSnapshot());
     Arena->ResumeMatch();
+    TestTrue(TEXT("Human resume countdown"), Arena->GetMatchState()==EArenaMatchState::Countdown);
+    TestFalse(TEXT("Human resume locks camera"), Arena->CanNavigateMatchCamera());
+    Arena->AdvanceMatch(2.0, Move);
+    TestTrue(TEXT("Resume countdown preserves state"), rloop::replayStateSha256(Arena->GetCurrentSnapshot())==PausedHash);
+    Arena->AdvanceMatch(1.0, Move);
+    TestEqual(TEXT("Resume GO preserves tick"), Arena->GetCurrentSnapshot().tick, PausedTick);
     for (int32 I=0; I<300 && Arena->GetMatchState()==EArenaMatchState::Running; ++I)
         Arena->AdvanceMatch(0.25, Idle);
     TestTrue(TEXT("Recorded match finished"), Arena->GetMatchState()==EArenaMatchState::Finished);
@@ -136,6 +144,7 @@ bool FArenaReplayLifecycleTest::RunTest(const FString&)
     if (TestTrue(TEXT("Start replay"), Arena->StartReplay(Filename)))
     {
         TestTrue(TEXT("Replay mode"), Arena->IsReplayPlayback());
+        TestTrue(TEXT("Replay spectator camera from countdown"), Arena->CanNavigateMatchCamera());
         TestEqual(TEXT("Replay resolves own custom geometry"), Arena->GetMatchConfig().map.width, 1500.0);
         TestEqual(TEXT("Original seed"), Arena->GetCurrentSnapshot().seed, Seed);
         TestTrue(TEXT("Both replay controllers"), Arena->GetControllerTypes()[0]==ERloopControllerType::Replay
@@ -149,6 +158,8 @@ bool FArenaReplayLifecycleTest::RunTest(const FString&)
         Arena->AdvanceMatch(0.25, Invalid);
         TestEqual(TEXT("Playback pause freezes tick"), Arena->GetCurrentSnapshot().tick, Tick);
         Arena->ResumeMatch();
+        TestTrue(TEXT("Replay resumes immediately"), Arena->GetMatchState()==EArenaMatchState::Running);
+        TestTrue(TEXT("Replay retains spectator navigation"), Arena->CanNavigateMatchCamera());
         for (int32 I=0; I<300 && Arena->GetMatchState()==EArenaMatchState::Running; ++I)
             Arena->AdvanceMatch(0.25, Invalid);
         TestTrue(TEXT("Playback finished"), Arena->GetMatchState()==EArenaMatchState::Finished);

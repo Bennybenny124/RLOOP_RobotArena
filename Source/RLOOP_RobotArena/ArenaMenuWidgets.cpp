@@ -645,10 +645,20 @@ void AArena::SyncMenuForMatchState()
         HideMenus();
         ShowResultMenu();
     }
+    else if (MatchState == EArenaMatchState::Paused && IsProductionMatch())
+    {
+        HideMenus();
+        if (auto* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+        {
+            PC->SetInputMode(FInputModeGameAndUI{});
+            PC->bShowMouseCursor = true;
+        }
+    }
     else if (MatchState == EArenaMatchState::Stopped)
     {
         HideMenus();
     }
+    SyncMatchControls();
 }
 
 
@@ -1024,4 +1034,76 @@ void UArenaMapMenu::HandleNewMap()
     FString Error;
     if (!Arena->OpenSandbox(Error) && Status)
         Status->SetText(FText::FromString(Error));
+}
+
+TSharedRef<SWidget> UArenaMatchControls::RebuildWidget()
+{
+    if (WidgetTree && !WidgetTree->RootWidget)
+    {
+        auto* Root=WidgetTree->ConstructWidget<UCanvasPanel>();
+        Root->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+        WidgetTree->RootWidget=Root;
+        const auto Place=[Root](UWidget* W,FAnchors Anchors)
+        {
+            auto* Slot=Root->AddChildToCanvas(W);
+            Slot->SetAnchors(Anchors);
+            Slot->SetOffsets(FMargin(0));
+        };
+        Countdown=WidgetTree->ConstructWidget<UTextBlock>();
+        Countdown->SetJustification(ETextJustify::Center);
+        auto Font=Countdown->GetFont();
+        Font.Size=32;
+        Countdown->SetFont(Font);
+        Countdown->SetVisibility(ESlateVisibility::HitTestInvisible);
+        Place(Countdown,FAnchors(0.42f,0.005f,0.58f,0.12f));
+        Hint=WidgetTree->ConstructWidget<UTextBlock>();
+        Hint->SetJustification(ETextJustify::Center);
+        Hint->SetAutoWrapText(true);
+        Hint->SetVisibility(ESlateVisibility::HitTestInvisible);
+        Place(Hint,FAnchors(0.08f,0.88f,0.92f,0.99f));
+        PausePanel=WidgetTree->ConstructWidget<UVerticalBox>();
+        Place(PausePanel,FAnchors(0.76f,0.02f,0.98f,0.20f));
+        PausePanel->AddChildToVerticalBox(ReplayLabel(*WidgetTree,TEXT("PAUSED")));
+        ReplayButton(*WidgetTree,*PausePanel,TEXT("Continue"))->OnClicked.AddUniqueDynamic(this,&UArenaMatchControls::HandleContinue);
+        ReplayButton(*WidgetTree,*PausePanel,TEXT("Exit match"))->OnClicked.AddUniqueDynamic(this,&UArenaMatchControls::HandleExit);
+        PausePanel->SetVisibility(ESlateVisibility::Collapsed);
+    }
+    return Super::RebuildWidget();
+}
+void UArenaMatchControls::Refresh(bool bShowCountdown)
+{
+    if (!IsValid(Arena) || !Countdown || !PausePanel || !Hint) return;
+    const auto State=Arena->GetMatchState();
+    const bool bCount=State==EArenaMatchState::Countdown && bShowCountdown;
+    Countdown->SetVisibility(bCount?ESlateVisibility::HitTestInvisible:ESlateVisibility::Collapsed);
+    if (bCount) Countdown->SetText(FText::AsNumber(FMath::Max(1,FMath::CeilToInt(Arena->GetCountdownRemainingSeconds()))));
+    PausePanel->SetVisibility(State==EArenaMatchState::Paused?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);
+    Hint->SetText(FText::FromString(Arena->CanNavigateMatchCamera()
+        ? TEXT("WASD move | Q/E zoom or height | 1 overhead | 2 perspective | arrows / RMB look | Esc pause / continue")
+        : TEXT("Esc: pause")));
+}
+void UArenaMatchControls::HandleContinue() { if (IsValid(Arena)) Arena->ResumeMatch(); }
+void UArenaMatchControls::HandleExit() { if (IsValid(Arena)) Arena->ExitPausedMatch(); }
+void AArena::SyncMatchControls()
+{
+    const bool bVisible=bEnableGameMenus && IsProductionMatch() &&
+        (MatchState==EArenaMatchState::Countdown || MatchState==EArenaMatchState::Running ||
+         MatchState==EArenaMatchState::Paused);
+    if (!bVisible)
+    {
+        if (MatchControls) MatchControls->RemoveFromParent();
+        MatchControls=nullptr;
+        return;
+    }
+    auto* PC=GetWorld()?GetWorld()->GetFirstPlayerController():nullptr;
+    if (!PC || !PC->IsLocalController()) return;
+    if (!IsValid(MatchControls))
+    {
+        MatchControls=CreateWidget<UArenaMatchControls>(PC,UArenaMatchControls::StaticClass());
+        if (!IsValid(MatchControls)) return;
+        MatchControls->SetArena(this);
+        MatchControls->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    }
+    if (!MatchControls->IsInViewport()) MatchControls->AddToViewport(40);
+    MatchControls->Refresh(bShowNativeCountdown);
 }

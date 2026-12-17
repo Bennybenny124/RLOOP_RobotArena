@@ -122,6 +122,9 @@ void AArena::BeginPlay()
 void AArena::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     CloseSandboxSession(false);
+    ClearProductionCamera();
+    if (MatchControls) MatchControls->RemoveFromParent();
+    MatchControls = nullptr;
     if (MainMenu) MainMenu->RemoveFromParent();
     if (MatchSetupMenu) MatchSetupMenu->RemoveFromParent();
     if (MatchResultMenu) MatchResultMenu->RemoveFromParent();
@@ -305,7 +308,8 @@ bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
     LastError.Reset();
     if (bEnableVisualPresentation && !Presenter.Build(*this, VisualTheme, CurrentSnapshot))
         UE_LOG(LogTemp, Warning, TEXT("Arena visual scene initialization failed: %s"), *Presenter.GetLastError());
-    if (CapturedReplay || (bUseDebugCamera && bFirstValidMatch)) FArenaDebugPresentation::ActivateCamera(*this);
+    if (bUseCountdown && bEnableGameMenus) UpdateProductionCamera(0.0f);
+    else if (bUseDebugCamera && bFirstValidMatch) FArenaDebugPresentation::ActivateCamera(*this);
     NotifyLifecycle(PreviousState, bHadScene, OldGeneration, Presenter.IsReady());
     return true;
 }
@@ -320,6 +324,7 @@ void AArena::ClearFrame()
 void AArena::InvalidateMatch()
 {
     Recorder.cancel();
+    ClearProductionCamera();
     Presenter.Clear();
     CountdownRemaining = 0.0;
     ClearFrame();
@@ -502,7 +507,14 @@ void AArena::ResumeMatch()
     const auto PreviousState = MatchState;
     ClearFrame();
     Accumulator = 0.0;
-    MatchState = EArenaMatchState::Running;
+    if (IsProductionMatch() && HasHumanParticipant())
+    {
+        CountdownRemaining = 3.0;
+        MatchState = EArenaMatchState::Countdown;
+        bCameraNeedsReset = true;
+        UpdateProductionCamera(0.0f);
+    }
+    else MatchState = EArenaMatchState::Running;
     NotifyStateChanged(PreviousState);
 }
 
@@ -784,18 +796,20 @@ void AArena::Tick(float DeltaTime)
     APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
     const bool bRestart = PC && PC->IsInputKeyDown(EKeys::R);
     const bool bEscape = PC && PC->IsInputKeyDown(EKeys::Escape);
-    const bool bExitReplay = IsReplayPlayback() && bEscape && !bReplayEscapeHeld;
-    bReplayEscapeHeld = bEscape;
-    if (bExitReplay)
+    const bool bEscapePressed = bEscape && !bMatchEscapeHeld;
+    bMatchEscapeHeld = bEscape;
+    if (bEnableGameMenus && IsProductionMatch() && bEscapePressed)
     {
-        ExitReplay();
-        return;
+        if (MatchState == EArenaMatchState::Running) { PauseMatch(); return; }
+        if (MatchState == EArenaMatchState::Paused) { ResumeMatch(); return; }
     }
+    UpdateProductionCamera(DeltaTime);
+    SyncMatchControls();
     if (bEnableGameMenus && !bMenusInitialized && PC && MatchState == EArenaMatchState::Idle)
         OpenMainMenu();
 
-    const bool bCanRestart = !bEnableGameMenus || MatchState == EArenaMatchState::Running ||
-        MatchState == EArenaMatchState::Finished;
+    const bool bCanRestart = !bEnableGameMenus || MatchState == EArenaMatchState::Finished ||
+        (MatchState == EArenaMatchState::Running && !IsProductionMatch());
     const bool bRestartRequested = bLocalPvP && bCanRestart && bRestart && !bRestartHeld;
     bRestartHeld = bRestart;
     if (bRestartRequested)

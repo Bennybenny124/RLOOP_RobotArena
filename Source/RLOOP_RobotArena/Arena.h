@@ -18,6 +18,7 @@
 class UCameraComponent;
 class ACameraActor;
 class UArenaSandboxMenu;
+class UArenaMatchControls;
 class USceneComponent;
 class UArenaMainMenu;
 class UArenaMatchSetupMenu;
@@ -133,6 +134,10 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "Arena|Match")
     void ResumeMatch();
+    UFUNCTION(BlueprintPure, Category = "Arena|Camera")
+    bool CanNavigateMatchCamera() const;
+    UFUNCTION(BlueprintCallable, Category = "Arena|Match")
+    void ExitPausedMatch();
 
     UFUNCTION(BlueprintCallable, Category = "Arena|Match")
     void StopMatch();
@@ -285,6 +290,25 @@ private:
     void UpdateSandboxCamera();
     void CloseSandboxSession(bool bRestoreCamera = true);
 
+    UPROPERTY(Transient)
+    TObjectPtr<ACameraActor> ProductionCamera;
+    UPROPERTY(Transient)
+    TObjectPtr<UArenaMatchControls> MatchControls;
+    TWeakObjectPtr<AActor> PreviousProductionView;
+    FIntPoint ProductionViewport = FIntPoint::ZeroValue;
+    bool bCameraNeedsReset = true, bPerspectiveCamera = false;
+    bool bCameraOneHeld = false, bCameraTwoHeld = false;
+    bool bMatchEscapeHeld = false;
+    UPROPERTY(EditAnywhere, Category = "Arena Camera", meta = (ClampMin = "100"))
+    double SpectatorSpeedCm = 650.0;
+    UPROPERTY(EditAnywhere, Category = "Arena Menu")
+    bool bShowNativeCountdown = true;
+    void UpdateProductionCamera(float DeltaTime);
+    void ClearProductionCamera();
+    void SyncMatchControls();
+    bool IsProductionMatch() const { return bHasSnapshot && bCapturedUsesCountdown; }
+    bool HasHumanParticipant() const;
+
     FArenaMapRepository MapRepository;
     // Empty in production; automation isolates local replay files.
     FString ReplayDirectoryOverride;
@@ -313,7 +337,6 @@ private:
     FString CapturedReplayMapId;
     FString ReplaySaveMessage;
     bool bCapturedRecord = false;
-    bool bReplayEscapeHeld = false;
     rloop::ActionsV2 KeyboardActions{};
     std::array<std::unique_ptr<rloop::Controller>, 2> Controllers;
     rloop::WorldStateV3 PreviousSnapshot;
