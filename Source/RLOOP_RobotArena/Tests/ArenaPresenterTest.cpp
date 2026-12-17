@@ -220,6 +220,19 @@ bool FArenaSnapshotPresenterTest::RunTest(const FString&)
             TestEqual(TEXT("One rectangle has six tile instances"),Cover->GetTileInstanceCount(),6);
         else AddError(TEXT("Missing preview cover"));
         TestEqual(TEXT("No random boxes in preview"),Draft.Get().RandomBoxCount,3);
+        auto* OriginalCover=Presenter.GetObstacleVisual(1);
+        TestTrue(TEXT("Preview first robot"),Presenter.SetPreviewRobot(*Owner,Theme,0,
+            ERloopRobotType::Tank,Draft.Get().Player0.Position));
+        TestTrue(TEXT("Preview second robot"),Presenter.SetPreviewRobot(*Owner,Theme,1,
+            ERloopRobotType::Scout,Draft.Get().Player1.Position));
+        TWeakObjectPtr<ARobotVisual> Old=Presenter.GetRobotVisual(0);
+        auto* Other=Presenter.GetRobotVisual(1);
+        TestTrue(TEXT("Replace only first slot"),Presenter.SetPreviewRobot(*Owner,Theme,0,
+            ERloopRobotType::Ranged,Draft.Get().Player0.Position));
+        TestFalse(TEXT("Old slot destroyed"),Old.IsValid());
+        TestTrue(TEXT("Other slot retained"),Other==Presenter.GetRobotVisual(1));
+        TestTrue(TEXT("Geometry retained"),OriginalCover==Presenter.GetObstacleVisual(1));
+        TestEqual(TEXT("No duplicate preview actors"),Presenter.GetActorCount(),5);
         TestTrue(TEXT("Resize blank draft"),Draft.Resize(1500,1300,PreviewError));
         TestTrue(TEXT("Rebuild preview"),Presenter.BuildMapPreview(*Owner,PreviewTheme,Draft.Get()));
         TestEqual(TEXT("Only boundary batches remain"),Presenter.GetActorCount(),2);

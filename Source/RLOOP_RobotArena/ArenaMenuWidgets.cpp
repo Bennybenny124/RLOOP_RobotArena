@@ -333,6 +333,15 @@ void UArenaMatchSetupMenu::RefreshSelection()
     }
     const bool bValid = bRead && Selection.Validate(Error);
     if (StartMatchButton) StartMatchButton->SetIsEnabled(bValid && IsValid(Arena));
+    if (bRead && IsValid(Arena) && IsInViewport() && GetVisibility()==ESlateVisibility::Visible)
+    {
+        FString PreviewError;
+        if (!Arena->RefreshSetupPreview(Selection,PreviewError) && !PreviewError.IsEmpty())
+        {
+            if (!Error.IsEmpty()) Error += TEXT("\n");
+            Error += TEXT("Preview: ") + PreviewError;
+        }
+    }
     SetError(Error);
 }
 
@@ -437,7 +446,8 @@ bool AArena::EnsureMenus()
     auto* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
     if (!PC || !PC->IsLocalController()) return false;
     UClass* MainClass = MainMenuClass ? MainMenuClass.Get() : UArenaMainMenu::StaticClass();
-    UClass* SetupClass = MatchSetupMenuClass ? MatchSetupMenuClass.Get() : UArenaMatchSetupMenu::StaticClass();
+    UClass* SetupClass = bUseCustomSetupLayoutWithPreview && MatchSetupMenuClass
+        ? MatchSetupMenuClass.Get() : UArenaMatchSetupMenu::StaticClass();
     MainMenu = CreateWidget<UArenaMainMenu>(PC, MainClass);
     MatchSetupMenu = CreateWidget<UArenaMatchSetupMenu>(PC, SetupClass);
     if (!MainMenu || !MatchSetupMenu)
@@ -494,6 +504,7 @@ void AArena::ApplyGameplayInput()
 void AArena::HideMenus()
 {
     CloseSandboxSession();
+    ClearSetupPreview();
     if (MainMenu) MainMenu->SetVisibility(ESlateVisibility::Collapsed);
     if (MatchSetupMenu) MatchSetupMenu->SetVisibility(ESlateVisibility::Collapsed);
     if (ReplayMenu) ReplayMenu->SetVisibility(ESlateVisibility::Collapsed);
@@ -522,6 +533,9 @@ void AArena::OpenMatchSetup()
         MatchState == EArenaMatchState::Countdown || MatchState == EArenaMatchState::Paused ||
         MatchState == EArenaMatchState::Finished || !EnsureMenus()) return;
     HideMenus();
+    bSetupPreviewActive = true;
+    bCameraNeedsReset = true;
+    UpdateProductionCamera(0.0f);
     MatchSetupMenu->SetVisibility(ESlateVisibility::Visible);
     if (!MatchSetupMenu->IsInViewport()) MatchSetupMenu->AddToViewport(10);
     MatchSetupMenu->RefreshMaps();

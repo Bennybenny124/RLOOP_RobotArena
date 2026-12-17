@@ -122,6 +122,7 @@ void AArena::BeginPlay()
 void AArena::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     CloseSandboxSession(false);
+    ClearSetupPreview();
     ClearProductionCamera();
     if (MatchControls) MatchControls->RemoveFromParent();
     MatchControls = nullptr;

@@ -9,6 +9,10 @@
 #include "Components/SizeBox.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/Border.h"
+#include "Components/ScrollBox.h"
 
 namespace ArenaMenuLayout
 {
@@ -66,7 +70,21 @@ void BuildMain(UWidgetTree& Tree)
 
 void BuildSetup(UWidgetTree& Tree)
 {
-    auto& Panel = *MakeFallbackPanel(Tree);
+    // Match setup and Sandbox share the same left-side camera safe area.
+    auto* Root = Tree.ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("MenuRoot"));
+    Tree.RootWidget = Root;
+    Root->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    auto* Border = Tree.ConstructWidget<UBorder>();
+    Border->SetBrushColor(FLinearColor(0.035f,0.045f,0.06f,0.96f));
+    Border->SetPadding(FMargin(8));
+    auto* Slot = Root->AddChildToCanvas(Border);
+    Slot->SetAnchors(FAnchors(0.70f,0.02f,0.985f,0.98f));
+    Slot->SetOffsets(FMargin(0));
+    auto* Scroll = Tree.ConstructWidget<UScrollBox>();
+    Border->AddChild(Scroll);
+    auto* Column = Tree.ConstructWidget<UVerticalBox>();
+    Scroll->AddChild(Column);
+    auto& Panel = *Column;
     AddText(Tree, Panel, TEXT("TitleText"), TEXT("Start Game"));
     AddText(Tree, Panel, TEXT("MapLabel"), TEXT("Map"));
     AddControl<UComboBoxString>(Tree, Panel, TEXT("MapComboBox"));

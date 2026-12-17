@@ -38,14 +38,15 @@ void AArena::ClearProductionCamera()
 }
 void AArena::UpdateProductionCamera(float DeltaTime)
 {
-    if (!bEnableGameMenus || bSandboxActive || !IsProductionMatch()) return;
+    if (!bEnableGameMenus || bSandboxActive || (!IsProductionMatch() && !bSetupPreviewActive)) return;
     auto* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
     if (!PC || !PC->IsLocalController()) return;
     int32 X=0,Y=0;
     PC->GetViewportSize(X,Y);
     if (X<=0 || Y<=0) return;
     const FIntPoint Size(X,Y);
-    const auto Frame = ArenaMatchCamera::Calculate(Size);
+    const bool bSetup = bSetupPreviewActive && !IsProductionMatch();
+    const auto Frame = bSetup ? ArenaSandboxCamera::Calculate(Size) : ArenaMatchCamera::Calculate(Size);
     if (!IsValid(ProductionCamera))
     {
         PreviousProductionView = PC->GetViewTarget();
@@ -68,7 +69,7 @@ void AArena::UpdateProductionCamera(float DeltaTime)
         ProductionCamera->SetActorLocationAndRotation(Frame.Location,Frame.Rotation);
         bPerspectiveCamera = false;
     };
-    if (bCameraNeedsReset || (!bFree && MatchState != EArenaMatchState::Finished &&
+    if (bCameraNeedsReset || bSetup || (!bFree && MatchState != EArenaMatchState::Finished &&
         MatchState != EArenaMatchState::Error))
         Reset();
     bCameraNeedsReset = false;

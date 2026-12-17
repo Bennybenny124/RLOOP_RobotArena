@@ -89,6 +89,7 @@ public:
 
     // Presentation-only preview; never updates the committed match snapshot.
     bool RefreshMapPreview(const FArenaMapConfig& Map, FString& Error);
+    bool RefreshSetupPreview(const FArenaMatchSetup& Setup, FString& Error);
 
     bool ListMaps(TArray<FArenaMapEntry>& Out, FString& Error) const;
     bool CanDeleteMap(const FString& MapId, FString& Error) const;
@@ -261,6 +262,11 @@ private:
     UPROPERTY(EditAnywhere, Category = "Arena Menu")
     TSubclassOf<UArenaMatchSetupMenu> MatchSetupMenuClass;
 
+    // Existing custom assets may cover the arena. Opt in once their controls
+    // are placed inside the right 30% of the viewport.
+    UPROPERTY(EditAnywhere, Category = "Arena Menu")
+    bool bUseCustomSetupLayoutWithPreview = false;
+
     UPROPERTY(EditAnywhere, Category = "Arena Menu")
     TSubclassOf<UArenaMatchResultMenu> MatchResultMenuClass;
 
@@ -287,6 +293,10 @@ private:
     FIntPoint SandboxViewport = FIntPoint::ZeroValue;
     bool bSandboxActive = false;
     FArenaPresenter PreviewPresenter;
+    bool bSetupPreviewActive = false;
+    FString PreviewMapId, PreviewMapHash;
+    int32 PreviewRoles[2] = {INDEX_NONE, INDEX_NONE};
+    void ClearSetupPreview();
     void UpdateSandboxCamera();
     void CloseSandboxSession(bool bRestoreCamera = true);
 

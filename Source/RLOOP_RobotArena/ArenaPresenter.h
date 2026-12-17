@@ -37,6 +37,9 @@ public:
     // Geometry-only preview. No authoritative match, seed, random boxes or
     // robot actors. The sandbox supplies colored spawn markers separately.
     bool BuildMapPreview(AActor& Owner, const FArenaVisualTheme& Theme, const FArenaMapConfig& Map);
+    // Replace only one preview robot, preserving the map and other slot.
+    bool SetPreviewRobot(AActor& Owner, const FArenaVisualTheme& Theme, int32 Slot,
+                         ERloopRobotType Role, FVector2D Position);
     // Dynamic visuals receive positions only; rotation/scale are not driven here.
     void Update(const rloop::WorldStateV3& Previous, const rloop::WorldStateV3& Current, double Alpha);
     void Clear();

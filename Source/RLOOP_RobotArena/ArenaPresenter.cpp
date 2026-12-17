@@ -238,6 +238,46 @@ bool FArenaPresenter::BuildInternal(AActor& Owner, const FArenaVisualTheme& Them
     return true;
 }
 
+bool FArenaPresenter::SetPreviewRobot(AActor& Owner, const FArenaVisualTheme& Theme,
+    int32 Slot, ERloopRobotType Role, FVector2D Position)
+{
+    if (!bReady || Slot<0 || Slot>=2)
+    {
+        LastError=TEXT("Map preview is not ready");
+        return false;
+    }
+    const auto Class=RobotClass(Theme,static_cast<rloop::RobotType>(Role));
+    const FVector2D Footprint(ArenaVisualLayout::RobotSizeCm,ArenaVisualLayout::RobotSizeCm);
+    const auto* Defaults=Class ? Class->GetDefaultObject<ARobotVisual>() : nullptr;
+    if (!Defaults || Class->HasAnyClassFlags(CLASS_Abstract) || !Defaults->MatchesFootprint(Footprint))
+    {
+        LastError=FString::Printf(TEXT("Missing or incompatible preview robot for P%d"),Slot);
+        return false;
+    }
+    // Spawn and calibrate before destroying the previous slot. No change to
+    // the other slot or to wall/cover ISM batches.
+    auto* Visual=Cast<ARobotVisual>(Spawn(Owner,Class.Get(),Position,TEXT("Preview robot")));
+    if (!Visual) return false;
+    FString Error;
+    if (!Visual->PlaceVisual(Position,Footprint,0.0,Error))
+    {
+        Actors.RemoveAll([Visual](const TWeakObjectPtr<AArenaVisualActor>& A){return A.Get()==Visual;});
+        Visual->Destroy();
+        LastError=Error;
+        return false;
+    }
+    if (auto* Previous=Robots[Slot].Get())
+    {
+        Actors.RemoveAll([Previous](const TWeakObjectPtr<AArenaVisualActor>& A){return A.Get()==Previous;});
+        Previous->SetActorHiddenInGame(true);
+        Previous->SetActorEnableCollision(false);
+        Previous->Destroy();
+    }
+    Robots[Slot]=Visual;
+    LastError.Reset();
+    return true;
+}
+
 ARobotVisual* FArenaPresenter::GetRobotVisual(int32 Slot) const
 {
     return Slot >= 0 && Slot < 2 ? Robots[Slot].Get() : nullptr;
