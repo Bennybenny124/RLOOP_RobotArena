@@ -62,8 +62,6 @@ void AArena::ClearSetupPreview()
     if (!bSetupPreviewActive && !bMenuBackgroundActive) return;
     bSetupPreviewActive=false;
     bMenuBackgroundActive=false;
-    if (IsValid(MenuFallbackCamera)) MenuFallbackCamera->Destroy();
-    MenuFallbackCamera=nullptr;
     PreviewDimensions=FVector2D(1300,1100);
     PreviewPresenter.Clear();
     PreviewMapId.Reset();
@@ -92,13 +90,8 @@ void AArena::ShowMenuBackground()
     auto* Camera=MainMenuCamera.Get();
     if (!IsValid(Camera))
     {
-        FActorSpawnParameters Params;
-        Params.Owner=this;
-        Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-        MenuFallbackCamera=GetWorld()->SpawnActor<ACameraActor>(ACameraActor::StaticClass(),
-            MenuCameraTransform.GetLocation(),MenuCameraTransform.Rotator(),Params);
-        Camera=MenuFallbackCamera.Get();
-        if (IsValid(Camera)) Camera->GetCameraComponent()->SetFieldOfView(MenuCameraFOV);
+        UE_LOG(LogTemp, Warning, TEXT("Assign a level CameraActor to Arena Main Menu Camera"));
+        return;
     }
     if (IsValid(Camera))
     {

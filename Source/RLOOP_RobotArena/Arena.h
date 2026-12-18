@@ -318,22 +318,14 @@ private:
     TObjectPtr<ACameraActor> ProductionCamera;
     UPROPERTY(Transient)
     TObjectPtr<UArenaMatchControls> MatchControls;
-    // Optional placed camera for menu art/Blueprint animation. Never owned
-    // or destroyed by AArena. Fallback is a transient perspective actor.
+    // Level-owned camera references. MatchCamera is an immutable framing reference.
     UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Arena Camera", meta = (AllowPrivateAccess = "true"))
     TObjectPtr<ACameraActor> MainMenuCamera;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena Camera", meta = (AllowPrivateAccess = "true"))
-    FTransform MenuCameraTransform = FTransform(FRotator(-38,-125,0), FVector(1250,1785,1700));
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena Camera", meta = (AllowPrivateAccess = "true", ClampMin = "5", ClampMax = "170"))
-    float MenuCameraFOV = 65.0f;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena Camera", meta = (AllowPrivateAccess = "true"))
-    FTransform MatchCameraTransform = FTransform(FRotator(-55,-90,0), FVector(0,1450,2070));
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena Camera", meta = (AllowPrivateAccess = "true", ClampMin = "5", ClampMax = "170"))
-    float MatchCameraFOV = 65.0f;
+    UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Arena Camera", meta = (AllowPrivateAccess = "true"))
+    TObjectPtr<ACameraActor> MatchCamera;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena Camera", meta = (AllowPrivateAccess = "true", ClampMin = "0"))
     double MatchCameraSizeResponse = 1.0;
-    UPROPERTY(Transient)
-    TObjectPtr<ACameraActor> MenuFallbackCamera;
+    bool bWarnedMissingMatchCamera = false;
     UPROPERTY(Transient)
     TObjectPtr<ADefaultPawn> NavigationPawn;
     TWeakObjectPtr<APawn> FixedPawn;

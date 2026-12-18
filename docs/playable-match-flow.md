@@ -65,13 +65,10 @@ or generating random boxes. Changing a role only replaces that slot.
 
 ### Author the main menu camera
 
-Select BP_Arena in Arena.umap, expand Arena Camera. Either:
-
-- Place a normal CameraActor (Perspective) in the level, compose the angle,
-  and assign it to Main Menu Camera. Keep its Auto Activate for Player off.
-  It is level-owned, not destroyed or repositioned by Arena.
-- Leave Main Menu Camera unset and edit Menu Camera Transform and Menu
-  Camera FOV for the transient fallback.
+Select the BP_Arena instance in Arena.umap, expand Arena Camera, and assign a
+level CameraActor to Main Menu Camera. Compose its perspective angle and FOV
+on the camera itself. Keep Auto Activate for Player off. No fallback camera
+is created when the reference is missing; Arena logs a warning.
 
 BP_Arena's OnMenuCameraActivated event receives the actual active camera.
 GetActiveMenuCamera returns it while the menu background is active. Use an
@@ -82,8 +79,10 @@ The library backgrounds reuse the same profile.
 
 ### Author the setup and match camera
 
-Arena Camera > Match Camera Transform is the world-space camera location
-and rotation for 1300 x 1100 cm. Match Camera FOV controls perspective FOV.
+Assign a second level CameraActor to Arena Camera > Match Camera. Its world
+transform and lens settings define the reference for 1300 x 1100 cm.
+Arena uses a transient runtime camera for the scaled view, leaving the
+level reference unchanged. Missing references log a warning.
 Match Camera Size Response controls uniform dolly about the world origin:
 
     ratio = max(width / 1300, height / 1100)

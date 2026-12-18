@@ -21,12 +21,12 @@ bool AArena::CanNavigateMatchCamera() const
 }
 FTransform AArena::CalculateMatchCameraTransform_Implementation(double WidthCm,double HeightCm) const
 {
-    return ArenaMatchCamera::Calculate(MatchCameraTransform,WidthCm,HeightCm,MatchCameraSizeResponse);
+    return IsValid(MatchCamera) ? ArenaMatchCamera::Calculate(MatchCamera->GetActorTransform(),WidthCm,HeightCm,MatchCameraSizeResponse) : FTransform::Identity;
 }
 ACameraActor* AArena::GetActiveMenuCamera() const
 {
     if (!bMenuBackgroundActive) return nullptr;
-    return IsValid(MainMenuCamera) ? MainMenuCamera.Get() : MenuFallbackCamera.Get();
+    return IsValid(MainMenuCamera) ? MainMenuCamera.Get() : nullptr;
 }
 
 void AArena::EnsureFixedPawn()
@@ -103,7 +103,7 @@ bool AArena::EnterNavigationPawn()
     }
     PC->SetControlRotation(View.Rotator());
     PC->SetViewTarget(NavigationPawn.Get());
-    if (PC->PlayerCameraManager) PC->PlayerCameraManager->SetFOV(MatchCameraFOV);
+    if (PC->PlayerCameraManager) PC->PlayerCameraManager->SetFOV(ProductionCamera->GetCameraComponent()->FieldOfView);
     return true;
 }
 
@@ -134,6 +134,16 @@ void AArena::UpdateProductionCamera(float)
         return;
     }
     if (!IsProductionMatch() && !bSetupPreviewActive) return;
+    if (!IsValid(MatchCamera))
+    {
+        if (!bWarnedMissingMatchCamera)
+        {
+            UE_LOG(LogTemp, Warning, TEXT("Assign a level CameraActor to Arena Match Camera"));
+            bWarnedMissingMatchCamera=true;
+        }
+        return;
+    }
+    bWarnedMissingMatchCamera=false;
     const bool bFree=CanNavigateMatchCamera();
     const double Width=IsProductionMatch()?MatchConfig.map.width:PreviewDimensions.X;
     const double Height=IsProductionMatch()?MatchConfig.map.height:PreviewDimensions.Y;
@@ -153,9 +163,14 @@ void AArena::UpdateProductionCamera(float)
         const auto Frame=CalculateMatchCameraTransform(Width,Height);
         ProductionCamera->SetActorLocationAndRotation(Frame.GetLocation(),Frame.GetRotation());
         auto* Camera=ProductionCamera->GetCameraComponent();
+        // Copy authored lens/post-process settings without moving the level reference.
+        const auto* Source=MatchCamera->GetCameraComponent();
         Camera->SetProjectionMode(ECameraProjectionMode::Perspective);
-        Camera->SetConstraintAspectRatio(false);
-        Camera->SetFieldOfView(MatchCameraFOV);
+        Camera->SetFieldOfView(Source->FieldOfView);
+        Camera->SetAspectRatio(Source->AspectRatio);
+        Camera->SetConstraintAspectRatio(Source->bConstrainAspectRatio);
+        Camera->PostProcessSettings=Source->PostProcessSettings;
+        Camera->PostProcessBlendWeight=Source->PostProcessBlendWeight;
         bCameraNeedsReset=false;
     }
     if (bFree && EnterNavigationPawn()) return;
