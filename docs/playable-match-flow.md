@@ -132,8 +132,7 @@ Open World Settings > GameMode Override in Arena.umap and set None
 (project default) or RloopArenaGameMode. Binary level overrides are not
 changed by the source implementation. PIE/Standalone must verify actual
 possessions, default engine input bindings, mouse capture and absence of
-stray pawns. The DebugCamera component remains editable; Arena switches
-it to Perspective on activation.
+stray pawns. Debug mode uses a level-authored perspective camera; Arena does not override its ViewTarget.
 
 ## Validation checklist
 

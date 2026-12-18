@@ -4,7 +4,6 @@
 #include "Engine/World.h"
 #include "Misc/Guid.h"
 #include "Templates/UnrealTemplate.h"
-#include "Camera/CameraComponent.h"
 #include "Components/SceneComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
@@ -106,9 +105,6 @@ AArena::AArena()
     PrimaryActorTick.bCanEverTick = true;
     DebugRoot = CreateDefaultSubobject<USceneComponent>(TEXT("DebugRoot"));
     SetRootComponent(DebugRoot);
-    DebugCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("DebugCamera"));
-    DebugCamera->SetupAttachment(DebugRoot);
-    DebugCamera->SetProjectionMode(ECameraProjectionMode::Perspective);
 }
 
 void AArena::BeginPlay()
@@ -266,7 +262,6 @@ bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
     }
 
     ClearSetupPreview(); // remove preview actors before spawning committed visuals
-    const bool bFirstValidMatch = !bHasSnapshot;
     const auto PreviousState = MatchState;
     const bool bHadScene = Presenter.IsReady();
     const int64 OldGeneration = GetMatchGenerationId();
@@ -316,11 +311,6 @@ bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
     if (bEnableVisualPresentation && !Presenter.Build(*this, VisualTheme, CurrentSnapshot))
         UE_LOG(LogTemp, Warning, TEXT("Arena visual scene initialization failed: %s"), *Presenter.GetLastError());
     if (bUseCountdown && bEnableGameMenus) UpdateProductionCamera(0.0f);
-    else if (bUseDebugCamera && bFirstValidMatch)
-    {
-        DebugCamera->SetProjectionMode(ECameraProjectionMode::Perspective);
-        FArenaDebugPresentation::ActivateCamera(*this);
-    }
     NotifyLifecycle(PreviousState, bHadScene, OldGeneration, Presenter.IsReady());
     return true;
 }

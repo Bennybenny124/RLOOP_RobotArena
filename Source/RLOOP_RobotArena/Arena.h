@@ -15,7 +15,6 @@
 #include <memory>
 #include "Arena.generated.h"
 
-class UCameraComponent;
 class ACameraActor;
 class ADefaultPawn;
 class APawn;
@@ -247,14 +246,8 @@ private:
     UPROPERTY(EditAnywhere, Category = "Local PvP")
     bool bLocalPvP = true;
 
-    UPROPERTY(EditAnywhere, Category = "Local PvP")
-    bool bUseDebugCamera = true;
-
     UPROPERTY(VisibleAnywhere, Category = "Local PvP")
     TObjectPtr<USceneComponent> DebugRoot;
-
-    UPROPERTY(VisibleAnywhere, Category = "Local PvP")
-    TObjectPtr<UCameraComponent> DebugCamera;
 
     UPROPERTY(EditAnywhere, Category = "Robot Abilities")
     FRobotAbilitySet RobotAbilities;
