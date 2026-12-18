@@ -8,4 +8,5 @@ namespace ArenaMenuLayout
     void BuildMain(UWidgetTree& Tree);
     void BuildSetup(UWidgetTree& Tree);
     void BuildResult(UWidgetTree& Tree);
+    void BuildPause(UWidgetTree& Tree);
 }

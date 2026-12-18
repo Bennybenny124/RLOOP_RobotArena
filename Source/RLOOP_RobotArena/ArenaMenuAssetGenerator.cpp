@@ -99,6 +99,11 @@ void AArena::GenerateMenuWidgetBlueprints()
     {
         if (!MatchResultMenuClass) MatchResultMenuClass = Class;
     }
+    if (UClass* Class = FindOrCreateMenuBlueprint(TEXT("WBP_PauseMenu"),
+        UArenaPauseMenu::StaticClass(), &ArenaMenuLayout::BuildPause))
+    {
+        if (!PauseMenuClass) PauseMenuClass = Class;
+    }
     MarkPackageDirty();
 #endif
 }

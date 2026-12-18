@@ -97,3 +97,6 @@ __pycache__/
 # Local extracted playtest versions, logs and publish scratch files
 /Playtest/.cache/
 /Playtest/.publish-*/
+
+# Local map catalog replacement scratch (the actual catalog is tracked)
+/Maps/Maps.json.tmp-*

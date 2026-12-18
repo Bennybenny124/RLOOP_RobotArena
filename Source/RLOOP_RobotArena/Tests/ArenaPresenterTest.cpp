@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "../ArenaPresenter.h"
 #include "../CoreArena.h"
+#include "../ArenaSandboxDraft.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
@@ -203,7 +204,41 @@ bool FArenaSnapshotPresenterTest::RunTest(const FString&)
         TestFalse(TEXT("Stop clears ready"), Presenter.IsReady());
         TestTrue(TEXT("Level floor survives rebuild and stop"), LevelFloor.IsValid());
     }
+    // Preview does not require robot assets or consume a random-box seed.
+    FArenaSandboxDraft Draft;
+    FString PreviewError;
+    TestTrue(TEXT("Add rectangular preview cover"), Draft.AddFixed(FIntPoint(2,1),FIntPoint(4,2),PreviewError));
+    FArenaVisualTheme PreviewTheme = Theme;
+    PreviewTheme.Tank = nullptr;
+    PreviewTheme.Scout = nullptr;
+    PreviewTheme.Ranged = nullptr;
+    if (TestTrue(TEXT("Geometry preview without robots"), Presenter.BuildMapPreview(*Owner,PreviewTheme,Draft.Get())))
+    {
+        TestEqual(TEXT("Two boundary batches and one fixed rectangle"),Presenter.GetActorCount(),3);
+        TestTrue(TEXT("No robot actors"),Presenter.GetRobotVisual(0)==nullptr && Presenter.GetRobotVisual(1)==nullptr);
+        if (auto* Cover = Presenter.GetObstacleVisual(1))
+            TestEqual(TEXT("One rectangle has six tile instances"),Cover->GetTileInstanceCount(),6);
+        else AddError(TEXT("Missing preview cover"));
+        TestEqual(TEXT("No random boxes in preview"),Draft.Get().RandomBoxCount,3);
+        auto* OriginalCover=Presenter.GetObstacleVisual(1);
+        TestTrue(TEXT("Preview first robot"),Presenter.SetPreviewRobot(*Owner,Theme,0,
+            ERloopRobotType::Tank,Draft.Get().Player0.Position));
+        TestTrue(TEXT("Preview second robot"),Presenter.SetPreviewRobot(*Owner,Theme,1,
+            ERloopRobotType::Scout,Draft.Get().Player1.Position));
+        TWeakObjectPtr<ARobotVisual> Old=Presenter.GetRobotVisual(0);
+        auto* Other=Presenter.GetRobotVisual(1);
+        TestTrue(TEXT("Replace only first slot"),Presenter.SetPreviewRobot(*Owner,Theme,0,
+            ERloopRobotType::Ranged,Draft.Get().Player0.Position));
+        TestFalse(TEXT("Old slot destroyed"),Old.IsValid());
+        TestTrue(TEXT("Other slot retained"),Other==Presenter.GetRobotVisual(1));
+        TestTrue(TEXT("Geometry retained"),OriginalCover==Presenter.GetObstacleVisual(1));
+        TestEqual(TEXT("No duplicate preview actors"),Presenter.GetActorCount(),5);
+        TestTrue(TEXT("Resize blank draft"),Draft.Resize(1500,1300,PreviewError));
+        TestTrue(TEXT("Rebuild preview"),Presenter.BuildMapPreview(*Owner,PreviewTheme,Draft.Get()));
+        TestEqual(TEXT("Only boundary batches remain"),Presenter.GetActorCount(),2);
+    }
     Presenter.Clear();
+    TestTrue(TEXT("Level floor survives preview teardown"),LevelFloor.IsValid());
     Defaults->bAllowQuarterTurn = bOldQuarterTurn;
     World->DestroyWorld(false);
     return true;

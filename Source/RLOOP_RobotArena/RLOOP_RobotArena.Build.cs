@@ -13,9 +13,12 @@ public class RLOOP_RobotArena : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "NNE", "Json" });
 
+        string ProjectRoot = Path.GetFullPath(Path.Combine(ModuleDirectory, "..", ".."));
+        // A small Git-tracked, writable loose catalog; never cook it into a pak.
+        RuntimeDependencies.Add(Path.Combine(ProjectRoot, "Maps", "Maps.json"), StagedFileType.NonUFS);
+
         if (Target.Platform == UnrealTargetPlatform.Win64)
         {
-            string ProjectRoot = Path.GetFullPath(Path.Combine(ModuleDirectory, "..", ".."));
             string OrtRoot = Path.Combine(ProjectRoot, "ThirdParty", "ONNXRuntime", "1.22.0");
             string Header = Path.Combine(OrtRoot, "include", "onnxruntime_c_api.h");
             string Dll = Path.Combine(OrtRoot, "bin", "RloopOnnxRuntime.dll");

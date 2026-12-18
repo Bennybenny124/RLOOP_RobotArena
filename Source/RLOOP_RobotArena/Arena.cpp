@@ -4,7 +4,6 @@
 #include "Engine/World.h"
 #include "Misc/Guid.h"
 #include "Templates/UnrealTemplate.h"
-#include "Camera/CameraComponent.h"
 #include "Components/SceneComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
@@ -106,13 +105,12 @@ AArena::AArena()
     PrimaryActorTick.bCanEverTick = true;
     DebugRoot = CreateDefaultSubobject<USceneComponent>(TEXT("DebugRoot"));
     SetRootComponent(DebugRoot);
-    DebugCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("DebugCamera"));
-    DebugCamera->SetupAttachment(DebugRoot);
 }
 
 void AArena::BeginPlay()
 {
     Super::BeginPlay();
+    EnsureFixedPawn();
     if (bEnableGameMenus)
         OpenMainMenu();
     else
@@ -121,10 +119,20 @@ void AArena::BeginPlay()
 
 void AArena::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    bCameraShuttingDown=true;
+    CloseSandboxSession(false);
+    ClearSetupPreview();
+    ClearProductionCamera();
+    if (MatchControls) MatchControls->RemoveFromParent();
+    MatchControls = nullptr;
+    if (PauseMenu) PauseMenu->RemoveFromParent();
+    PauseMenu = nullptr;
     if (MainMenu) MainMenu->RemoveFromParent();
     if (MatchSetupMenu) MatchSetupMenu->RemoveFromParent();
     if (MatchResultMenu) MatchResultMenu->RemoveFromParent();
     if (ReplayMenu) ReplayMenu->RemoveFromParent();
+    if (MapMenu) MapMenu->RemoveFromParent();
+    MapMenu = nullptr;
     ReplayMenu = nullptr;
     MainMenu = nullptr;
     MatchSetupMenu = nullptr;
@@ -141,7 +149,7 @@ bool AArena::StartMatch()
 
 bool AArena::StartMatchWithConfig(const FArenaMapConfig& Map, const FRobotAbilitySet& Abilities)
 {
-    if (bMutatingMatch) return false;
+    if (bSandboxActive || bMutatingMatch) return false;
     TGuardValue<bool> Mutation(bMutatingMatch, true);
     rloop::ArenaConfig Config;
     FString Error;
@@ -155,13 +163,19 @@ bool AArena::StartMatchWithConfig(const FArenaMapConfig& Map, const FRobotAbilit
 
 bool AArena::StartConfiguredMatch(const FArenaMatchSetup& Setup)
 {
-    if (bMutatingMatch || MatchState == EArenaMatchState::Running ||
+    if (bSandboxActive || bMutatingMatch || MatchState == EArenaMatchState::Running ||
         MatchState == EArenaMatchState::Countdown || MatchState == EArenaMatchState::Paused)
         return false;
     TGuardValue<bool> Mutation(bMutatingMatch, true);
     FArenaMapConfig ResolvedMap;
     FString Error;
-    if (!Setup.Resolve(MapConfig, ResolvedMap, Error))
+    FArenaMapEntry Definition;
+    if (!MapRepository.Find(Setup.MapId, Definition, Error))
+    {
+        LastError = Error;
+        return false;
+    }
+    if (!Setup.Resolve(Definition.Config, ResolvedMap, Error))
     {
         LastError = Error;
         return false;
@@ -172,17 +186,17 @@ bool AArena::StartConfiguredMatch(const FArenaMatchSetup& Setup)
     if (!ResolvedMap.ToCore(Config.map, Error))
         return FailStart(FString(TEXT("Arena map: ")) + Error);
     rloop::MapConfig Original;
-    if (Setup.bRecordMatch && !MapConfig.ToCore(Original, Error))
+    if (Setup.bRecordMatch && !Definition.Config.ToCore(Original, Error))
         return FailStart(FString(TEXT("Replay base map: ")) + Error);
     return ResetMatch(Config, {ResolvedMap.Player0.ControllerType,
                               ResolvedMap.Player1.ControllerType}, true,
                       {ResolvedMap.Player0.ModelId, ResolvedMap.Player1.ModelId},
-                      Setup.bRecordMatch, Setup.bRecordMatch ? &Original : nullptr, ReplayMapId);
+                      Setup.bRecordMatch, Setup.bRecordMatch ? &Original : nullptr, Definition.Id);
 }
 
 bool AArena::RestartMatch()
 {
-    if (bMutatingMatch) return false;
+    if (bSandboxActive || bMutatingMatch) return false;
     TGuardValue<bool> Mutation(bMutatingMatch, true);
     if (!bHasCapturedConfig)
         return FailStart(TEXT("No successfully captured match configuration"));
@@ -247,7 +261,7 @@ bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
             return FailStart(FString(TEXT("Replay recording: ")) + UTF8_TO_TCHAR(Error.c_str()));
     }
 
-    const bool bFirstValidMatch = !bHasSnapshot;
+    ClearSetupPreview(); // remove preview actors before spawning committed visuals
     const auto PreviousState = MatchState;
     const bool bHadScene = Presenter.IsReady();
     const int64 OldGeneration = GetMatchGenerationId();
@@ -296,7 +310,7 @@ bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
     LastError.Reset();
     if (bEnableVisualPresentation && !Presenter.Build(*this, VisualTheme, CurrentSnapshot))
         UE_LOG(LogTemp, Warning, TEXT("Arena visual scene initialization failed: %s"), *Presenter.GetLastError());
-    if (CapturedReplay || (bUseDebugCamera && bFirstValidMatch)) FArenaDebugPresentation::ActivateCamera(*this);
+    if (bUseCountdown && bEnableGameMenus) UpdateProductionCamera(0.0f);
     NotifyLifecycle(PreviousState, bHadScene, OldGeneration, Presenter.IsReady());
     return true;
 }
@@ -311,6 +325,7 @@ void AArena::ClearFrame()
 void AArena::InvalidateMatch()
 {
     Recorder.cancel();
+    ClearProductionCamera();
     Presenter.Clear();
     CountdownRemaining = 0.0;
     ClearFrame();
@@ -351,12 +366,67 @@ void AArena::FailStep(rloop::StepStatus Status)
     // Keep committed snapshots and earlier successful ticks from this advance.
 }
 
-void AArena::ListReplays(TArray<FArenaReplayEntry>& Out) const
+bool AArena::ListMaps(TArray<FArenaMapEntry>& Out, FString& Error) const
 {
-    rloop::MapConfig Original;
-    FString Error;
-    if (!MapConfig.ToCore(Original, Error)) { Out.Reset(); return; }
-    ArenaReplayRepository::List(ReplayMapId, Original, Out);
+    return MapRepository.List(Out, Error);
+}
+
+bool AArena::CheckMapRemovalGuard(const FString& MapId, FString& Error) const
+{
+    if (bMutatingMatch || MatchState == EArenaMatchState::Running ||
+        MatchState == EArenaMatchState::Countdown || MatchState == EArenaMatchState::Paused ||
+        (bHasSnapshot && CapturedReplayMapId.Equals(MapId, ESearchCase::CaseSensitive)))
+    {
+        Error = TEXT("Cannot delete a map used by an active match");
+        return false;
+    }
+    Error.Reset();
+    return true;
+}
+
+bool AArena::CanDeleteMap(const FString& MapId, FString& Error) const
+{
+    return CheckMapRemovalGuard(MapId, Error) &&
+        MapRepository.CanDelete(MapId, Error, ReplayDirectoryOverride);
+}
+
+bool AArena::DeleteMap(const FString& MapId, FString& Error)
+{
+    if (!CheckMapRemovalGuard(MapId, Error) ||
+        !MapRepository.Delete(MapId, Error, ReplayDirectoryOverride)) return false;
+    if (CapturedReplayMapId.Equals(MapId, ESearchCase::CaseSensitive))
+    {
+        bHasCapturedConfig = false;
+        CapturedReplay.reset();
+    }
+    return true;
+}
+
+bool AArena::CreateMap(const FString& Name, const FArenaMapConfig& Draft, FString& OutId, FString& Error)
+{
+    OutId.Reset();
+    if (bMutatingMatch || MatchState == EArenaMatchState::Running ||
+        MatchState == EArenaMatchState::Countdown || MatchState == EArenaMatchState::Paused)
+    {
+        Error = TEXT("Cannot create a map during a match");
+        return false;
+    }
+    if (!MapRepository.Create(Name, Draft, OutId, Error)) return false;
+    if (IsValid(MapMenu) && MapMenu->IsInViewport() &&
+        MapMenu->GetVisibility() == ESlateVisibility::Visible)
+        MapMenu->Refresh();
+    return true;
+}
+
+void AArena::ListReplays(TArray<FArenaReplayEntry>& Out, FString* ScanError) const
+{
+    TArray<FArenaMapEntry> Maps;
+    FString CatalogError, ReplayError;
+    MapRepository.List(Maps, CatalogError);
+    ArenaReplayRepository::List(Maps, CatalogError, Out, ReplayError, ReplayDirectoryOverride);
+    if (ScanError)
+        *ScanError = CatalogError.IsEmpty() ? ReplayError
+            : ReplayError.IsEmpty() ? CatalogError : CatalogError + TEXT("\n") + ReplayError;
 }
 
 bool AArena::DeleteReplay(const FString& Filename, FString& Error)
@@ -366,26 +436,23 @@ bool AArena::DeleteReplay(const FString& Filename, FString& Error)
     {
         Error = TEXT("Cannot delete a replay during a match"); return false;
     }
-    return ArenaReplayRepository::Delete(Filename, Error);
+    return ArenaReplayRepository::Delete(Filename, Error, ReplayDirectoryOverride);
 }
 
 bool AArena::StartReplay(const FString& Filename)
 {
-    if (bMutatingMatch || MatchState == EArenaMatchState::Running ||
+    if (bSandboxActive || bMutatingMatch || MatchState == EArenaMatchState::Running ||
         MatchState == EArenaMatchState::Countdown || MatchState == EArenaMatchState::Paused) return false;
     TGuardValue<bool> Mutation(bMutatingMatch, true);
-    rloop::MapConfig Original;
-    if (!MapConfig.ToCore(Original, LastError)) return false;
+    TArray<FArenaMapEntry> Maps;
+    if (!MapRepository.List(Maps, LastError)) return false;
     auto Playback = std::make_shared<rloop::ReplayV1>();
-    if (!ArenaReplayRepository::Load(Filename, ReplayMapId, Original, *Playback, LastError)) return false;
     rloop::ArenaConfig Config;
-    std::string Error;
-    if (!rloop::prepareReplay(Playback->header, TCHAR_TO_UTF8(*ReplayMapId), Original, Config, Error))
-    {
-        LastError = UTF8_TO_TCHAR(Error.c_str()); return false;
-    }
+    if (!ArenaReplayRepository::Load(Filename, Maps, *Playback, Config, LastError, ReplayDirectoryOverride))
+        return false;
+    const FString MapId = UTF8_TO_TCHAR(Playback->header.map.id.c_str());
     return ResetMatch(Config, {ERloopControllerType::Replay, ERloopControllerType::Replay},
-                      true, {}, false, nullptr, ReplayMapId, Playback);
+                      true, {}, false, nullptr, MapId, Playback);
 }
 
 void AArena::FinishRecording()
@@ -393,7 +460,16 @@ void AArena::FinishRecording()
     rloop::ReplayV1 Replay;
     if (!Recorder.takeCompleted(Replay)) return;
     FString Filename, Error;
-    if (ArenaReplayRepository::Save(Replay, CapturedReplayMapId, CapturedOriginalMap, Filename, Error))
+    FArenaMapEntry Definition;
+    bool bMapStillValid = MapRepository.Find(CapturedReplayMapId, Definition, Error);
+    if (bMapStillValid && !Definition.ContentHash.Equals(
+        UTF8_TO_TCHAR(Replay.header.map.sha256.c_str()), ESearchCase::CaseSensitive))
+    {
+        Error = TEXT("Original map content changed during the match");
+        bMapStillValid = false;
+    }
+    if (bMapStillValid && ArenaReplayRepository::Save(Replay, CapturedReplayMapId,
+        CapturedOriginalMap, Filename, Error, ReplayDirectoryOverride))
     {
         ReplaySaveMessage = FString(TEXT("Replay saved: ")) + Filename;
         UE_LOG(LogTemp, Display, TEXT("%s"), *ReplaySaveMessage);
@@ -421,6 +497,7 @@ void AArena::PauseMatch()
     Accumulator = 0.0;
     PreviousSnapshot = CurrentSnapshot;
     MatchState = EArenaMatchState::Paused;
+    UpdateProductionCamera(0.0f);
     UpdateVisualPresentation();
     NotifyStateChanged(PreviousState);
 }
@@ -432,13 +509,21 @@ void AArena::ResumeMatch()
     const auto PreviousState = MatchState;
     ClearFrame();
     Accumulator = 0.0;
-    MatchState = EArenaMatchState::Running;
+    if (IsProductionMatch() && HasHumanParticipant())
+    {
+        CountdownRemaining = 3.0;
+        MatchState = EArenaMatchState::Countdown;
+        bCameraNeedsReset = true;
+        UpdateProductionCamera(0.0f);
+    }
+    else MatchState = EArenaMatchState::Running;
+    UpdateProductionCamera(0.0f);
     NotifyStateChanged(PreviousState);
 }
 
 void AArena::StopMatch()
 {
-    if (bMutatingMatch) return;
+    if (bSandboxActive || bMutatingMatch) return;
     TGuardValue<bool> Mutation(bMutatingMatch, true);
     const auto PreviousState = MatchState;
     const bool bHadScene = Presenter.IsReady();
@@ -609,7 +694,7 @@ bool AArena::RequiresKeyboard() const
 
 void AArena::AdvanceMatch(double DeltaTime, const rloop::ActionsV2& LocalActions)
 {
-    if (bMutatingMatch) return;
+    if (bSandboxActive || bMutatingMatch) return;
     TGuardValue<bool> Mutation(bMutatingMatch, true);
     const auto PreviousState = MatchState;
     ClearFrame();
@@ -704,23 +789,30 @@ void AArena::UpdateVisualPresentation()
 void AArena::Tick(float DeltaTime)
 {
     Super::Tick(DeltaTime);
+    if (bSandboxActive)
+    {
+        UpdateSandboxCamera();
+        return; // no live-match input, restart, controller or simulation ticks
+    }
     DebugPresentation.Update(DeltaTime);
 
     APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
     const bool bRestart = PC && PC->IsInputKeyDown(EKeys::R);
-    const bool bEscape = PC && PC->IsInputKeyDown(EKeys::Escape);
-    const bool bExitReplay = IsReplayPlayback() && bEscape && !bReplayEscapeHeld;
-    bReplayEscapeHeld = bEscape;
-    if (bExitReplay)
+    const bool bPause = PC && PC->IsInputKeyDown(EKeys::P);
+    const bool bPausePressed = bPause && !bPauseKeyHeld;
+    bPauseKeyHeld = bPause;
+    if (bEnableGameMenus && IsProductionMatch() && bPausePressed)
     {
-        ExitReplay();
-        return;
+        if (MatchState == EArenaMatchState::Running) { PauseMatch(); return; }
+        if (MatchState == EArenaMatchState::Paused) { ResumeMatch(); return; }
     }
+    UpdateProductionCamera(DeltaTime);
+    SyncMatchControls();
     if (bEnableGameMenus && !bMenusInitialized && PC && MatchState == EArenaMatchState::Idle)
         OpenMainMenu();
 
-    const bool bCanRestart = !bEnableGameMenus || MatchState == EArenaMatchState::Running ||
-        MatchState == EArenaMatchState::Finished;
+    const bool bCanRestart = !bEnableGameMenus || MatchState == EArenaMatchState::Finished ||
+        (MatchState == EArenaMatchState::Running && !IsProductionMatch());
     const bool bRestartRequested = bLocalPvP && bCanRestart && bRestart && !bRestartHeld;
     bRestartHeld = bRestart;
     if (bRestartRequested)

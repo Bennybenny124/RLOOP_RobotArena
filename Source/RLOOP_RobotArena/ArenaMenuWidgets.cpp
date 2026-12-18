@@ -7,6 +7,11 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/CheckBox.h"
+#include "Components/Border.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -59,7 +64,13 @@ void UArenaMainMenu::NativeConstruct()
         if (auto* Label = Cast<UTextBlock>(ManageReplaysButton->GetChildAt(0)))
             Label->SetText(FText::FromString(TEXT("Manage Replays")));
     }
-    if (ManageMapsButton) ManageMapsButton->SetIsEnabled(false);
+    if (ManageMapsButton)
+    {
+        ManageMapsButton->SetIsEnabled(true);
+        ManageMapsButton->OnClicked.AddUniqueDynamic(this, &UArenaMainMenu::HandleMaps);
+        if (auto* Label = Cast<UTextBlock>(ManageMapsButton->GetChildAt(0)))
+            Label->SetText(FText::FromString(TEXT("Manage Maps")));
+    }
 }
 
 void UArenaMainMenu::NativeDestruct()
@@ -67,6 +78,7 @@ void UArenaMainMenu::NativeDestruct()
     if (StartGameButton) StartGameButton->OnClicked.RemoveDynamic(this, &UArenaMainMenu::HandleStart);
     if (ExitGameButton) ExitGameButton->OnClicked.RemoveDynamic(this, &UArenaMainMenu::HandleExit);
     if (ManageReplaysButton) ManageReplaysButton->OnClicked.RemoveDynamic(this, &UArenaMainMenu::HandleReplays);
+    if (ManageMapsButton) ManageMapsButton->OnClicked.RemoveDynamic(this, &UArenaMainMenu::HandleMaps);
     Super::NativeDestruct();
 }
 
@@ -78,6 +90,11 @@ void UArenaMainMenu::HandleStart()
 void UArenaMainMenu::HandleReplays()
 {
     if (IsValid(Arena)) Arena->OpenReplayLibrary();
+}
+
+void UArenaMainMenu::HandleMaps()
+{
+    if (IsValid(Arena)) Arena->OpenMapLibrary();
 }
 
 void UArenaMainMenu::HandleExit()
@@ -96,6 +113,7 @@ TSharedRef<SWidget> UArenaMatchSetupMenu::RebuildWidget()
     {
         ArenaMenuLayout::BuildSetup(*WidgetTree);
         ModeComboBox = Cast<UComboBoxString>(WidgetTree->FindWidget(TEXT("ModeComboBox")));
+        MapComboBox = Cast<UComboBoxString>(WidgetTree->FindWidget(TEXT("MapComboBox")));
         Player0RoleComboBox = Cast<UComboBoxString>(WidgetTree->FindWidget(TEXT("Player0RoleComboBox")));
         Player1RoleComboBox = Cast<UComboBoxString>(WidgetTree->FindWidget(TEXT("Player1RoleComboBox")));
         Player0ComputerComboBox = Cast<UComboBoxString>(WidgetTree->FindWidget(TEXT("Player0ComputerComboBox")));
@@ -124,6 +142,19 @@ void UArenaMatchSetupMenu::NativeConstruct()
     }
     if (Player0ComputerComboBox) Player0ComputerComboBox->OnSelectionChanged.AddUniqueDynamic(this, &UArenaMatchSetupMenu::HandleSelectionChanged);
     if (Player1ComputerComboBox) Player1ComputerComboBox->OnSelectionChanged.AddUniqueDynamic(this, &UArenaMatchSetupMenu::HandleSelectionChanged);
+    if (!MapComboBox && WidgetTree && StartMatchButton)
+    {
+        if (auto* Panel = Cast<UVerticalBox>(StartMatchButton->GetParent()))
+        {
+            auto* Label = WidgetTree->ConstructWidget<UTextBlock>();
+            Label->SetText(FText::FromString(TEXT("Map")));
+            Panel->AddChildToVerticalBox(Label)->SetPadding(FMargin(4.0f));
+            MapComboBox = WidgetTree->ConstructWidget<UComboBoxString>(
+                UComboBoxString::StaticClass(), TEXT("NativeMapComboBox"));
+            Panel->AddChildToVerticalBox(MapComboBox)->SetPadding(FMargin(4.0f));
+        }
+    }
+    if (MapComboBox) MapComboBox->OnSelectionChanged.AddUniqueDynamic(this, &UArenaMatchSetupMenu::HandleSelectionChanged);
     if (!RecordMatchCheckBox && WidgetTree && StartMatchButton)
     {
         if (auto* Panel = Cast<UVerticalBox>(StartMatchButton->GetParent()))
@@ -138,12 +169,13 @@ void UArenaMatchSetupMenu::NativeConstruct()
     if (RecordMatchCheckBox) RecordMatchCheckBox->SetIsChecked(Selection.bRecordMatch);
     if (StartMatchButton) StartMatchButton->OnClicked.AddUniqueDynamic(this, &UArenaMatchSetupMenu::HandleStart);
     if (BackButton) BackButton->OnClicked.AddUniqueDynamic(this, &UArenaMatchSetupMenu::HandleBack);
-    RefreshSelection();
+    RefreshMaps();
 }
 
 void UArenaMatchSetupMenu::NativeDestruct()
 {
     if (ModeComboBox) ModeComboBox->OnSelectionChanged.RemoveDynamic(this, &UArenaMatchSetupMenu::HandleSelectionChanged);
+    if (MapComboBox) MapComboBox->OnSelectionChanged.RemoveDynamic(this, &UArenaMatchSetupMenu::HandleSelectionChanged);
     if (Player0RoleComboBox) Player0RoleComboBox->OnSelectionChanged.RemoveDynamic(this, &UArenaMatchSetupMenu::HandleSelectionChanged);
     if (Player1RoleComboBox) Player1RoleComboBox->OnSelectionChanged.RemoveDynamic(this, &UArenaMatchSetupMenu::HandleSelectionChanged);
     if (Player0ComputerComboBox) Player0ComputerComboBox->OnSelectionChanged.RemoveDynamic(this, &UArenaMatchSetupMenu::HandleSelectionChanged);
@@ -153,13 +185,48 @@ void UArenaMatchSetupMenu::NativeDestruct()
     Super::NativeDestruct();
 }
 
+void UArenaMatchSetupMenu::RefreshMaps()
+{
+    if (bRefreshingSelection) return;
+    {
+        TGuardValue<bool> Guard(bRefreshingSelection, true);
+        MapIds.Reset();
+        MapCatalogError.Reset();
+        if (!MapComboBox)
+            MapCatalogError = TEXT("Map selector missing from setup layout");
+        else
+        {
+            MapComboBox->ClearOptions();
+            TArray<FArenaMapEntry> Maps;
+            if (!IsValid(Arena))
+                MapCatalogError = TEXT("Arena is unavailable");
+            else if (Arena->ListMaps(Maps, MapCatalogError))
+            {
+                for (const auto& Entry : Maps)
+                {
+                    MapIds.Add(Entry.Id);
+                    MapComboBox->AddOption(FString::Printf(TEXT("%s [%s]"), *Entry.Name, *Entry.Id));
+                }
+                int32 Index = MapIds.IndexOfByKey(Selection.MapId);
+                if (Index == INDEX_NONE) Index = MapIds.IndexOfByKey(FString(TEXT("default")));
+                if (Index == INDEX_NONE && !MapIds.IsEmpty()) Index = 0;
+                if (MapIds.IsValidIndex(Index)) MapComboBox->SetSelectedIndex(Index);
+            }
+        }
+    }
+    RefreshSelection();
+}
+
 bool UArenaMatchSetupMenu::ReadSelection(FArenaMatchSetup& Out) const
 {
-    if (!ModeComboBox || !Player0RoleComboBox || !Player1RoleComboBox) return false;
+    if (!ModeComboBox || !MapComboBox || !Player0RoleComboBox || !Player1RoleComboBox) return false;
+    const int32 MapIndex = MapComboBox->GetSelectedIndex();
+    if (!MapIds.IsValidIndex(MapIndex)) return false;
     const int32 Mode = ModeComboBox->GetSelectedIndex();
     const int32 Role0 = Player0RoleComboBox->GetSelectedIndex();
     const int32 Role1 = Player1RoleComboBox->GetSelectedIndex();
     if (Mode < 0 || Mode > 2 || Role0 < 0 || Role0 > 2 || Role1 < 0 || Role1 > 2) return false;
+    Out.MapId = MapIds[MapIndex];
     Out.Mode = static_cast<ERloopMatchMode>(Mode);
     Out.Player0Role = static_cast<ERloopRobotType>(Role0);
     Out.Player1Role = static_cast<ERloopRobotType>(Role1);
@@ -253,7 +320,7 @@ void UArenaMatchSetupMenu::RefreshSelection()
     const auto OldRole0 = Selection.Player0Role;
     const auto OldRole1 = Selection.Player1Role;
     const bool bRead = ReadSelection(Selection);
-    if (!bRead) Error = TEXT("Select a mode and both roles");
+    if (!bRead) Error = MapCatalogError.IsEmpty() ? FString(TEXT("Select a map, mode and both roles")) : MapCatalogError;
     if (bRead)
     {
         if (OldRole0 != Selection.Player0Role || OldRole1 != Selection.Player1Role)
@@ -266,6 +333,15 @@ void UArenaMatchSetupMenu::RefreshSelection()
     }
     const bool bValid = bRead && Selection.Validate(Error);
     if (StartMatchButton) StartMatchButton->SetIsEnabled(bValid && IsValid(Arena));
+    if (bRead && IsValid(Arena) && IsInViewport() && GetVisibility()==ESlateVisibility::Visible)
+    {
+        FString PreviewError;
+        if (!Arena->RefreshSetupPreview(Selection,PreviewError) && !PreviewError.IsEmpty())
+        {
+            if (!Error.IsEmpty()) Error += TEXT("\n");
+            Error += TEXT("Preview: ") + PreviewError;
+        }
+    }
     SetError(Error);
 }
 
@@ -277,7 +353,11 @@ void UArenaMatchSetupMenu::HandleSelectionChanged(FString, ESelectInfo::Type)
 void UArenaMatchSetupMenu::HandleStart()
 {
     if (!IsValid(Arena)) return;
-    if (!ReadSelection(Selection)) return;
+    if (!ReadSelection(Selection))
+    {
+        SetError(MapCatalogError.IsEmpty() ? FString(TEXT("Select a map, mode and both roles")) : MapCatalogError);
+        return;
+    }
     FString Error;
     if (!Selection.Validate(Error)) { SetError(Error); return; }
     if (!Arena->StartConfiguredMatch(Selection))
@@ -382,6 +462,22 @@ bool AArena::EnsureMenus()
     MatchSetupMenu->SetVisibility(ESlateVisibility::Collapsed);
     MainMenu->AddToViewport(10);
     MatchSetupMenu->AddToViewport(10);
+    // Do not silently omit map selection in an old custom layout.
+    if (!MatchSetupMenu->HasMapSelector() && SetupClass != UArenaMatchSetupMenu::StaticClass())
+    {
+        UE_LOG(LogTemp, Warning, TEXT("Custom setup lacks MapComboBox; using native setup until the asset is updated"));
+        MatchSetupMenu->RemoveFromParent();
+        MatchSetupMenu = CreateWidget<UArenaMatchSetupMenu>(PC, UArenaMatchSetupMenu::StaticClass());
+        if (!IsValid(MatchSetupMenu))
+        {
+            MainMenu->RemoveFromParent();
+            MainMenu = nullptr;
+            return false;
+        }
+        MatchSetupMenu->SetArena(this);
+        MatchSetupMenu->SetVisibility(ESlateVisibility::Collapsed);
+        MatchSetupMenu->AddToViewport(10);
+    }
     bMenusInitialized = true;
     return true;
 }
@@ -406,9 +502,12 @@ void AArena::ApplyGameplayInput()
 
 void AArena::HideMenus()
 {
+    CloseSandboxSession();
+    ClearSetupPreview();
     if (MainMenu) MainMenu->SetVisibility(ESlateVisibility::Collapsed);
     if (MatchSetupMenu) MatchSetupMenu->SetVisibility(ESlateVisibility::Collapsed);
     if (ReplayMenu) ReplayMenu->SetVisibility(ESlateVisibility::Collapsed);
+    if (MapMenu) MapMenu->SetVisibility(ESlateVisibility::Collapsed);
     if (MatchResultMenu)
     {
         MatchResultMenu->SetVisibility(ESlateVisibility::Collapsed);
@@ -422,6 +521,7 @@ void AArena::OpenMainMenu()
         MatchState == EArenaMatchState::Countdown || MatchState == EArenaMatchState::Paused ||
         MatchState == EArenaMatchState::Finished || !EnsureMenus()) return;
     HideMenus();
+    ShowMenuBackground();
     MainMenu->SetVisibility(ESlateVisibility::Visible);
     if (!MainMenu->IsInViewport()) MainMenu->AddToViewport(10);
     ApplyMenuInput();
@@ -433,9 +533,12 @@ void AArena::OpenMatchSetup()
         MatchState == EArenaMatchState::Countdown || MatchState == EArenaMatchState::Paused ||
         MatchState == EArenaMatchState::Finished || !EnsureMenus()) return;
     HideMenus();
+    bSetupPreviewActive = true;
+    bCameraNeedsReset = true;
+    UpdateProductionCamera(0.0f);
     MatchSetupMenu->SetVisibility(ESlateVisibility::Visible);
     if (!MatchSetupMenu->IsInViewport()) MatchSetupMenu->AddToViewport(10);
-    MatchSetupMenu->RefreshModels();
+    MatchSetupMenu->RefreshMaps();
     ApplyMenuInput();
 }
 
@@ -453,9 +556,31 @@ void AArena::OpenReplayLibrary()
         ReplayMenu->SetArena(this);
     }
     HideMenus();
+    ShowMenuBackground();
     ReplayMenu->SetVisibility(ESlateVisibility::Visible);
     if (!ReplayMenu->IsInViewport()) ReplayMenu->AddToViewport(10);
     ReplayMenu->Refresh();
+    ApplyMenuInput();
+}
+
+void AArena::OpenMapLibrary()
+{
+    if (bMutatingMatch || MatchState == EArenaMatchState::Running ||
+        MatchState == EArenaMatchState::Countdown || MatchState == EArenaMatchState::Paused ||
+        MatchState == EArenaMatchState::Finished || !EnsureMenus()) return;
+    auto* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+    if (!PC || !PC->IsLocalController()) return;
+    if (!IsValid(MapMenu))
+    {
+        MapMenu = CreateWidget<UArenaMapMenu>(PC, UArenaMapMenu::StaticClass());
+        if (!IsValid(MapMenu)) return;
+        MapMenu->SetArena(this);
+    }
+    HideMenus();
+    ShowMenuBackground();
+    MapMenu->SetVisibility(ESlateVisibility::Visible);
+    if (!MapMenu->IsInViewport()) MapMenu->AddToViewport(10);
+    MapMenu->Refresh();
     ApplyMenuInput();
 }
 
@@ -536,10 +661,20 @@ void AArena::SyncMenuForMatchState()
         HideMenus();
         ShowResultMenu();
     }
+    else if (MatchState == EArenaMatchState::Paused && IsProductionMatch())
+    {
+        HideMenus();
+        if (auto* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+        {
+            PC->SetInputMode(FInputModeGameAndUI{});
+            PC->bShowMouseCursor = true;
+        }
+    }
     else if (MatchState == EArenaMatchState::Stopped)
     {
         HideMenus();
     }
+    SyncMatchControls();
 }
 
 
@@ -589,6 +724,71 @@ UButton* ReplayButton(UWidgetTree& Tree, UVerticalBox& Panel, const TCHAR* Text)
     Button->AddChild(ReplayLabel(Tree, Text));
     Panel.AddChildToVerticalBox(Button)->SetPadding(FMargin(3));
     return Button;
+}
+
+// Identical geometry thumbnail for map and replay rows. Canvas children use
+// fixed map geometry only: no authored movable boxes, random boxes or spawns.
+UWidget* MapThumbnail(UWidgetTree& Tree, const FArenaMapConfig& Map)
+{
+    constexpr double W = 132.0, H = 100.0;
+    auto* Size = Tree.ConstructWidget<USizeBox>();
+    Size->SetWidthOverride(W);
+    Size->SetHeightOverride(H);
+    auto* Canvas = Tree.ConstructWidget<UCanvasPanel>();
+    Size->AddChild(Canvas);
+    const double Scale = FMath::Min((W - 6.0) / (Map.WidthCm + 200.0),
+                                    (H - 6.0) / (Map.HeightCm + 200.0));
+    const double X = (W - Map.WidthCm * Scale) / 2.0;
+    const double Y = (H - Map.HeightCm * Scale) / 2.0;
+    const double MW = Map.WidthCm * Scale, MH = Map.HeightCm * Scale;
+    const double T = 100.0 * Scale;
+    const auto Rect = [&Tree, Canvas](double Left, double Top, double Width, double Height, FLinearColor Color)
+    {
+        auto* Border = Tree.ConstructWidget<UBorder>();
+        Border->SetPadding(FMargin(0.0f));
+        Border->SetBrushColor(Color);
+        Border->SetVisibility(ESlateVisibility::HitTestInvisible);
+        auto* Slot = Canvas->AddChildToCanvas(Border);
+        Slot->SetPosition(FVector2D(Left, Top));
+        Slot->SetSize(FVector2D(Width, Height));
+    };
+    const FLinearColor Wall(0.45f, 0.49f, 0.54f, 1.0f);
+    const FLinearColor Cover(0.72f, 0.75f, 0.78f, 1.0f);
+    Rect(X, Y, MW, MH, FLinearColor(0.055f, 0.075f, 0.09f, 1.0f));
+    Rect(X-T, Y-T, MW+2*T, T, Wall);
+    Rect(X-T, Y+MH, MW+2*T, T, Wall);
+    Rect(X-T, Y, T, MH, Wall);
+    Rect(X+MW, Y, T, MH, Wall);
+    for (const auto& O : Map.Obstacles)
+    {
+        if (O.bMovable) continue;
+        const double Left = X + (O.Center.X - O.HalfExtent.X + Map.WidthCm/2.0) * Scale;
+        const double Top = Y + (Map.HeightCm/2.0 - O.Center.Y - O.HalfExtent.Y) * Scale;
+        Rect(Left, Top, 2.0 * O.HalfExtent.X * Scale, 2.0 * O.HalfExtent.Y * Scale, Cover);
+    }
+    return Size;
+}
+
+UWidget* MapRowContent(UWidgetTree& Tree, const FArenaMapConfig* Map, const FString& Text)
+{
+    auto* Row = Tree.ConstructWidget<UHorizontalBox>();
+    if (Map)
+    {
+        auto* Slot = Row->AddChildToHorizontalBox(MapThumbnail(Tree, *Map));
+        Slot->SetPadding(FMargin(0, 0, 10, 0));
+        Slot->SetVerticalAlignment(VAlign_Center);
+    }
+    auto* Slot = Row->AddChildToHorizontalBox(ReplayLabel(Tree, Text));
+    Slot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+    Slot->SetVerticalAlignment(VAlign_Center);
+    return Row;
+}
+
+FString MapSummary(const FArenaMapEntry& Entry)
+{
+    return FString::Printf(TEXT("%s [%s]\n%.0f x %.0f cm | Random boxes: %d\nID: %s"),
+        *Entry.Name, Entry.bBuiltIn ? TEXT("Built-in") : TEXT("Custom"),
+        Entry.Config.WidthCm, Entry.Config.HeightCm, Entry.Config.RandomBoxCount, *Entry.Id);
 }
 }
 
@@ -644,7 +844,8 @@ void UArenaReplayMenu::Refresh()
 {
     if (!IsValid(Arena) || !Entries) return;
     SelectedFilename.Reset();
-    Arena->ListReplays(Catalog);
+    FString ScanError;
+    Arena->ListReplays(Catalog, &ScanError);
     Entries->ClearChildren();
     for (const auto& Entry : Catalog)
     {
@@ -652,11 +853,14 @@ void UArenaReplayMenu::Refresh()
         FString Text = FPaths::GetBaseFilename(Entry.Filename);
         if (Entry.bHeaderValid) Text += TEXT("\n") + ReplaySummary(Entry.Header);
         if (!Entry.bWatchable) Text += TEXT("\nUnavailable: ") + Entry.Error;
-        Button->AddChild(ReplayLabel(*WidgetTree, Text));
+        if (!Entry.MapName.IsEmpty()) Text += TEXT("\n") + Entry.MapName;
+        Button->AddChild(MapRowContent(*WidgetTree, Entry.ThumbnailMap.IsSet() ? &Entry.ThumbnailMap.GetValue() : nullptr, Text));
         Button->Configure(this, Entry.Filename);
         Entries->AddChild(Button);
     }
-    Status->SetText(FText::FromString(FString::Printf(TEXT("%d replay(s) | %s"), Catalog.Num(), *ArenaReplayRepository::Directory())));
+    FString Summary = FString::Printf(TEXT("%d replay(s) | %s"), Catalog.Num(), *ArenaReplayRepository::Directory());
+    if (!ScanError.IsEmpty()) Summary += TEXT("\n") + ScanError;
+    Status->SetText(FText::FromString(Summary));
     UpdateSelection();
 }
 
@@ -704,4 +908,256 @@ void UArenaReplayMenu::HandleBack()
 void UArenaReplayMenu::HandleRefresh()
 {
     Refresh();
+}
+
+
+void UArenaMapEntryButton::Configure(UArenaMapMenu* InMenu, const FString& InId)
+{
+    Menu = InMenu;
+    Id = InId;
+    OnClicked.AddUniqueDynamic(this, &UArenaMapEntryButton::HandleSelect);
+}
+
+void UArenaMapEntryButton::HandleSelect()
+{
+    if (IsValid(Menu)) Menu->Select(Id);
+}
+
+TSharedRef<SWidget> UArenaMapMenu::RebuildWidget()
+{
+    if (WidgetTree && !WidgetTree->RootWidget)
+    {
+        auto* Root = WidgetTree->ConstructWidget<UOverlay>();
+        WidgetTree->RootWidget = Root;
+        auto* Size = WidgetTree->ConstructWidget<USizeBox>();
+        Size->SetWidthOverride(760.0f);
+        auto* OverlaySlot = Root->AddChildToOverlay(Size);
+        OverlaySlot->SetHorizontalAlignment(HAlign_Center);
+        OverlaySlot->SetVerticalAlignment(VAlign_Center);
+        auto* Panel = WidgetTree->ConstructWidget<UVerticalBox>();
+        Size->AddChild(Panel);
+        Panel->AddChildToVerticalBox(ReplayLabel(*WidgetTree, TEXT("MAP LIBRARY")));
+        auto* ListSize = WidgetTree->ConstructWidget<USizeBox>();
+        ListSize->SetHeightOverride(340.0f);
+        Panel->AddChildToVerticalBox(ListSize);
+        Entries = WidgetTree->ConstructWidget<UScrollBox>();
+        ListSize->AddChild(Entries);
+        Details = ReplayLabel(*WidgetTree, TEXT("Select a map"));
+        Panel->AddChildToVerticalBox(Details);
+        Status = ReplayLabel(*WidgetTree, TEXT(""));
+        Panel->AddChildToVerticalBox(Status);
+        DeleteButton = ReplayButton(*WidgetTree, *Panel, TEXT("Delete"));
+        ConfirmDeleteButton = ReplayButton(*WidgetTree, *Panel, TEXT("Confirm deletion"));
+        auto* RefreshButton = ReplayButton(*WidgetTree, *Panel, TEXT("Refresh"));
+        auto* BackButton = ReplayButton(*WidgetTree, *Panel, TEXT("Back"));
+        DeleteButton->OnClicked.AddUniqueDynamic(this, &UArenaMapMenu::HandleDelete);
+        ConfirmDeleteButton->OnClicked.AddUniqueDynamic(this, &UArenaMapMenu::HandleConfirmDelete);
+        RefreshButton->OnClicked.AddUniqueDynamic(this, &UArenaMapMenu::HandleRefresh);
+        BackButton->OnClicked.AddUniqueDynamic(this, &UArenaMapMenu::HandleBack);
+    }
+    return Super::RebuildWidget();
+}
+
+void UArenaMapMenu::Refresh()
+{
+    if (!IsValid(Arena) || !Entries) return;
+    SelectedId.Reset();
+    Catalog.Reset();
+    Entries->ClearChildren();
+    FString Error;
+    const bool bLoaded = Arena->ListMaps(Catalog, Error);
+    if (bLoaded)
+    {
+        for (const auto& Entry : Catalog)
+        {
+            auto* Button = WidgetTree->ConstructWidget<UArenaMapEntryButton>();
+            Button->AddChild(MapRowContent(*WidgetTree, &Entry.Config, MapSummary(Entry)));
+            Button->Configure(this, Entry.Id);
+            Entries->AddChild(Button);
+        }
+        auto* NewMap = WidgetTree->ConstructWidget<UButton>();
+        NewMap->AddChild(ReplayLabel(*WidgetTree, TEXT("+ New Map")));
+        NewMap->OnClicked.AddUniqueDynamic(this, &UArenaMapMenu::HandleNewMap);
+        Entries->AddChild(NewMap);
+        Status->SetText(FText::FromString(FString::Printf(TEXT("%d map(s) | %s"),
+            Catalog.Num(), *Arena->GetMapCatalogPath())));
+    }
+    else Status->SetText(FText::FromString(Error));
+    UpdateSelection();
+}
+
+void UArenaMapMenu::Select(const FString& Id)
+{
+    SelectedId = Id;
+    UpdateSelection();
+}
+
+void UArenaMapMenu::UpdateSelection()
+{
+    const auto* Entry = Catalog.FindByPredicate([this](const FArenaMapEntry& E) {
+        return E.Id.Equals(SelectedId, ESearchCase::CaseSensitive);
+    });
+    const bool bSelected = Entry != nullptr;
+    DeleteButton->SetVisibility(bSelected ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    ConfirmDeleteButton->SetVisibility(ESlateVisibility::Collapsed);
+    FString Reason;
+    const bool bCanDelete = Entry && IsValid(Arena) && Arena->CanDeleteMap(Entry->Id, Reason);
+    DeleteButton->SetIsEnabled(bCanDelete);
+    FString Description = Entry ? MapSummary(*Entry) : FString(TEXT("Select a map"));
+    if (Entry && !bCanDelete) Description += TEXT("\n") + Reason;
+    Details->SetText(FText::FromString(Description));
+}
+
+void UArenaMapMenu::HandleDelete()
+{
+    if (!IsValid(Arena) || SelectedId.IsEmpty()) return;
+    FString Error;
+    if (!Arena->CanDeleteMap(SelectedId, Error))
+    {
+        UpdateSelection();
+        Status->SetText(FText::FromString(Error));
+        return;
+    }
+    ConfirmDeleteButton->SetVisibility(ESlateVisibility::Visible);
+    Status->SetText(FText::FromString(FString(TEXT("Delete this map permanently? ")) + SelectedId));
+}
+
+void UArenaMapMenu::HandleConfirmDelete()
+{
+    if (!IsValid(Arena) || SelectedId.IsEmpty()) return;
+    FString Error;
+    if (Arena->DeleteMap(SelectedId, Error)) Refresh();
+    else
+    {
+        UpdateSelection();
+        Status->SetText(FText::FromString(Error));
+    }
+}
+
+void UArenaMapMenu::HandleBack()
+{
+    if (IsValid(Arena)) Arena->OpenMainMenu();
+}
+
+void UArenaMapMenu::HandleRefresh()
+{
+    Refresh();
+}
+
+void UArenaMapMenu::HandleNewMap()
+{
+    if (!IsValid(Arena)) return;
+    FString Error;
+    if (!Arena->OpenSandbox(Error) && Status)
+        Status->SetText(FText::FromString(Error));
+}
+
+TSharedRef<SWidget> UArenaMatchControls::RebuildWidget()
+{
+    if (WidgetTree && !WidgetTree->RootWidget)
+    {
+        auto* Root=WidgetTree->ConstructWidget<UCanvasPanel>();
+        Root->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+        WidgetTree->RootWidget=Root;
+        const auto Place=[Root](UWidget* W,FAnchors Anchors)
+        {
+            auto* Slot=Root->AddChildToCanvas(W);
+            Slot->SetAnchors(Anchors);
+            Slot->SetOffsets(FMargin(0));
+        };
+        Countdown=WidgetTree->ConstructWidget<UTextBlock>();
+        Countdown->SetJustification(ETextJustify::Center);
+        auto Font=Countdown->GetFont();
+        Font.Size=32;
+        Countdown->SetFont(Font);
+        Countdown->SetVisibility(ESlateVisibility::HitTestInvisible);
+        Place(Countdown,FAnchors(0.42f,0.005f,0.58f,0.12f));
+        Hint=WidgetTree->ConstructWidget<UTextBlock>();
+        Hint->SetJustification(ETextJustify::Center);
+        Hint->SetAutoWrapText(true);
+        Hint->SetVisibility(ESlateVisibility::HitTestInvisible);
+        Place(Hint,FAnchors(0.08f,0.88f,0.92f,0.99f));
+    }
+    return Super::RebuildWidget();
+}
+void UArenaMatchControls::Refresh(bool bShowCountdown)
+{
+    if (!IsValid(Arena) || !Countdown || !Hint) return;
+    const auto State=Arena->GetMatchState();
+    const bool bCount=State==EArenaMatchState::Countdown && bShowCountdown;
+    Countdown->SetVisibility(bCount?ESlateVisibility::HitTestInvisible:ESlateVisibility::Collapsed);
+    if (bCount) Countdown->SetText(FText::AsNumber(FMath::Max(1,FMath::CeilToInt(Arena->GetCountdownRemainingSeconds()))));
+    Hint->SetText(FText::FromString(TEXT("P: pause")));
+}
+TSharedRef<SWidget> UArenaPauseMenu::RebuildWidget()
+{
+    if (WidgetTree && !WidgetTree->RootWidget)
+    {
+        ArenaMenuLayout::BuildPause(*WidgetTree);
+        ContinueButton=Cast<UButton>(WidgetTree->FindWidget(TEXT("ContinueButton")));
+        QuitButton=Cast<UButton>(WidgetTree->FindWidget(TEXT("QuitButton")));
+    }
+    return Super::RebuildWidget();
+}
+void UArenaPauseMenu::NativeConstruct()
+{
+    Super::NativeConstruct();
+    if (ContinueButton) ContinueButton->OnClicked.AddUniqueDynamic(this,&UArenaPauseMenu::HandleContinue);
+    if (QuitButton) QuitButton->OnClicked.AddUniqueDynamic(this,&UArenaPauseMenu::HandleQuit);
+}
+void UArenaPauseMenu::NativeDestruct()
+{
+    if (ContinueButton) ContinueButton->OnClicked.RemoveDynamic(this,&UArenaPauseMenu::HandleContinue);
+    if (QuitButton) QuitButton->OnClicked.RemoveDynamic(this,&UArenaPauseMenu::HandleQuit);
+    Super::NativeDestruct();
+}
+void UArenaPauseMenu::HandleContinue() { if (IsValid(Arena)) Arena->ResumeMatch(); }
+void UArenaPauseMenu::HandleQuit() { if (IsValid(Arena)) Arena->ExitPausedMatch(); }
+void AArena::SyncMatchControls()
+{
+    const bool bPaused=bEnableGameMenus && IsProductionMatch() && MatchState==EArenaMatchState::Paused;
+    if (!bPaused)
+    {
+        if (PauseMenu) PauseMenu->RemoveFromParent();
+        PauseMenu=nullptr;
+    }
+    else
+    {
+        auto* PC=GetWorld()?GetWorld()->GetFirstPlayerController():nullptr;
+        if (PC && PC->IsLocalController())
+        {
+            if (!IsValid(PauseMenu))
+            {
+                UClass* Class=PauseMenuClass ? PauseMenuClass.Get() : UArenaPauseMenu::StaticClass();
+                PauseMenu=CreateWidget<UArenaPauseMenu>(PC,Class);
+                if (!IsValid(PauseMenu) && Class!=UArenaPauseMenu::StaticClass())
+                    PauseMenu=CreateWidget<UArenaPauseMenu>(PC,UArenaPauseMenu::StaticClass());
+                if (IsValid(PauseMenu))
+                {
+                    PauseMenu->SetArena(this);
+                    PauseMenu->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+                }
+            }
+            if (IsValid(PauseMenu) && !PauseMenu->IsInViewport()) PauseMenu->AddToViewport(90);
+        }
+    }
+    const bool bVisible=bEnableGameMenus && IsProductionMatch() &&
+        (MatchState==EArenaMatchState::Countdown || MatchState==EArenaMatchState::Running);
+    if (!bVisible)
+    {
+        if (MatchControls) MatchControls->RemoveFromParent();
+        MatchControls=nullptr;
+        return;
+    }
+    auto* PC=GetWorld()?GetWorld()->GetFirstPlayerController():nullptr;
+    if (!PC || !PC->IsLocalController()) return;
+    if (!IsValid(MatchControls))
+    {
+        MatchControls=CreateWidget<UArenaMatchControls>(PC,UArenaMatchControls::StaticClass());
+        if (!IsValid(MatchControls)) return;
+        MatchControls->SetArena(this);
+        MatchControls->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    }
+    if (!MatchControls->IsInViewport()) MatchControls->AddToViewport(40);
+    MatchControls->Refresh(bShowNativeCountdown);
 }

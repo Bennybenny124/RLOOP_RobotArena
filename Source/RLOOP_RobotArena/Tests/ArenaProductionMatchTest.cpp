@@ -1,6 +1,10 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "../Arena.h"
 #include "../ArenaMatchSetup.h"
+#include "../ArenaMatchCamera.h"
+#include "../RloopArenaGameMode.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/DefaultPawn.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 
@@ -68,6 +72,7 @@ bool FArenaProductionCountdownTest::RunTest(const FString&)
         return false;
     }
     TestTrue(TEXT("Countdown state"), Arena->GetMatchState() == EArenaMatchState::Countdown);
+    TestFalse(TEXT("PvP countdown camera locked"), Arena->CanNavigateMatchCamera());
     TestEqual(TEXT("Three seconds"), Arena->GetCountdownRemainingSeconds(), 3.0);
     TestFalse(TEXT("Duplicate start rejected"), Arena->StartConfiguredMatch(Setup));
     const double MatchTime = Arena->GetRemainingTimeSeconds();
@@ -87,6 +92,7 @@ bool FArenaProductionCountdownTest::RunTest(const FString&)
     Arena->AdvanceMatch(0.02, Idle);
     TestEqual(TEXT("First tick"), Arena->GetCurrentSnapshot().tick, uint64(1));
     TestTrue(TEXT("Match clock decreases"), Arena->GetRemainingTimeSeconds() < MatchTime);
+    TestFalse(TEXT("PvP running camera locked"), Arena->CanNavigateMatchCamera());
     TestTrue(TEXT("Production restart"), Arena->RestartMatch());
     TestTrue(TEXT("Restart countdown"), Arena->GetMatchState() == EArenaMatchState::Countdown);
     TestEqual(TEXT("Restart at tick zero"), Arena->GetCurrentSnapshot().tick, uint64(0));
@@ -101,7 +107,40 @@ bool FArenaProductionCountdownTest::RunTest(const FString&)
     TestTrue(TEXT("Exit match stops session"), Arena->GetMatchState() == EArenaMatchState::Stopped);
     TestFalse(TEXT("Exit clears snapshot"), Arena->HasValidSnapshot());
     TestTrue(TEXT("Another match can start"), Arena->StartConfiguredMatch(Setup));
+    Arena->StopMatch();
+    for (const auto Mode : {ERloopMatchMode::PvC,ERloopMatchMode::CvC})
+    {
+        Setup.Mode=Mode;
+        if (!TestTrue(TEXT("Computer match starts"),Arena->StartConfiguredMatch(Setup))) break;
+        const bool bFree=Mode==ERloopMatchMode::CvC;
+        TestEqual(TEXT("Countdown permission"),Arena->CanNavigateMatchCamera(),bFree);
+        Arena->AdvanceMatch(3.0,Idle);
+        TestEqual(TEXT("Running permission"),Arena->CanNavigateMatchCamera(),bFree);
+        Arena->PauseMatch();
+        TestTrue(TEXT("Paused permission"),Arena->CanNavigateMatchCamera());
+        Arena->ResumeMatch();
+        TestTrue(TEXT("Resume policy"),Arena->GetMatchState()==(bFree?EArenaMatchState::Running:EArenaMatchState::Countdown));
+        TestEqual(TEXT("Resume camera permission"),Arena->CanNavigateMatchCamera(),bFree);
+        Arena->StopMatch();
+    }
     World->DestroyWorld(false);
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaMatchCameraFrameTest, "RLOOP.Arena.MatchCameraFrame",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FArenaMatchCameraFrameTest::RunTest(const FString&)
+{
+    const auto* Mode=GetDefault<ARloopArenaGameMode>();
+    TestTrue(TEXT("GameMode default is inert pawn"),Mode->DefaultPawnClass.Get()==APawn::StaticClass());
+    TestFalse(TEXT("GameMode does not auto-spawn flying pawn"),Mode->DefaultPawnClass->IsChildOf(ADefaultPawn::StaticClass()));
+    const FTransform Base(FRotator(-55,-90,0),FVector(0,1450,2070));
+    const auto Default=ArenaMatchCamera::Calculate(Base,1300,1100,1.0);
+    TestTrue(TEXT("Default uses authored transform"),Default.Equals(Base));
+    const auto Larger=ArenaMatchCamera::Calculate(Base,1500,1300,1.0);
+    TestTrue(TEXT("Larger map dollies back"),Larger.GetLocation().Size()>Base.GetLocation().Size());
+    TestTrue(TEXT("Angle unchanged"),Larger.GetRotation().Equals(Base.GetRotation()));
+    TestTrue(TEXT("Zero response locks position"),ArenaMatchCamera::Calculate(Base,900,700,0).Equals(Base));
     return true;
 }
 #endif

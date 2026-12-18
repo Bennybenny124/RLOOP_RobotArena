@@ -11,15 +11,22 @@
 #include "ArenaPresenter.h"
 #include "ArenaPresentationTypes.h"
 #include "ArenaReplayRepository.h"
+#include "ArenaMapRepository.h"
 #include <memory>
 #include "Arena.generated.h"
 
-class UCameraComponent;
+class ACameraActor;
+class ADefaultPawn;
+class APawn;
+class UArenaSandboxMenu;
+class UArenaMatchControls;
+class UArenaPauseMenu;
 class USceneComponent;
 class UArenaMainMenu;
 class UArenaMatchSetupMenu;
 class UArenaMatchResultMenu;
 class UArenaReplayMenu;
+class UArenaMapMenu;
 
 UENUM(BlueprintType)
 enum class EArenaMatchState : uint8
@@ -57,7 +64,7 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Arena|Match")
     bool StartMatchWithConfig(const FArenaMapConfig& Map, const FRobotAbilitySet& Abilities);
 
-    // Production entry: inline geometry/abilities, mode-derived controllers, tick-zero countdown.
+    // Production entry: catalog map ID, inline abilities, mode-derived controllers, tick-zero countdown.
     UFUNCTION(BlueprintCallable, Category = "Arena|Match")
     bool StartConfiguredMatch(const FArenaMatchSetup& Setup);
 
@@ -70,6 +77,31 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Arena|Replay")
     void OpenReplayLibrary();
 
+    UFUNCTION(BlueprintCallable, Category = "Arena|Map")
+    void OpenMapLibrary();
+
+    UFUNCTION(BlueprintCallable, Category = "Arena|Map")
+    bool OpenSandbox(FString& Error);
+
+    UFUNCTION(BlueprintCallable, Category = "Arena|Map")
+    void CloseSandbox();
+
+    UFUNCTION(BlueprintPure, Category = "Arena|Map")
+    bool IsSandboxActive() const { return bSandboxActive; }
+
+    // Presentation-only preview; never updates the committed match snapshot.
+    bool RefreshMapPreview(const FArenaMapConfig& Map, FString& Error);
+    bool RefreshSetupPreview(const FArenaMatchSetup& Setup, FString& Error);
+
+    bool ListMaps(TArray<FArenaMapEntry>& Out, FString& Error) const;
+    bool CanDeleteMap(const FString& MapId, FString& Error) const;
+    bool DeleteMap(const FString& MapId, FString& Error);
+    FString GetMapCatalogPath() const { return MapRepository.Path(); }
+
+    // Sandbox submits a complete draft; existing IDs are never overwritten.
+    UFUNCTION(BlueprintCallable, Category = "Arena|Map")
+    bool CreateMap(const FString& Name, const FArenaMapConfig& Draft, FString& OutId, FString& Error);
+
     UFUNCTION(BlueprintCallable, Category = "Arena|Replay")
     bool StartReplay(const FString& Filename);
 
@@ -79,7 +111,7 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Arena|Replay")
     void ExitReplay();
 
-    void ListReplays(TArray<FArenaReplayEntry>& Out) const;
+    void ListReplays(TArray<FArenaReplayEntry>& Out, FString* ScanError = nullptr) const;
     bool DeleteReplay(const FString& Filename, FString& Error);
     FString GetReplaySaveMessage() const { return ReplaySaveMessage; }
 
@@ -105,6 +137,24 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "Arena|Match")
     void ResumeMatch();
+    UFUNCTION(BlueprintPure, Category = "Arena|Camera")
+    bool CanNavigateMatchCamera() const;
+
+    // World-space transform for the default map, scaled about the arena origin.
+    // Override in BP_Arena for a custom map-size response.
+    UFUNCTION(BlueprintNativeEvent, BlueprintPure, Category = "Arena|Camera")
+    FTransform CalculateMatchCameraTransform(double WidthCm, double HeightCm) const;
+    virtual FTransform CalculateMatchCameraTransform_Implementation(double WidthCm, double HeightCm) const;
+
+    UFUNCTION(BlueprintPure, Category = "Arena|Camera")
+    ACameraActor* GetActiveMenuCamera() const;
+
+    // Called once when entering a menu background. Animate the returned
+    // camera in Blueprint Tick/Timeline; C++ never resets its transform.
+    UFUNCTION(BlueprintImplementableEvent, Category = "Arena|Camera")
+    void OnMenuCameraActivated(ACameraActor* Camera);
+    UFUNCTION(BlueprintCallable, Category = "Arena|Match")
+    void ExitPausedMatch();
 
     UFUNCTION(BlueprintCallable, Category = "Arena|Match")
     void StopMatch();
@@ -192,22 +242,12 @@ private:
     UPROPERTY(EditAnywhere, Category = "Arena Map")
     FArenaMapConfig MapConfig;
 
-    // Inline-map bridge until the immutable map catalog (#69) is integrated.
-    UPROPERTY(EditAnywhere, Category = "Arena Map")
-    FString ReplayMapId = TEXT("default");
-
     // Legacy property name: enables automatic match advancement in Tick.
     UPROPERTY(EditAnywhere, Category = "Local PvP")
     bool bLocalPvP = true;
 
-    UPROPERTY(EditAnywhere, Category = "Local PvP")
-    bool bUseDebugCamera = true;
-
     UPROPERTY(VisibleAnywhere, Category = "Local PvP")
     TObjectPtr<USceneComponent> DebugRoot;
-
-    UPROPERTY(VisibleAnywhere, Category = "Local PvP")
-    TObjectPtr<UCameraComponent> DebugCamera;
 
     UPROPERTY(EditAnywhere, Category = "Robot Abilities")
     FRobotAbilitySet RobotAbilities;
@@ -235,6 +275,12 @@ private:
     UPROPERTY(EditAnywhere, Category = "Arena Menu")
     TSubclassOf<UArenaMatchResultMenu> MatchResultMenuClass;
 
+    UPROPERTY(EditAnywhere, Category = "Arena Menu")
+    TSubclassOf<UArenaPauseMenu> PauseMenuClass;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UArenaPauseMenu> PauseMenu;
+
     UPROPERTY(Transient)
     TObjectPtr<UArenaMainMenu> MainMenu;
 
@@ -246,6 +292,61 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UArenaReplayMenu> ReplayMenu;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UArenaMapMenu> MapMenu;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UArenaSandboxMenu> SandboxMenu;
+    UPROPERTY(Transient)
+    TObjectPtr<ACameraActor> SandboxCamera;
+    TWeakObjectPtr<AActor> PreSandboxViewTarget;
+    FIntPoint SandboxViewport = FIntPoint::ZeroValue;
+    bool bSandboxActive = false;
+    FArenaPresenter PreviewPresenter;
+    bool bSetupPreviewActive = false;
+    bool bMenuBackgroundActive = false;
+    FVector2D PreviewDimensions = FVector2D(1300,1100);
+    void ShowMenuBackground();
+    FString PreviewMapId, PreviewMapHash;
+    int32 PreviewRoles[2] = {INDEX_NONE, INDEX_NONE};
+    void ClearSetupPreview();
+    void UpdateSandboxCamera();
+    void CloseSandboxSession(bool bRestoreCamera = true);
+
+    UPROPERTY(Transient)
+    TObjectPtr<ACameraActor> ProductionCamera;
+    UPROPERTY(Transient)
+    TObjectPtr<UArenaMatchControls> MatchControls;
+    // Level-owned camera references. MatchCamera is an immutable framing reference.
+    UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Arena Camera", meta = (AllowPrivateAccess = "true"))
+    TObjectPtr<ACameraActor> MainMenuCamera;
+    UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Arena Camera", meta = (AllowPrivateAccess = "true"))
+    TObjectPtr<ACameraActor> MatchCamera;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena Camera", meta = (AllowPrivateAccess = "true", ClampMin = "0"))
+    double MatchCameraSizeResponse = 1.0;
+    bool bWarnedMissingMatchCamera = false;
+    UPROPERTY(Transient)
+    TObjectPtr<ADefaultPawn> NavigationPawn;
+    TWeakObjectPtr<APawn> FixedPawn;
+    bool bCameraNeedsReset = true;
+    bool bPauseKeyHeld = false;
+    bool bCameraShuttingDown = false;
+    void EnsureFixedPawn();
+    void ReleaseNavigationPawn();
+    bool EnterNavigationPawn();
+    UPROPERTY(EditAnywhere, Category = "Arena Menu")
+    bool bShowNativeCountdown = true;
+    void UpdateProductionCamera(float DeltaTime);
+    void ClearProductionCamera();
+    void SyncMatchControls();
+    bool IsProductionMatch() const { return bHasSnapshot && bCapturedUsesCountdown; }
+    bool HasHumanParticipant() const;
+
+    FArenaMapRepository MapRepository;
+    // Empty in production; automation isolates local replay files.
+    FString ReplayDirectoryOverride;
+    bool CheckMapRemovalGuard(const FString& MapId, FString& Error) const;
 
     bool EnsureMenus();
     void ApplyMenuInput();
@@ -270,7 +371,6 @@ private:
     FString CapturedReplayMapId;
     FString ReplaySaveMessage;
     bool bCapturedRecord = false;
-    bool bReplayEscapeHeld = false;
     rloop::ActionsV2 KeyboardActions{};
     std::array<std::unique_ptr<rloop::Controller>, 2> Controllers;
     rloop::WorldStateV3 PreviousSnapshot;

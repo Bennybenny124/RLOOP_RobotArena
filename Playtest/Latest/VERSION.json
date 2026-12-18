@@ -1,11 +1,11 @@
 ﻿{
-    "version":  "v0.1.0-internal.1",
-    "commit":  "851f41eb2412d4281c832aa5eb3959f24ecb5e28",
+    "version":  "v0.1.0-internal.2",
+    "commit":  "3092f69e8d185195d321b0f438c7b37b768680d6",
     "platform":  "Win64",
     "configuration":  "Development",
-    "sha256":  "4b4dbe9befaca2fcd0ea25c12ed3ad6e276130ad96064555b1667361a4e2a19b",
-    "bytes":  425154353,
+    "sha256":  "ceb894a504d21764a98b5fe463a8f0b420664236a0bd14da4ccc0bab619a6d64",
+    "bytes":  425301559,
     "source_provenance":  "working_tree",
     "reproducible_from_commit":  false,
-    "approved_utc":  "2026-12-15T19:07:29.2581074Z"
+    "approved_utc":  "2026-12-18T10:56:27.4345403Z"
 }

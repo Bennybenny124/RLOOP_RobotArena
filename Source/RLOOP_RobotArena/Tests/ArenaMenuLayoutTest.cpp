@@ -20,7 +20,7 @@ bool FArenaMenuLayoutTest::RunTest(const FString&)
 
     UWidgetTree* Setup = NewObject<UWidgetTree>();
     ArenaMenuLayout::BuildSetup(*Setup);
-    for (const TCHAR* Name : {TEXT("ModeComboBox"), TEXT("Player0RoleComboBox"),
+    for (const TCHAR* Name : {TEXT("MapComboBox"), TEXT("ModeComboBox"), TEXT("Player0RoleComboBox"),
         TEXT("Player1RoleComboBox")})
         TestNotNull(Name, Cast<UComboBoxString>(Setup->FindWidget(FName(Name))));
     for (const TCHAR* Name : {TEXT("StartMatchButton"), TEXT("BackButton")})
@@ -35,6 +35,10 @@ bool FArenaMenuLayoutTest::RunTest(const FString&)
     TestNotNull(TEXT("ResultText"), Cast<UTextBlock>(Result->FindWidget(TEXT("ResultText"))));
     TestNotNull(TEXT("RestartButton"), Cast<UButton>(Result->FindWidget(TEXT("RestartButton"))));
     TestNotNull(TEXT("ExitMatchButton"), Cast<UButton>(Result->FindWidget(TEXT("ExitMatchButton"))));
+    UWidgetTree* Pause = NewObject<UWidgetTree>();
+    ArenaMenuLayout::BuildPause(*Pause);
+    TestNotNull(TEXT("ContinueButton"), Cast<UButton>(Pause->FindWidget(TEXT("ContinueButton"))));
+    TestNotNull(TEXT("QuitButton"), Cast<UButton>(Pause->FindWidget(TEXT("QuitButton"))));
     return true;
 }
 #endif

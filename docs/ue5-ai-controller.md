@@ -17,7 +17,7 @@ This downloads the official pinned [ONNX Runtime 1.22.0 Win64 CPU SDK](https://g
 
 Use native fallback or the existing custom WBP with two optional Combo Box (String) variables Player0ComputerComboBox and Player1ComputerComboBox. No Event Graph wiring is needed. Choose PvC or CvC and two distinct roles; each computer slot offers Teacher (backward-compatible default), AI (Latest) or an exact compatible model ID. AI (Latest) chooses the highest numeric version; role changes reset the model selection for the new pair. An explicitly selected release that disappears is rejected rather than replaced. Scout has no currently published AI. Human slots use Keyboard. Reopening match setup rescans loose files. If the old WBP does not include the optional combos, clear Arena Menu > Match Setup Menu Class temporarily for the native layout.
 
-Blueprint callers can pass FArenaMatchSetup to StartConfiguredMatch with Player0Computer/Player1Computer = AI and optional Player0ModelId/Player1ModelId. GetModelId(slot) exposes captured concrete identity. Debug mode accepts AI Model in Arena Map > Map Config > Player0/Player1 > Controller Type.
+Blueprint callers can pass FArenaMatchSetup to StartConfiguredMatch with MapId (default: default, from Maps/Maps.json), Player0Computer/Player1Computer = AI and optional Player0ModelId/Player1ModelId. GetModelId(slot) exposes captured concrete identity. Debug mode accepts AI Model in Arena Map > Map Config > Player0/Player1 > Controller Type.
 
 ## Runtime paths and validation
 

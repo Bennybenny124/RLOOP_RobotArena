@@ -61,18 +61,6 @@ void FArenaDebugPresentation::Consume(const rloop::EventV2& Event)
     }
 }
 
-void FArenaDebugPresentation::ActivateCamera(AActor& Arena)
-{
-    if (UWorld* World = Arena.GetWorld())
-    {
-        if (APlayerController* PC = World->GetFirstPlayerController())
-        {
-            PC->SetViewTarget(&Arena);
-            PC->SetInputMode(FInputModeGameOnly{});
-        }
-    }
-}
-
 void FArenaDebugPresentation::Draw(UWorld* World, const rloop::WorldStateV3& State,
     const rloop::ArenaConfig& MatchConfig,
     const std::array<ERloopControllerType, 2>& ControllerTypes,

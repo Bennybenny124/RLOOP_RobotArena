@@ -18,7 +18,6 @@ public:
               const rloop::ArenaConfig& MatchConfig,
               const std::array<ERloopControllerType, 2>& ControllerTypes,
               double DebugShapeHeightCm) const;
-    static void ActivateCamera(AActor& Arena);
 
 private:
     std::array<rloop::EventV2, 2> LastAttack{};

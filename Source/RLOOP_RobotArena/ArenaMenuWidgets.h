@@ -5,6 +5,7 @@
 #include "Components/ComboBoxString.h"
 #include "ArenaMatchSetup.h"
 #include "ArenaReplayRepository.h"
+#include "ArenaMapRepository.h"
 #include "Components/Button.h"
 #include "ArenaMenuWidgets.generated.h"
 
@@ -13,7 +14,9 @@ class UButton;
 class UTextBlock;
 class UCheckBox;
 class UScrollBox;
+class UVerticalBox;
 class UArenaReplayMenu;
+class UArenaMapMenu;
 
 UCLASS(Blueprintable)
 class RLOOP_ROBOTARENA_API UArenaMainMenu : public UUserWidget
@@ -53,6 +56,9 @@ private:
 
     UFUNCTION()
     void HandleReplays();
+
+    UFUNCTION()
+    void HandleMaps();
 };
 
 UCLASS(Blueprintable)
@@ -62,12 +68,17 @@ class RLOOP_ROBOTARENA_API UArenaMatchSetupMenu : public UUserWidget
 
 public:
     void SetArena(AArena* InArena);
-    // Refresh loose model availability each time the setup page is opened.
+    // Refresh catalog and model availability each time setup opens.
+    void RefreshMaps();
     void RefreshModels() { RefreshSelection(); }
+    bool HasMapSelector() const { return IsValid(MapComboBox.Get()); }
 
 protected:
     UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Menu")
     TObjectPtr<UComboBoxString> ModeComboBox;
+
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
+    TObjectPtr<UComboBoxString> MapComboBox;
 
     UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Menu")
     TObjectPtr<UComboBoxString> Player0RoleComboBox;
@@ -113,6 +124,8 @@ private:
     TObjectPtr<AArena> Arena;
 
     FArenaMatchSetup Selection;
+    TArray<FString> MapIds;
+    FString MapCatalogError;
     bool bRefreshingSelection = false;
 
     void RefreshComputerOptions(int32 PlayerIndex);
@@ -220,4 +233,100 @@ private:
     void HandleBack();
     UFUNCTION()
     void HandleRefresh();
+};
+
+
+// Native map library mirrors the Replay Library's stable-ID row buttons.
+UCLASS()
+class UArenaMapEntryButton : public UButton
+{
+    GENERATED_BODY()
+public:
+    void Configure(UArenaMapMenu* InMenu, const FString& InId);
+private:
+    UPROPERTY(Transient)
+    TObjectPtr<UArenaMapMenu> Menu;
+    FString Id;
+    UFUNCTION()
+    void HandleSelect();
+};
+
+UCLASS()
+class RLOOP_ROBOTARENA_API UArenaMapMenu : public UUserWidget
+{
+    GENERATED_BODY()
+public:
+    void SetArena(AArena* InArena) { Arena = InArena; }
+    void Refresh();
+    void Select(const FString& Id);
+protected:
+    virtual TSharedRef<SWidget> RebuildWidget() override;
+private:
+    UPROPERTY(Transient)
+    TObjectPtr<AArena> Arena;
+    UPROPERTY(Transient)
+    TObjectPtr<UScrollBox> Entries;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> Details;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> Status;
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> DeleteButton;
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> ConfirmDeleteButton;
+
+    TArray<FArenaMapEntry> Catalog;
+    FString SelectedId;
+    UFUNCTION()
+    void HandleNewMap();
+    void UpdateSelection();
+    UFUNCTION()
+    void HandleDelete();
+    UFUNCTION()
+    void HandleConfirmDelete();
+    UFUNCTION()
+    void HandleBack();
+    UFUNCTION()
+    void HandleRefresh();
+};
+
+UCLASS()
+class RLOOP_ROBOTARENA_API UArenaMatchControls : public UUserWidget
+{
+    GENERATED_BODY()
+public:
+    void SetArena(AArena* InArena) { Arena=InArena; }
+    void Refresh(bool bShowCountdown);
+protected:
+    virtual TSharedRef<SWidget> RebuildWidget() override;
+private:
+    UPROPERTY(Transient)
+    TObjectPtr<AArena> Arena;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> Countdown;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> Hint;
+};
+
+UCLASS(Blueprintable)
+class RLOOP_ROBOTARENA_API UArenaPauseMenu : public UUserWidget
+{
+    GENERATED_BODY()
+public:
+    void SetArena(AArena* InArena) { Arena=InArena; }
+protected:
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Menu")
+    TObjectPtr<UButton> ContinueButton;
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Menu")
+    TObjectPtr<UButton> QuitButton;
+    virtual TSharedRef<SWidget> RebuildWidget() override;
+    virtual void NativeConstruct() override;
+    virtual void NativeDestruct() override;
+private:
+    UPROPERTY(Transient)
+    TObjectPtr<AArena> Arena;
+    UFUNCTION()
+    void HandleContinue();
+    UFUNCTION()
+    void HandleQuit();
 };
