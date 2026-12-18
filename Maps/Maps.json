@@ -1,85 +1,49 @@
 {
-  "schemaVersion": 1,
-  "maps": [
-    {
-      "id": "default",
-      "name": "Default Arena",
-      "builtIn": true,
-      "widthCm": 1300,
-      "heightCm": 1100,
-      "spawnPositions": [
-        [
-          -400,
-          0
-        ],
-        [
-          400,
-          0
-        ]
-      ],
-      "randomBoxCount": 3,
-      "obstacles": [
-        {
-          "id": 1,
-          "movable": false,
-          "center": [
-            0,
-            400
-          ],
-          "halfExtent": [
-            450,
-            50
-          ]
-        },
-        {
-          "id": 2,
-          "movable": true,
-          "center": [
-            0,
-            200
-          ],
-          "halfExtent": [
-            40,
-            40
-          ]
-        },
-        {
-          "id": 3,
-          "movable": false,
-          "center": [
-            0,
-            -200
-          ],
-          "halfExtent": [
-            50,
-            250
-          ]
-        },
-        {
-          "id": 4,
-          "movable": true,
-          "center": [
-            -300,
-            0
-          ],
-          "halfExtent": [
-            40,
-            40
-          ]
-        },
-        {
-          "id": 5,
-          "movable": true,
-          "center": [
-            300,
-            0
-          ],
-          "halfExtent": [
-            40,
-            40
-          ]
-        }
-      ]
-    }
-  ]
+	"schemaVersion": 1,
+	"maps": [
+		{
+			"id": "default",
+			"name": "Default Arena",
+			"builtIn": true,
+			"widthCm": 1300,
+			"heightCm": 1100,
+			"randomBoxCount": 3,
+			"spawnPositions": [
+				[ -400, 0 ],
+				[ 400, 0 ]
+			],
+			"obstacles": [
+				{
+					"id": 1,
+					"movable": false,
+					"center": [ 0, 400 ],
+					"halfExtent": [ 450, 50 ]
+				},
+				{
+					"id": 2,
+					"movable": true,
+					"center": [ 0, 200 ],
+					"halfExtent": [ 40, 40 ]
+				},
+				{
+					"id": 3,
+					"movable": false,
+					"center": [ 0, -200 ],
+					"halfExtent": [ 50, 250 ]
+				},
+				{
+					"id": 4,
+					"movable": true,
+					"center": [ -300, 0 ],
+					"halfExtent": [ 40, 40 ]
+				},
+				{
+					"id": 5,
+					"movable": true,
+					"center": [ 300, 0 ],
+					"halfExtent": [ 40, 40 ]
+				}
+			]
+		}
+	]
 }
