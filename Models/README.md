@@ -20,7 +20,7 @@ Only the person exporting needs Python; only the person building the game needs 
 
 ### 1. Choose a release ID and register the checkpoint
 
-A release ID is `<own_role>_vs_<opponent_role>_v<N>`. The role order matters, and versions are integers, not strings (v10 > v9). Current releases are tank_vs_ranged_v1–v3 and ranged_vs_tank_v1–v3. There are no Scout releases yet. For new weights use a new unused ID; v4 below is an example, not an existing release.
+A release ID is `<own_role>_vs_<opponent_role>_v<N>`. The role order matters, and versions are integers, not strings (v10 > v9). Current releases are tank_vs_ranged_v1–v3 and v11–v14, and ranged_vs_tank_v1–v3 and v11–v14 (v11–v14 are the generations of the league `league5`, see [RL sharing models](../RL/README.md#names-and-layout); v4–v10 are unused). There are no Scout releases yet. For new weights use a new unused ID; v4 below is an example, not an existing release.
 
 The existing exporter **requires a registered checkpoint** in `RL/models.json`, with matching SHA-256 and matchup. For a new official release, follow [RL sharing models](../RL/README.md#sharing-models): use the release name for the run directory, evaluate it, then use `RL/tools/upload_model.py --run runs/tank_vs_ranged_v4 --eval <heldout-report.json> --dry-run` to check the upload. Remove --dry-run to publish to the private Hugging Face repo and write the registry entry. That workflow needs the training environment and authorized HF access; the export itself does not. Do not commit HF credentials. The existing exporter does not support unregistered experimental PT files directly; do not bypass its hash/metadata checks.
 
