@@ -27,6 +27,7 @@ class UArenaMatchSetupMenu;
 class UArenaMatchResultMenu;
 class UArenaReplayMenu;
 class UArenaMapMenu;
+class UArenaLibraryEntry;
 
 UENUM(BlueprintType)
 enum class EArenaMatchState : uint8
@@ -277,6 +278,24 @@ private:
 
     UPROPERTY(EditAnywhere, Category = "Arena Menu")
     TSubclassOf<UArenaPauseMenu> PauseMenuClass;
+
+    UPROPERTY(EditAnywhere, Category = "Arena Menu")
+    TSubclassOf<UArenaReplayMenu> ReplayMenuClass;
+
+    UPROPERTY(EditAnywhere, Category = "Arena Menu")
+    TSubclassOf<UArenaLibraryEntry> ReplayEntryClass;
+
+    UPROPERTY(EditAnywhere, Category = "Arena Menu")
+    TSubclassOf<UArenaMapMenu> MapMenuClass;
+
+    UPROPERTY(EditAnywhere, Category = "Arena Menu")
+    TSubclassOf<UArenaLibraryEntry> MapEntryClass;
+
+    UPROPERTY(EditAnywhere, Category = "Arena Menu")
+    TSubclassOf<UArenaSandboxMenu> SandboxMenuClass;
+
+    UPROPERTY(EditAnywhere, Category = "Arena Menu")
+    TSubclassOf<UArenaMatchControls> MatchControlsClass;
 
     UPROPERTY(Transient)
     TObjectPtr<UArenaPauseMenu> PauseMenu;

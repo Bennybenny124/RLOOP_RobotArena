@@ -13,7 +13,7 @@ class AArena;
 class UButton;
 class UTextBlock;
 class UCheckBox;
-class UScrollBox;
+class USizeBox;
 class UVerticalBox;
 class UArenaReplayMenu;
 class UArenaMapMenu;
@@ -71,49 +71,45 @@ public:
     // Refresh catalog and model availability each time setup opens.
     void RefreshMaps();
     void RefreshModels() { RefreshSelection(); }
-    bool HasMapSelector() const { return IsValid(MapComboBox.Get()); }
+    bool HasSteppers() const;
 
 protected:
-    UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Menu")
-    TObjectPtr<UComboBoxString> ModeComboBox;
-
+    // Optional for pre-stepper WBP assets. EnsureMenus checks the complete
+    // set and uses the native layout for an old or incomplete setup screen.
     UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
-    TObjectPtr<UComboBoxString> MapComboBox;
-
-    UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Menu")
-    TObjectPtr<UComboBoxString> Player0RoleComboBox;
-
-    UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Menu")
-    TObjectPtr<UComboBoxString> Player1RoleComboBox;
-
-    UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Menu")
-    TObjectPtr<UButton> StartMatchButton;
-
-    UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Menu")
-    TObjectPtr<UButton> BackButton;
-
+    TObjectPtr<UButton> MapPrevButton;
     UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
-    TObjectPtr<UTextBlock> ErrorText;
-
-    // Optional for existing Blueprint layouts. Native fallback includes both.
-    // Options: Teacher, AI (Latest), and concrete compatible release IDs.
+    TObjectPtr<UTextBlock> MapValueText;
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
+    TObjectPtr<UButton> MapNextButton;
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
+    TObjectPtr<UButton> ModePrevButton;
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
+    TObjectPtr<UTextBlock> ModeValueText;
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
+    TObjectPtr<UButton> ModeNextButton;
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
+    TObjectPtr<UButton> Player0RolePrevButton;
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
+    TObjectPtr<UTextBlock> Player0RoleValueText;
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
+    TObjectPtr<UButton> Player0RoleNextButton;
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
+    TObjectPtr<UButton> Player1RolePrevButton;
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
+    TObjectPtr<UTextBlock> Player1RoleValueText;
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
+    TObjectPtr<UButton> Player1RoleNextButton;
     UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
     TObjectPtr<UComboBoxString> Player0ComputerComboBox;
-
     UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
     TObjectPtr<UComboBoxString> Player1ComputerComboBox;
-
-    // Optional labels; update automatically based on the selected mode.
-    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
-    TObjectPtr<UTextBlock> Player0ControllerText;
-
-    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
-    TObjectPtr<UTextBlock> Player1ControllerText;
-
-    // Optional to preserve existing custom WBP compatibility. A native fallback
-    // is provided for legacy layouts without this checkbox.
     UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
     TObjectPtr<UCheckBox> RecordMatchCheckBox;
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Menu")
+    TObjectPtr<UButton> StartMatchButton;
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Menu")
+    TObjectPtr<UButton> BackButton;
 
     virtual TSharedRef<SWidget> RebuildWidget() override;
     virtual void NativeConstruct() override;
@@ -124,14 +120,32 @@ private:
     TObjectPtr<AArena> Arena;
 
     FArenaMatchSetup Selection;
-    TArray<FString> MapIds;
-    FString MapCatalogError;
+    TArray<FArenaMapEntry> Maps;
+    int32 MapIndex = INDEX_NONE;
     bool bRefreshingSelection = false;
 
+    void StepMap(int32 Direction);
+    void StepMode(int32 Direction);
+    void StepRole(int32 PlayerIndex, int32 Direction);
     void RefreshComputerOptions(int32 PlayerIndex);
-    bool ReadSelection(FArenaMatchSetup& Out) const;
     void RefreshSelection();
-    void SetError(const FString& Message);
+
+    UFUNCTION()
+    void HandleMapPrev();
+    UFUNCTION()
+    void HandleMapNext();
+    UFUNCTION()
+    void HandleModePrev();
+    UFUNCTION()
+    void HandleModeNext();
+    UFUNCTION()
+    void HandlePlayer0RolePrev();
+    UFUNCTION()
+    void HandlePlayer0RoleNext();
+    UFUNCTION()
+    void HandlePlayer1RolePrev();
+    UFUNCTION()
+    void HandlePlayer1RoleNext();
 
     UFUNCTION()
     void HandleSelectionChanged(FString SelectedItem, ESelectInfo::Type SelectionType);
@@ -179,46 +193,68 @@ private:
 };
 
 
-// A native button with its own stable filename, not an array-index callback.
-UCLASS()
-class UArenaReplayEntryButton : public UButton
+// Both libraries use the same row contract, with separate editable WBP classes.
+// Selection always carries the stable filename or map ID, never a list index.
+DECLARE_DELEGATE_OneParam(FOnArenaEntrySelected, const FString&);
+
+UCLASS(Blueprintable)
+class RLOOP_ROBOTARENA_API UArenaLibraryEntry : public UUserWidget
 {
     GENERATED_BODY()
 public:
-    void Configure(UArenaReplayMenu* InMenu, const FString& InFilename);
+    void Configure(const FString& InKey, const FString& InText, const FArenaMapConfig* InMap);
+    FOnArenaEntrySelected OnSelected;
+protected:
+    virtual TSharedRef<SWidget> RebuildWidget() override;
+    virtual void NativeConstruct() override;
 private:
-    UPROPERTY(Transient)
-    TObjectPtr<UArenaReplayMenu> Menu;
-    FString Filename;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> EntryButton;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<USizeBox> Thumbnail;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> EntryText;
+    FString Key;
+    FString Description;
+    TOptional<FArenaMapConfig> Preview;
     UFUNCTION()
     void HandleSelect();
 };
 
-UCLASS()
+UCLASS(Blueprintable)
 class RLOOP_ROBOTARENA_API UArenaReplayMenu : public UUserWidget
 {
     GENERATED_BODY()
 public:
-    void SetArena(AArena* InArena) { Arena = InArena; }
+    void SetArena(AArena* InArena, TSubclassOf<UArenaLibraryEntry> InEntryClass)
+    {
+        Arena = InArena;
+        EntryClass = InEntryClass;
+    }
     void Refresh();
     void Select(const FString& Filename);
 protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;
+    virtual void NativeConstruct() override;
 private:
     UPROPERTY(Transient)
     TObjectPtr<AArena> Arena;
     UPROPERTY(Transient)
-    TObjectPtr<UScrollBox> Entries;
-    UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> Details;
-    UPROPERTY(Transient)
+    TSubclassOf<UArenaLibraryEntry> EntryClass;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UVerticalBox> Entries;
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UTextBlock> Status;
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UButton> WatchButton;
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UButton> DeleteButton;
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UButton> ConfirmDeleteButton;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> RefreshButton;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> BackButton;
 
     TArray<FArenaReplayEntry> Catalog;
     FString SelectedFilename;
@@ -236,44 +272,42 @@ private:
 };
 
 
-// Native map library mirrors the Replay Library's stable-ID row buttons.
-UCLASS()
-class UArenaMapEntryButton : public UButton
-{
-    GENERATED_BODY()
-public:
-    void Configure(UArenaMapMenu* InMenu, const FString& InId);
-private:
-    UPROPERTY(Transient)
-    TObjectPtr<UArenaMapMenu> Menu;
-    FString Id;
-    UFUNCTION()
-    void HandleSelect();
-};
-
-UCLASS()
+UCLASS(Blueprintable)
 class RLOOP_ROBOTARENA_API UArenaMapMenu : public UUserWidget
 {
     GENERATED_BODY()
 public:
-    void SetArena(AArena* InArena) { Arena = InArena; }
+    void SetArena(AArena* InArena, TSubclassOf<UArenaLibraryEntry> InEntryClass)
+    {
+        Arena = InArena;
+        EntryClass = InEntryClass;
+    }
     void Refresh();
     void Select(const FString& Id);
 protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;
+    virtual void NativeConstruct() override;
 private:
     UPROPERTY(Transient)
     TObjectPtr<AArena> Arena;
     UPROPERTY(Transient)
-    TObjectPtr<UScrollBox> Entries;
-    UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> Details;
-    UPROPERTY(Transient)
+    TSubclassOf<UArenaLibraryEntry> EntryClass;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UVerticalBox> Entries;
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UTextBlock> Status;
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UTextBlock> Details;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> NewMapButton;
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UButton> DeleteButton;
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UButton> ConfirmDeleteButton;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> RefreshButton;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> BackButton;
 
     TArray<FArenaMapEntry> Catalog;
     FString SelectedId;
@@ -290,22 +324,20 @@ private:
     void HandleRefresh();
 };
 
-UCLASS()
+UCLASS(Blueprintable)
 class RLOOP_ROBOTARENA_API UArenaMatchControls : public UUserWidget
 {
     GENERATED_BODY()
 public:
-    void SetArena(AArena* InArena) { Arena=InArena; }
+    void SetArena(AArena* InArena) { Arena = InArena; }
     void Refresh(bool bShowCountdown);
 protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;
 private:
     UPROPERTY(Transient)
     TObjectPtr<AArena> Arena;
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UTextBlock> Countdown;
-    UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> Hint;
 };
 
 UCLASS(Blueprintable)

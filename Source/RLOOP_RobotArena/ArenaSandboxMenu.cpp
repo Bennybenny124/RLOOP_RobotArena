@@ -1,120 +1,60 @@
 #include "ArenaSandboxMenu.h"
 #include "Arena.h"
 #include "ArenaSandboxCamera.h"
+#include "ArenaMenuLayout.h"
 #include "Blueprint/WidgetTree.h"
-#include "Components/Border.h"
 #include "Components/Button.h"
-#include "Components/CanvasPanel.h"
-#include "Components/CanvasPanelSlot.h"
 #include "Components/ComboBoxString.h"
 #include "Components/EditableTextBox.h"
-#include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
-#include "Components/VerticalBox.h"
-#include "Components/VerticalBoxSlot.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/DrawElementTypes.h"
 
-namespace
-{
-UTextBlock* SandboxLabel(UWidgetTree& Tree, UVerticalBox& Panel, const TCHAR* Text)
-{
-    auto* Label = Tree.ConstructWidget<UTextBlock>();
-    Label->SetText(FText::FromString(Text));
-    Label->SetAutoWrapText(true);
-    Panel.AddChildToVerticalBox(Label)->SetPadding(FMargin(3));
-    return Label;
-}
-UButton* SandboxButton(UWidgetTree& Tree, UVerticalBox& Panel, const TCHAR* Text)
-{
-    auto* Button = Tree.ConstructWidget<UButton>();
-    auto* Label = Tree.ConstructWidget<UTextBlock>();
-    Label->SetText(FText::FromString(Text));
-    Button->AddChild(Label);
-    Panel.AddChildToVerticalBox(Button)->SetPadding(FMargin(3));
-    return Button;
-}
-void SetButtonLabel(UButton* Button, const TCHAR* Text)
-{
-    if (Button)
-        if (auto* Label = Cast<UTextBlock>(Button->GetChildAt(0)))
-            Label->SetText(FText::FromString(Text));
-}
-void Place(UCanvasPanel& Root, UWidget* Child, const FAnchors& Anchors)
-{
-    auto* Slot = Root.AddChildToCanvas(Child);
-    Slot->SetAnchors(Anchors);
-    Slot->SetOffsets(FMargin(0));
-}
-}
-
 TSharedRef<SWidget> UArenaSandboxMenu::RebuildWidget()
 {
     if (WidgetTree && !WidgetTree->RootWidget)
     {
-        auto& Tree = *WidgetTree;
-        auto* Root = Tree.ConstructWidget<UCanvasPanel>();
-        Tree.RootWidget = Root;
-
-        // A transparent hit surface over the 3D world. It bubbles events to
-        // NativeOnMouse*; the opaque tools panel is outside its region.
-        auto* HitSurface = Tree.ConstructWidget<UBorder>();
-        HitSurface->SetBrushColor(FLinearColor(0,0,0,0));
-        HitSurface->SetVisibility(ESlateVisibility::Visible);
-        Place(*Root, HitSurface, FAnchors(0,0,static_cast<float>(ArenaSandboxCamera::ToolLeft),1));
-
-        auto* ToolPanel = Tree.ConstructWidget<UBorder>();
-        ToolPanel->SetBrushColor(FLinearColor(0.035f,0.045f,0.06f,0.96f));
-        ToolPanel->SetPadding(FMargin(8));
-        Place(*Root, ToolPanel, FAnchors(static_cast<float>(ArenaSandboxCamera::ToolLeft),0.02f,0.985f,0.98f));
-        auto* Scroll = Tree.ConstructWidget<UScrollBox>();
-        ToolPanel->AddChild(Scroll);
-        auto* Panel = Tree.ConstructWidget<UVerticalBox>();
-        Scroll->AddChild(Panel);
-        SandboxLabel(Tree,*Panel,TEXT("SANDBOX / NEW MAP"));
-        SandboxLabel(Tree,*Panel,TEXT("Map name"));
-        MapName = Tree.ConstructWidget<UEditableTextBox>();
-        MapName->SetText(FText::FromString(TEXT("Custom Arena")));
-        Panel->AddChildToVerticalBox(MapName)->SetPadding(FMargin(3));
-        SandboxLabel(Tree,*Panel,TEXT("Width (cm)"));
-        Width = Tree.ConstructWidget<UComboBoxString>();
-        for (int32 Value=ArenaMapLimits::MinWidth; Value<=ArenaMapLimits::MaxWidth; Value+=100)
-            Width->AddOption(FString::FromInt(Value));
-        Width->SetSelectedOption(TEXT("1300"));
-        Panel->AddChildToVerticalBox(Width)->SetPadding(FMargin(3));
-        SandboxLabel(Tree,*Panel,TEXT("Height (cm)"));
-        Height = Tree.ConstructWidget<UComboBoxString>();
-        for (int32 Value=ArenaMapLimits::MinHeight; Value<=ArenaMapLimits::MaxHeight; Value+=100)
-            Height->AddOption(FString::FromInt(Value));
-        Height->SetSelectedOption(TEXT("1100"));
-        Panel->AddChildToVerticalBox(Height)->SetPadding(FMargin(3));
-        ResizeButton = SandboxButton(Tree,*Panel,TEXT("Apply size"));
-        ResizeButton->OnClicked.AddUniqueDynamic(this,&UArenaSandboxMenu::HandleResize);
-
-        SandboxLabel(Tree,*Panel,TEXT("Tool"));
-        Tool = Tree.ConstructWidget<UComboBoxString>();
-        for (const TCHAR* Option : {TEXT("Fixed cover (drag rectangle)"),TEXT("Movable box (click)"),
-            TEXT("Spawn P0 (blue)"),TEXT("Spawn P1 (red)"),TEXT("Erase obstacle (click)")})
-            Tool->AddOption(Option);
-        Tool->SetSelectedIndex(0);
-        Panel->AddChildToVerticalBox(Tool)->SetPadding(FMargin(3));
-        SandboxLabel(Tree,*Panel,TEXT("Random boxes (not previewed)"));
-        RandomCount = Tree.ConstructWidget<UEditableTextBox>();
-        RandomCount->SetText(FText::AsNumber(Draft.Get().RandomBoxCount));
-        Panel->AddChildToVerticalBox(RandomCount)->SetPadding(FMargin(3));
-        auto* Apply = SandboxButton(Tree,*Panel,TEXT("Apply random count"));
-        Apply->OnClicked.AddUniqueDynamic(this,&UArenaSandboxMenu::HandleRandomCount);
-
-        Summary = SandboxLabel(Tree,*Panel,TEXT(""));
-        Status = SandboxLabel(Tree,*Panel,TEXT("Drag on the grid to place a fixed cover."));
-        auto* Save = SandboxButton(Tree,*Panel,TEXT("Save new map"));
-        Save->OnClicked.AddUniqueDynamic(this,&UArenaSandboxMenu::HandleSave);
-        auto* Cancel = SandboxButton(Tree,*Panel,TEXT("Cancel / Back"));
-        Cancel->OnClicked.AddUniqueDynamic(this,&UArenaSandboxMenu::HandleCancel);
+        ArenaMenuLayout::BuildSandbox(*WidgetTree);
+        Width = Cast<UComboBoxString>(WidgetTree->FindWidget(TEXT("Width")));
+        Height = Cast<UComboBoxString>(WidgetTree->FindWidget(TEXT("Height")));
+        Tool = Cast<UComboBoxString>(WidgetTree->FindWidget(TEXT("Tool")));
+        MapName = Cast<UEditableTextBox>(WidgetTree->FindWidget(TEXT("MapName")));
+        RandomCount = Cast<UEditableTextBox>(WidgetTree->FindWidget(TEXT("RandomCount")));
+        Status = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("Status")));
+        Summary = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("Summary")));
+        ResizeButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("ResizeButton")));
+        ApplyRandomButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("ApplyRandomButton")));
+        SaveButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("SaveButton")));
+        CancelButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("CancelButton")));
     }
     return Super::RebuildWidget();
+}
+
+void UArenaSandboxMenu::NativeConstruct()
+{
+    Super::NativeConstruct();
+    const auto PopulateSize = [](UComboBoxString* Combo, int32 Min, int32 Max, int32 Current)
+    {
+        Combo->ClearOptions();
+        for (int32 Value = Min; Value <= Max; Value += ArenaMapLimits::CellSize)
+            Combo->AddOption(FString::FromInt(Value));
+        Combo->SetSelectedOption(FString::FromInt(Current));
+    };
+    PopulateSize(Width.Get(), ArenaMapLimits::MinWidth, ArenaMapLimits::MaxWidth, static_cast<int32>(Draft.Get().WidthCm));
+    PopulateSize(Height.Get(), ArenaMapLimits::MinHeight, ArenaMapLimits::MaxHeight, static_cast<int32>(Draft.Get().HeightCm));
+    Tool->ClearOptions();
+    for (const TCHAR* Option : {TEXT("Fixed cover (drag rectangle)"), TEXT("Movable box (click)"),
+        TEXT("Spawn P0 (blue)"), TEXT("Spawn P1 (red)"), TEXT("Erase obstacle (click)")})
+        Tool->AddOption(Option);
+    Tool->SetSelectedIndex(0);
+    RandomCount->SetText(FText::AsNumber(Draft.Get().RandomBoxCount));
+    if (auto* Label = Cast<UTextBlock>(ResizeButton->GetChildAt(0))) ResizeCaption = Label->GetText();
+    ResizeButton->OnClicked.AddUniqueDynamic(this, &UArenaSandboxMenu::HandleResize);
+    ApplyRandomButton->OnClicked.AddUniqueDynamic(this, &UArenaSandboxMenu::HandleRandomCount);
+    SaveButton->OnClicked.AddUniqueDynamic(this, &UArenaSandboxMenu::HandleSave);
+    CancelButton->OnClicked.AddUniqueDynamic(this, &UArenaSandboxMenu::HandleCancel);
 }
 
 void UArenaSandboxMenu::SetStatus(const FString& Message)
@@ -145,7 +85,7 @@ void UArenaSandboxMenu::CancelDrag()
 void UArenaSandboxMenu::ClearResizeConfirmation()
 {
     PendingResize = FIntPoint::ZeroValue;
-    SetButtonLabel(ResizeButton, TEXT("Apply size"));
+    if (auto* Label = Cast<UTextBlock>(ResizeButton->GetChildAt(0))) Label->SetText(ResizeCaption);
 }
 bool UArenaSandboxMenu::Pick(const FGeometry& Geometry, const FPointerEvent& Event,
     FVector2D& World, FIntPoint& Cell) const
@@ -268,7 +208,8 @@ void UArenaSandboxMenu::HandleResize()
     if (bEdited && PendingResize != Requested)
     {
         PendingResize = Requested;
-        SetButtonLabel(ResizeButton,TEXT("Confirm clear + resize"));
+        if (auto* Label = Cast<UTextBlock>(ResizeButton->GetChildAt(0)))
+            Label->SetText(FText::FromString(TEXT("Confirm clear + resize")));
         SetStatus(TEXT("Resize clears all obstacles and resets spawn positions. Press Confirm to proceed."));
         return;
     }

@@ -17,11 +17,10 @@ resolved. See [map library](map-library.md). Replay starts from the authored per
    setup and Git LFS steps in README). Close Editor before compiling UCLASS
    changes. Open Arena.umap, enable Enable Game Menus and Local PvP.
 2. Start Game selects a catalog map, two distinct roles and PvP/PvC/CvC.
-   Record Match defaults true. Existing custom setup WPBs can bind
-   MapComboBox and RecordMatchCheckBox; a vertical parent of StartMatchButton
-   receives fallback controls, otherwise the native setup is used when map
-   selection is absent. Finish normally. Output Log reports Replay saved;
-   aborted/disabled recordings and playback do not publish files.
+   Record Match defaults true. Use the four horizontal selectors and
+   RecordMatchCheckBox in the generated setup. Older setup classes missing
+   the selectors fall back to the native screen. Finish normally and check
+   Output Log for Replay saved. Only completed recorded matches publish files.
 3. Exit Match, Back, Manage Replays. The library scans Saved/Replays on
    entry/Refresh and reads headers only. Each row shows filename, original
    controllers, outcome, duration, HP, map ID/name and exact-match map

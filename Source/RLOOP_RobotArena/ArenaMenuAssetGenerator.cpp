@@ -1,5 +1,6 @@
 #include "Arena.h"
 #include "ArenaMenuWidgets.h"
+#include "ArenaSandboxMenu.h"
 
 #if WITH_EDITOR
 #include "ArenaMenuLayout.h"
@@ -19,7 +20,8 @@ namespace
 UClass* FindOrCreateMenuBlueprint(const FString& Name, UClass* Parent,
     void (*BuildLayout)(UWidgetTree&))
 {
-    const FString Folder = TEXT("/Game/UI/Generated");
+    // Keep the pre-stepper templates intact, including locally edited copies.
+    const FString Folder = TEXT("/Game/UI/Generated/Polish");
     const FString PackageName = Folder / Name;
     const FString ObjectPath = PackageName + TEXT(".") + Name;
 
@@ -84,26 +86,25 @@ void AArena::GenerateMenuWidgetBlueprints()
     }
 
     Modify();
-    if (UClass* Class = FindOrCreateMenuBlueprint(TEXT("WBP_MainMenu"),
-        UArenaMainMenu::StaticClass(), &ArenaMenuLayout::BuildMain))
+    const auto Generate = []<typename T>(TSubclassOf<T>& Assigned, const TCHAR* Name,
+                                          void (*BuildLayout)(UWidgetTree&))
     {
-        if (!MainMenuClass) MainMenuClass = Class;
-    }
-    if (UClass* Class = FindOrCreateMenuBlueprint(TEXT("WBP_MatchSetup"),
-        UArenaMatchSetupMenu::StaticClass(), &ArenaMenuLayout::BuildSetup))
-    {
-        if (!MatchSetupMenuClass) MatchSetupMenuClass = Class;
-    }
-    if (UClass* Class = FindOrCreateMenuBlueprint(TEXT("WBP_MatchResult"),
-        UArenaMatchResultMenu::StaticClass(), &ArenaMenuLayout::BuildResult))
-    {
-        if (!MatchResultMenuClass) MatchResultMenuClass = Class;
-    }
-    if (UClass* Class = FindOrCreateMenuBlueprint(TEXT("WBP_PauseMenu"),
-        UArenaPauseMenu::StaticClass(), &ArenaMenuLayout::BuildPause))
-    {
-        if (!PauseMenuClass) PauseMenuClass = Class;
-    }
+        UClass* Created = FindOrCreateMenuBlueprint(Name, T::StaticClass(), BuildLayout);
+        if (!Created) return;
+        if (!Assigned) Assigned = Created;
+        else if (Assigned.Get() != Created)
+            UE_LOG(LogTemp, Display, TEXT("%s ready. Keeping existing assignment %s"), Name, *Assigned->GetPathName());
+    };
+    Generate(MainMenuClass, TEXT("WBP_MainMenu"), &ArenaMenuLayout::BuildMain);
+    Generate(MatchSetupMenuClass, TEXT("WBP_MatchSetup"), &ArenaMenuLayout::BuildSetup);
+    Generate(ReplayMenuClass, TEXT("WBP_ReplayLibrary"), &ArenaMenuLayout::BuildReplayLibrary);
+    Generate(ReplayEntryClass, TEXT("WBP_ReplayEntry"), &ArenaMenuLayout::BuildLibraryEntry);
+    Generate(MapMenuClass, TEXT("WBP_MapLibrary"), &ArenaMenuLayout::BuildMapLibrary);
+    Generate(MapEntryClass, TEXT("WBP_MapEntry"), &ArenaMenuLayout::BuildLibraryEntry);
+    Generate(SandboxMenuClass, TEXT("WBP_Sandbox"), &ArenaMenuLayout::BuildSandbox);
+    Generate(MatchControlsClass, TEXT("WBP_MatchControls"), &ArenaMenuLayout::BuildMatchControls);
+    Generate(PauseMenuClass, TEXT("WBP_PauseMenu"), &ArenaMenuLayout::BuildPause);
+    Generate(MatchResultMenuClass, TEXT("WBP_MatchResult"), &ArenaMenuLayout::BuildResult);
     MarkPackageDirty();
 #endif
 }

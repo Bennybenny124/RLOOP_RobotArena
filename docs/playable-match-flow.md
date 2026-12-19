@@ -3,42 +3,47 @@
 ## Run the native fallback
 
 1. Build the Development Editor target with the editor closed (new reflected classes and UMG module dependency require a full build rather than relying on Live Coding).
-2. Open Content/Arena.umap. Select its BP_Arena actor. In Arena Menu enable Enable Game Menus; leave Main Menu Class, Match Setup Menu Class and Match Result Menu Class unset to use the native fallback layout. Keep Local PvP enabled for automatic advancement. Retain the existing visual theme and camera settings.
+2. Open Content/Arena.umap. Select its BP_Arena actor. In Arena Menu enable Enable Game Menus; leave all Arena Menu class slots unset to use the native fallback layouts. Keep Local PvP enabled for automatic advancement. Retain the existing visual theme and camera settings.
 3. Play in Editor or Standalone. Start Game opens setup; Manage Replays and Manage Maps open their native libraries (see [map library](map-library.md) and [replay guide](ue5-replay.md)); + New Map opens the fixed overhead 3D sandbox. Exit Game uses QuitGame (in PIE it ends the play session).
-4. Choose a catalog map, mode and two different roles. PvP = both keyboard, PvC = Player0 keyboard and Player1 computer, CvC = both computer. Teacher selection is role-derived; computer slots also support compatible AI models. Start Match initializes the selected map and inline abilities, hides the menus and runs a three-second countdown. A native countdown indicator is provided (disable Arena Menu > Show Native Countdown if the BP HUD already displays it).
+4. Choose a catalog map, mode and two different roles. PvP = both keyboard, PvC = Player0 keyboard and Player1 computer, CvC = both computer. Teacher selection is role-derived; computer slots also support compatible AI models. Start initializes the selected map and inline abilities, hides the menus and runs a three-second countdown. A native countdown indicator is provided (disable Arena Menu > Show Native Countdown if the BP HUD already displays it).
 
 ## Generate editable Widget Blueprints (recommended)
 
 1. Stop PIE, select the placed BP_Arena in Arena.umap, and expand Arena Menu in Details.
-2. Click Generate Menu Widget Blueprints. This editor-only action creates starter assets under /Game/UI/Generated: WBP_MainMenu, WBP_MatchSetup, WBP_MatchResult and WBP_PauseMenu. Each contains actual editable Designer controls with the required names, types and Is Variable flags. The runtime fallback uses the same layout builders.
-3. Compatible generated classes are assigned to empty menu class slots on the selected actor. Existing assets and existing assigned classes are not overwritten. If a class was already assigned, keep it or manually choose the generated alternative. Use Save All to persist the new assets and actor settings.
-4. Open the assets in Designer and change layout, styling or captions without renaming bound controls. No event wiring is necessary. If creation or compilation fails, inspect Output Log and Compiler Results. The generator does not run during PIE or packaged play. Existing native fallback remains available by leaving the corresponding class unset.
+2. Click **Generate Menu Widget Blueprints**. The editor builds ten editable WBP assets under `/Game/UI/Generated/Polish`. The separate folder preserves earlier generated and hand-edited layouts.
+3. The selected actor gets compatible generated classes in its empty class slots. Existing classes and assets stay intact. For a previously configured actor, switch the desired slots to the new assets in **Arena Menu**, particularly Main Menu Class and Match Setup Menu Class. Use Save All to persist the assets and actor settings.
+4. In Designer, move or style the controls and change static captions. Keep bound names and types as listed below, with Is Variable enabled. C++ connects their events. Avoid duplicate Event Graph handlers. To diagnose generation failures check Output Log and Compiler Results.
 
-### Manual alternative / binding reference
+### Templates and bindings
 
-Create Widget Blueprints via Pick Parent Class (All Classes if necessary). Choose ArenaMainMenu, ArenaMatchSetupMenu, ArenaMatchResultMenu or ArenaPauseMenu respectively. In Designer, give controls the following exact names (mark Is Variable). Required BindWidget controls must exist with compatible types; no graph bindings are needed.
-
-| Parent | Type | Widget name |
+| WBP suffix | Native parent | Bound controls |
 | --- | --- | --- |
-| ArenaMainMenu | Button | StartGameButton |
-| ArenaMainMenu | Button | ManageReplaysButton |
-| ArenaMainMenu | Button | ManageMapsButton |
-| ArenaMainMenu | Button | ExitGameButton |
-| ArenaMatchSetupMenu | ComboBox (String) | ModeComboBox |
-| ArenaMatchSetupMenu | ComboBox (String) | Player0RoleComboBox |
-| ArenaMatchSetupMenu | ComboBox (String) | Player1RoleComboBox |
-| ArenaMatchSetupMenu | Button | StartMatchButton |
-| ArenaMatchSetupMenu | Button | BackButton |
-| ArenaMatchSetupMenu | TextBlock (optional) | ErrorText |
-| ArenaMatchSetupMenu | TextBlock (optional) | Player0ControllerText |
-| ArenaMatchSetupMenu | TextBlock (optional) | Player1ControllerText |
-| ArenaMatchResultMenu | TextBlock | ResultText |
-| ArenaMatchResultMenu | Button | RestartButton |
-| ArenaMatchResultMenu | Button | ExitMatchButton |
-| ArenaPauseMenu | Button | ContinueButton |
-| ArenaPauseMenu | Button | QuitButton |
+| MainMenu | ArenaMainMenu | StartGameButton, ManageReplaysButton, ManageMapsButton, ExitGameButton |
+| MatchSetup | ArenaMatchSetupMenu | Four selectors below, Player0ComputerComboBox, Player1ComputerComboBox, RecordMatchCheckBox, StartMatchButton, BackButton |
+| ReplayLibrary | ArenaReplayMenu | Entries, Status, WatchButton, DeleteButton, ConfirmDeleteButton, RefreshButton, BackButton |
+| MapLibrary | ArenaMapMenu | Entries, Details, Status, NewMapButton, DeleteButton, ConfirmDeleteButton, RefreshButton, BackButton |
+| ReplayEntry and MapEntry | ArenaLibraryEntry | EntryButton, Thumbnail, EntryText |
+| Sandbox | ArenaSandboxMenu | MapName, Width, Height, Tool, RandomCount, Summary, Status, ResizeButton, ApplyRandomButton, SaveButton, CancelButton |
+| MatchControls | ArenaMatchControls | Countdown. The static Hint is editable in Designer. |
+| PauseMenu | ArenaPauseMenu | ContinueButton, QuitButton |
+| MatchResult | ArenaMatchResultMenu | ResultText, RestartButton, ExitMatchButton |
 
-Set button captions by placing Text children; C++ populates dropdown options, validates selection, disables Start on duplicate roles, manages menu visibility, disables placeholders and wires click handlers. Do not add duplicate OnClicked or OnSelectionChanged graph handlers. In the placed BP_Arena (or Class Defaults) assign Arena Menu > Main Menu Class, Match Setup Menu Class, Match Result Menu Class and Pause Menu Class to your Widget Blueprints. Do not manually create/add the same widgets to the viewport. AArena retains the widgets for the session, so returning to setup preserves selection. The floor remains level-owned. Custom setup layouts are used normally, with no camera-dependent placement requirement. Only the sandbox uses a safe-area calculation.
+Each setup selector has three independently editable controls in a horizontal row.
+
+| Field | Previous button | Value TextBlock | Next button |
+| --- | --- | --- | --- |
+| Map | MapPrevButton | MapValueText | MapNextButton |
+| Game Mode | ModePrevButton | ModeValueText | ModeNextButton |
+| First role | Player0RolePrevButton | Player0RoleValueText | Player0RoleNextButton |
+| Second role | Player1RolePrevButton | Player1RoleValueText | Player1RoleNextButton |
+
+Selectors wrap in both directions. Map shows the name only and remembers the ID. With fewer than two maps the map arrows are disabled. The four complete selectors are needed at runtime. Older setup assets without them use the native setup until the new class is assigned. Computer controls remain optional ComboBoxString widgets, shown only for computer slots. RecordMatchCheckBox is optional and defaults to checked. Invalid setup choices such as duplicate roles or missing AI disable Start. The setup has no separate status or error labels. Catalog, preview and start failures go to Output Log.
+
+Entries is an empty VerticalBox inside the library ScrollBox. C++ inserts one row per record using Replay Entry Class or Map Entry Class on the actor. EntryText is a multiline TextBlock and Thumbnail is a SizeBox that receives the generated geometry thumbnail. Map Details shows the selection. The replay library has no separate filename line below the list. Keep the NewMapButton outside Entries so it survives refreshes.
+
+In Sandbox, MapName and RandomCount are EditableTextBox controls. Width, Height and Tool are ComboBoxString controls. Keep HitSurface aligned with the left 70% of the viewport for the projected grid and mouse input. The resize confirmation uses the first TextBlock child of ResizeButton. All other names ending in Button use Button, and dynamic text uses TextBlock.
+
+Each class slot can be left empty for the corresponding native fallback. AArena owns the menu instances and retains the setup selections. The floor stays level-owned. Setup has no camera-dependent placement requirement.
 
 ## Blueprint HUD and terminal navigation
 
@@ -52,7 +57,7 @@ Use a BP HUD or existing BP_Arena to create your own gameplay HP/time widget. AA
 - RestartMatch(): result button (or existing R key) restarts last successfully captured setup, including new random boxes when configured, and runs countdown again.
 - ExitMatchToSetup(): result/error button stops match and returns to the retained setup; it does not exit the application. Do not invoke lifecycle mutation from OnMatchStateChanged or other Arena lifecycle callbacks. Button clicks after callbacks are safe.
 
-The terminal state leaves the scene/snapshot available and automatically displays Player 0 Wins / Player 1 Wins / Draw, Restart and Exit Match above the gameplay HUD, and enables the cursor using Game And UI input mode. The result menu is hidden on restart or exit; R remains supported. Restart uses the captured setup; Exit Match returns to the setup with previous selections. The menu uses UI Only; live play uses Game Only. Production camera permissions and pause UI are implemented (see below). Recording, map/replay libraries and learned models are integrated separately; see their current guides. Add optional ComboBoxString MapComboBox to custom setup WBP assets (vertical-panel fallback or native setup if absent). Legacy debug can be restored by disabling Enable Game Menus; direct StartMatch/StartMatchWithConfig remain immediate.
+The terminal state leaves the scene/snapshot available and automatically displays Player 0 Wins / Player 1 Wins / Draw, Restart and Exit Match above the gameplay HUD, and enables the cursor using Game And UI input mode. The result menu is hidden on restart or exit; R remains supported. Restart uses the captured setup; Exit Match returns to the setup with previous selections. The menu uses UI Only; live play uses Game Only. Production camera permissions and pause UI are implemented (see below). Recording, map/replay libraries and learned models are integrated separately; see their current guides. Legacy debug can be restored by disabling Enable Game Menus; direct StartMatch/StartMatchWithConfig remain immediate.
 
 ## Production camera, setup preview and pause
 
@@ -141,7 +146,8 @@ stray pawns. Debug mode uses a level-authored perspective camera; Arena does not
 - Preview: switch maps and roles, check no random boxes, same-size maps retain the camera, size changes follow the authored dolly rule; Back restores the first built-in background.
 - Camera: verify all non-sandbox managed views are perspective; edit menu actor/transform, match transform/FOV/response; P pause and Continue/Quit; check fixed view before human resume countdown, unchanged tick/HP, CvC/replay retain view. Inspect World Outliner and possession on repeated pause/continue and quit: no flying pawn in fixed states; exactly one hidden DefaultPawn in free states.
 - Result: terminal snapshot remains available; result menu appears automatically with correct winner/draw. Restart button and R reset and count down; Exit Match clears scene and preserves choices. Start another match and verify no duplicate menus.
-- Generator: create four assets with one click, check Designer names and class assignments, Save All, reopen and test. Click again and confirm no existing layout/class is overwritten.
+- Generate all ten assets. Check Designer bindings and assignments, save, reopen, and generate again to confirm existing edits survive. Test native classes and generated templates. Verify both library entry classes, selection after refresh, delete confirmation, and sandbox resizing.
+- Cycle every selector in both directions, including wraparound. Test a single map, two maps with the same displayed name, and a deleted selected map. Verify that invalid combinations disable Start without in-panel messages. Confirm the replay library shows no extra selection line.
 - Debug: disable menus, auto-start and existing keyboard/controller/debug controls continue to work.
 - Run Unreal Editor automation `RLOOP.Arena.MenuLayout`, `RLOOP.Arena.ProductionMatchSetup`, `RLOOP.Arena.ProductionCountdown`, `RLOOP.Arena.MatchCameraFrame`, `RLOOP.Arena.MatchLifecycle` and `RLOOP.Arena.BlueprintPresentationAPI`. Headless Core is unchanged. Actual UMG rendering and packaged runtime should be tested locally.
 

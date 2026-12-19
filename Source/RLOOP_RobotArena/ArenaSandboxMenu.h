@@ -12,7 +12,7 @@ class UButton;
 
 // The left region captures editor mouse input; the right panel owns UI input.
 // All edits operate on a draft, never on the current Core match.
-UCLASS()
+UCLASS(Blueprintable)
 class RLOOP_ROBOTARENA_API UArenaSandboxMenu : public UUserWidget
 {
     GENERATED_BODY()
@@ -21,6 +21,7 @@ public:
     void RefreshPreview();
 protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;
+    virtual void NativeConstruct() override;
     virtual FReply NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override;
     virtual FReply NativeOnMouseButtonUp(const FGeometry& Geometry, const FPointerEvent& Event) override;
     virtual FReply NativeOnMouseMove(const FGeometry& Geometry, const FPointerEvent& Event) override;
@@ -32,23 +33,30 @@ private:
     enum class ETool : uint8 { Fixed, Movable, Spawn0, Spawn1, Erase };
     UPROPERTY(Transient)
     TObjectPtr<AArena> Arena;
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UComboBoxString> Width;
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UComboBoxString> Height;
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UComboBoxString> Tool;
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UEditableTextBox> MapName;
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UEditableTextBox> RandomCount;
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UTextBlock> Status;
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UTextBlock> Summary;
-    UPROPERTY(Transient)
+    UPROPERTY(meta = (BindWidget))
     TObjectPtr<UButton> ResizeButton;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> ApplyRandomButton;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> SaveButton;
+    UPROPERTY(meta = (BindWidget))
+    TObjectPtr<UButton> CancelButton;
 
+    FText ResizeCaption;
     FArenaSandboxDraft Draft;
     bool bDragging = false;
     bool bHoverValid = false;

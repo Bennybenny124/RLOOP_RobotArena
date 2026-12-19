@@ -24,7 +24,8 @@ bool AArena::OpenSandbox(FString& Error)
         return false;
     }
 
-    auto* Menu = CreateWidget<UArenaSandboxMenu>(PC, UArenaSandboxMenu::StaticClass());
+    UClass* MenuClass = SandboxMenuClass ? SandboxMenuClass.Get() : UArenaSandboxMenu::StaticClass();
+    auto* Menu = CreateWidget<UArenaSandboxMenu>(PC, MenuClass);
     if (!IsValid(Menu))
     {
         Error = TEXT("Cannot create sandbox menu");

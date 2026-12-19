@@ -59,10 +59,10 @@ Recording captures that ID and the original Core digest; Watch resolves the
 header's ID rather than the last selected map, verifies digest/config/actions,
 and uses the existing match lifecycle. Replay rows use the same thumbnail
 helper only for exact ID/digest matches. Map load errors do not silently fall
-back to inline geometry. Existing custom WBP setup assets can bind optional
-MapComboBox; a vertical parent of StartMatchButton can receive the fallback
-combo, otherwise the entire native setup menu is used until the asset is
-updated.
+back to inline geometry. The map selector shows the name between two arrow buttons. After a catalog
+refresh, selection follows the stable ID even when two maps share a name.
+See the [setup and library binding guide](playable-match-flow.md) for
+custom WBP layouts and the native fallback.
 
 Map validation and the single-file rewrite both use Core's existing hash;
 the emitted JSON is reread before replacement to reject precision loss.
