@@ -10,6 +10,42 @@
       "decisions": 5000000,
       "git_commit": "0cd75db0c8c85d52d7703cff9045b80f209e7bcd"
     },
+    "ranged_vs_tank_v11": {
+      "repo": "ycchiu226/rloop-robotarena-agents",
+      "revision": "483c1dae3afd9836e9ec3b7d8c12b1f6c55ec98b",
+      "path": "ranged_vs_tank/ranged_vs_tank_v11/best.pt",
+      "sha256": "ee262d457e7734fcdb976e26d3f8d45827e5b554dd1fa8cd1238125fb985ff2d",
+      "matchup": "ranged_vs_tank",
+      "decisions": 11100032,
+      "git_commit": "b3bc374b5885506e6e50683801a87a133e0e759b"
+    },
+    "ranged_vs_tank_v12": {
+      "repo": "ycchiu226/rloop-robotarena-agents",
+      "revision": "d1e93a217be4d28754b7eae4ea7f6f5f9e0a8b72",
+      "path": "ranged_vs_tank/ranged_vs_tank_v12/best.pt",
+      "sha256": "3e4068e17af1ec1624403c08bbb480db0959f7d6623df0a93ce59b827c39c9c5",
+      "matchup": "ranged_vs_tank",
+      "decisions": 5000000,
+      "git_commit": "b3bc374b5885506e6e50683801a87a133e0e759b"
+    },
+    "ranged_vs_tank_v13": {
+      "repo": "ycchiu226/rloop-robotarena-agents",
+      "revision": "fc9ca48728994c8bfc4289c38ae0fce7f3079d21",
+      "path": "ranged_vs_tank/ranged_vs_tank_v13/best.pt",
+      "sha256": "0e5c50ec7c392acf6b9204c435fc5e3c2c0358715fcb8cf5babafef92db97ea1",
+      "matchup": "ranged_vs_tank",
+      "decisions": 4100032,
+      "git_commit": "b3bc374b5885506e6e50683801a87a133e0e759b"
+    },
+    "ranged_vs_tank_v14": {
+      "repo": "ycchiu226/rloop-robotarena-agents",
+      "revision": "31b9bd2e870947d2a5857ee8e5efe854beb1377d",
+      "path": "ranged_vs_tank/ranged_vs_tank_v14/best.pt",
+      "sha256": "40a815ec9c6d66330c33945ab0029765495e0f6ef3e929fedb0a6dcdb8112ccb",
+      "matchup": "ranged_vs_tank",
+      "decisions": 3900032,
+      "git_commit": "b3bc374b5885506e6e50683801a87a133e0e759b"
+    },
     "ranged_vs_tank_v2": {
       "repo": "ycchiu226/rloop-robotarena-agents",
       "revision": "ef41412600b085a109b57c983fb97736696716de",
@@ -36,6 +72,42 @@
       "matchup": "tank_vs_ranged",
       "decisions": 5000000,
       "git_commit": "44cb1a09be553d166196884a107fa8aa9cbda04f"
+    },
+    "tank_vs_ranged_v11": {
+      "repo": "ycchiu226/rloop-robotarena-agents",
+      "revision": "f66da87c8a2e4487a93968e00c727e6a5c2ceffe",
+      "path": "tank_vs_ranged/tank_vs_ranged_v11/best.pt",
+      "sha256": "ba2f1e0a5d4fa58f97e9811df0fca5e39331b693ccbfcb2122d4e7da5495c1f2",
+      "matchup": "tank_vs_ranged",
+      "decisions": 5900032,
+      "git_commit": "b3bc374b5885506e6e50683801a87a133e0e759b"
+    },
+    "tank_vs_ranged_v12": {
+      "repo": "ycchiu226/rloop-robotarena-agents",
+      "revision": "347ccdc880e7a8ccc7c3e5c6d0829fe6916686db",
+      "path": "tank_vs_ranged/tank_vs_ranged_v12/best.pt",
+      "sha256": "a0e21c1ec3b15969ca06574fa583f0b47c1d72a01a6bf646eb672ff86c44faee",
+      "matchup": "tank_vs_ranged",
+      "decisions": 4900032,
+      "git_commit": "b3bc374b5885506e6e50683801a87a133e0e759b"
+    },
+    "tank_vs_ranged_v13": {
+      "repo": "ycchiu226/rloop-robotarena-agents",
+      "revision": "9cc133968d7e62a11d63b4222dd1f04b1377af22",
+      "path": "tank_vs_ranged/tank_vs_ranged_v13/best.pt",
+      "sha256": "034a73e31c3b5b1a072f563bbc5ca1f0056771f0bffed839f15b7810f69e1634",
+      "matchup": "tank_vs_ranged",
+      "decisions": 4800000,
+      "git_commit": "b3bc374b5885506e6e50683801a87a133e0e759b"
+    },
+    "tank_vs_ranged_v14": {
+      "repo": "ycchiu226/rloop-robotarena-agents",
+      "revision": "94aea86d12e06c229ddf6029fe9e1fe0200a46f0",
+      "path": "tank_vs_ranged/tank_vs_ranged_v14/best.pt",
+      "sha256": "9bdb90b0f243aa24a0356b5c352edc7801e4a500fb32a600e7ff79dacad3c5fc",
+      "matchup": "tank_vs_ranged",
+      "decisions": 4900032,
+      "git_commit": "b3bc374b5885506e6e50683801a87a133e0e759b"
     },
     "tank_vs_ranged_v2": {
       "repo": "ycchiu226/rloop-robotarena-agents",
