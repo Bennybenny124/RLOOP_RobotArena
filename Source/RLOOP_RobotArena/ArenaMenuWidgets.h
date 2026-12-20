@@ -119,6 +119,23 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<AArena> Arena;
 
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText PvPCaption = FText::FromString(TEXT("PvP"));
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText PvCCaption = FText::FromString(TEXT("PvC"));
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText CvCCaption = FText::FromString(TEXT("CvC"));
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText TankCaption = FText::FromString(TEXT("Tank"));
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText ScoutCaption = FText::FromString(TEXT("Scout"));
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText RangedCaption = FText::FromString(TEXT("Ranged"));
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText TeacherCaption = FText::FromString(TEXT("Teacher"));
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText LatestAICaption = FText::FromString(TEXT("AI (Latest)"));
+
     FArenaMatchSetup Selection;
     TArray<FArenaMapEntry> Maps;
     int32 MapIndex = INDEX_NONE;
@@ -171,6 +188,16 @@ protected:
     UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Menu")
     TObjectPtr<UTextBlock> ResultText;
 
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Menu")
+    TObjectPtr<UTextBlock> ReplaySaveText;
+
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText PlayerOneWins = FText::FromString(TEXT("Player 1 Wins"));
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText PlayerTwoWins = FText::FromString(TEXT("Player 2 Wins"));
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText DrawCaption = FText::FromString(TEXT("Draw"));
+
     UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Menu")
     TObjectPtr<UButton> RestartButton;
 
@@ -184,6 +211,10 @@ protected:
 private:
     UPROPERTY(Transient)
     TObjectPtr<AArena> Arena;
+
+    FText SavedCaption;
+    FText DefaultResult;
+    bool bCapturedCaptions = false;
 
     UFUNCTION()
     void HandleRestart();
@@ -202,23 +233,39 @@ class RLOOP_ROBOTARENA_API UArenaLibraryEntry : public UUserWidget
 {
     GENERATED_BODY()
 public:
-    void Configure(const FString& InKey, const FString& InText, const FArenaMapConfig* InMap);
+    void Configure(const FString& InKey, const FString& InText, const FString& InDetail,
+                   const FArenaMapConfig* InMap);
     FOnArenaEntrySelected OnSelected;
 protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;
     virtual void NativeConstruct() override;
 private:
-    UPROPERTY(meta = (BindWidget))
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UButton> EntryButton;
-    UPROPERTY(meta = (BindWidget))
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<USizeBox> Thumbnail;
-    UPROPERTY(meta = (BindWidget))
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UTextBlock> EntryText;
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidgetOptional, AllowPrivateAccess = "true"))
+    TObjectPtr<UTextBlock> EntryDetailText;
     FString Key;
     FString Description;
+    FString Detail;
     TOptional<FArenaMapConfig> Preview;
     UFUNCTION()
     void HandleSelect();
+};
+
+// A second click must refer to the exact same file or map. The caption
+// is presentation only and may be edited or translated in the WBP.
+struct FArenaDeleteConfirmation
+{
+    bool Click(const FString& Key, UTextBlock* Label, const FText& Confirmation);
+    void Cancel(UTextBlock* Label);
+
+private:
+    FString PendingKey;
+    FText OriginalCaption;
 };
 
 UCLASS(Blueprintable)
@@ -241,20 +288,28 @@ private:
     TObjectPtr<AArena> Arena;
     UPROPERTY(Transient)
     TSubclassOf<UArenaLibraryEntry> EntryClass;
-    UPROPERTY(meta = (BindWidget))
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UVerticalBox> Entries;
-    UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UTextBlock> Status;
-    UPROPERTY(meta = (BindWidget))
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UButton> WatchButton;
-    UPROPERTY(meta = (BindWidget))
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UButton> DeleteButton;
-    UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UButton> ConfirmDeleteButton;
-    UPROPERTY(meta = (BindWidget))
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidgetOptional, AllowPrivateAccess = "true"))
+    TObjectPtr<UTextBlock> DeleteButtonText;
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText ConfirmDeleteCaption = FText::FromString(TEXT("confirm deletion"));
+    FArenaDeleteConfirmation DeleteConfirmation;
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UButton> RefreshButton;
-    UPROPERTY(meta = (BindWidget))
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UButton> BackButton;
+
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText PlayerOneWins = FText::FromString(TEXT("Player 1 wins"));
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText PlayerTwoWins = FText::FromString(TEXT("Player2 wins"));
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText DrawCaption = FText::FromString(TEXT("Draw"));
 
     TArray<FArenaReplayEntry> Catalog;
     FString SelectedFilename;
@@ -263,8 +318,6 @@ private:
     void HandleWatch();
     UFUNCTION()
     void HandleDelete();
-    UFUNCTION()
-    void HandleConfirmDelete();
     UFUNCTION()
     void HandleBack();
     UFUNCTION()
@@ -292,23 +345,25 @@ private:
     TObjectPtr<AArena> Arena;
     UPROPERTY(Transient)
     TSubclassOf<UArenaLibraryEntry> EntryClass;
-    UPROPERTY(meta = (BindWidget))
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UVerticalBox> Entries;
-    UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UTextBlock> Status;
-    UPROPERTY(meta = (BindWidget))
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UTextBlock> Details;
-    UPROPERTY(meta = (BindWidget))
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UButton> NewMapButton;
-    UPROPERTY(meta = (BindWidget))
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UButton> DeleteButton;
-    UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UButton> ConfirmDeleteButton;
-    UPROPERTY(meta = (BindWidget))
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidgetOptional, AllowPrivateAccess = "true"))
+    TObjectPtr<UTextBlock> DeleteButtonText;
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText ConfirmDeleteCaption = FText::FromString(TEXT("confirm deletion"));
+    FArenaDeleteConfirmation DeleteConfirmation;
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UButton> RefreshButton;
-    UPROPERTY(meta = (BindWidget))
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UButton> BackButton;
 
+    FText EmptyDetails;
     TArray<FArenaMapEntry> Catalog;
     FString SelectedId;
     UFUNCTION()
@@ -317,27 +372,17 @@ private:
     UFUNCTION()
     void HandleDelete();
     UFUNCTION()
-    void HandleConfirmDelete();
-    UFUNCTION()
     void HandleBack();
     UFUNCTION()
     void HandleRefresh();
 };
 
+// Intentionally empty. Existing HUD Blueprints can reparent without any
+// required widgets, variables, or graph events.
 UCLASS(Blueprintable)
-class RLOOP_ROBOTARENA_API UArenaMatchControls : public UUserWidget
+class RLOOP_ROBOTARENA_API UArenaHUD : public UUserWidget
 {
     GENERATED_BODY()
-public:
-    void SetArena(AArena* InArena) { Arena = InArena; }
-    void Refresh(bool bShowCountdown);
-protected:
-    virtual TSharedRef<SWidget> RebuildWidget() override;
-private:
-    UPROPERTY(Transient)
-    TObjectPtr<AArena> Arena;
-    UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UTextBlock> Countdown;
 };
 
 UCLASS(Blueprintable)

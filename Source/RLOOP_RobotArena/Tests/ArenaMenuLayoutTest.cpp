@@ -74,14 +74,56 @@ bool FArenaMenuLayoutTest::RunTest(const FString&)
 
     auto* Replay = Build(UArenaReplayMenu::StaticClass(), &ArenaMenuLayout::BuildReplayLibrary);
     TestNull(TEXT("No replay details line"), Replay->FindWidget(TEXT("Details")));
-    TestNotNull(TEXT("Replay status retained"), Replay->FindWidget(TEXT("Status")));
     auto* Maps = Build(UArenaMapMenu::StaticClass(), &ArenaMenuLayout::BuildMapLibrary);
     TestNotNull(TEXT("Map details retained"), Maps->FindWidget(TEXT("Details")));
-    Build(UArenaLibraryEntry::StaticClass(), &ArenaMenuLayout::BuildLibraryEntry);
-    Build(UArenaSandboxMenu::StaticClass(), &ArenaMenuLayout::BuildSandbox);
-    Build(UArenaMatchControls::StaticClass(), &ArenaMenuLayout::BuildMatchControls);
-    Build(UArenaMatchResultMenu::StaticClass(), &ArenaMenuLayout::BuildResult);
+    for (auto* Library : {Replay, Maps})
+    {
+        TestNull(TEXT("No library status"), Library->FindWidget(TEXT("Status")));
+        TestNull(TEXT("No second delete button"), Library->FindWidget(TEXT("ConfirmDeleteButton")));
+        auto* Delete = Cast<UButton>(Library->FindWidget(TEXT("DeleteButton")));
+        if (TestNotNull(TEXT("Delete"), Delete))
+            TestTrue(TEXT("Editable confirmation label"), Delete->GetChildAt(0) == Library->FindWidget(TEXT("DeleteButtonText")));
+    }
+    auto* Entry = Build(UArenaLibraryEntry::StaticClass(), &ArenaMenuLayout::BuildLibraryEntry);
+    TestNotNull(TEXT("Independent row detail"), Entry->FindWidget(TEXT("EntryDetailText")));
+    auto* Sandbox = Build(UArenaSandboxMenu::StaticClass(), &ArenaMenuLayout::BuildSandbox);
+    TestNull(TEXT("No draft summary"), Sandbox->FindWidget(TEXT("Summary")));
+    const auto CheckText = [this](UWidgetTree* Tree, const TCHAR* Name, const TCHAR* Expected)
+    {
+        auto* Label = Cast<UTextBlock>(Tree->FindWidget(FName(Name)));
+        if (TestNotNull(Name, Label)) TestEqual(Name, Label->GetText().ToString(), FString(Expected));
+    };
+    CheckText(Sandbox, TEXT("TitleText"), TEXT("NEW MAP"));
+    CheckText(Sandbox, TEXT("ResizeButtonText"), TEXT("Apply size"));
+    CheckText(Sandbox, TEXT("RandomLabel"), TEXT("Random Boxes (Not Previewed)"));
+    auto* HUD = NewObject<UWidgetTree>();
+    ArenaMenuLayout::BuildHUD(*HUD);
+    TestTrue(TEXT("HUD leaves hierarchy to Blueprint"), HUD->RootWidget == nullptr);
+    auto* Result = Build(UArenaMatchResultMenu::StaticClass(), &ArenaMenuLayout::BuildResult);
+    CheckText(Result, TEXT("ReplaySaveText"), TEXT("Replay Saved"));
     Build(UArenaPauseMenu::StaticClass(), &ArenaMenuLayout::BuildPause);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaDeleteConfirmationTest, "RLOOP.Arena.DeleteConfirmation",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FArenaDeleteConfirmationTest::RunTest(const FString&)
+{
+    FArenaDeleteConfirmation Confirmation;
+    auto* Label = NewObject<UTextBlock>();
+    Label->SetText(FText::FromString(TEXT("Remove")));
+    const FText Confirm = FText::FromString(TEXT("confirm deletion"));
+    TestFalse(TEXT("First click only arms"), Confirmation.Click(TEXT("Map"), Label, Confirm));
+    TestEqual(TEXT("Same label changes"), Label->GetText().ToString(), Confirm.ToString());
+    TestFalse(TEXT("Different case is a different record"), Confirmation.Click(TEXT("map"), Label, Confirm));
+    TestTrue(TEXT("Second click on same item"), Confirmation.Click(TEXT("map"), Label, Confirm));
+    TestEqual(TEXT("Restores Designer caption"), Label->GetText().ToString(), FString(TEXT("Remove")));
+    TestFalse(TEXT("Confirmation consumed"), Confirmation.Click(TEXT("map"), Label, Confirm));
+    Confirmation.Cancel(Label);
+    TestFalse(TEXT("Refresh or selection cancels"), Confirmation.Click(TEXT("map"), Label, Confirm));
+    TestFalse(TEXT("Missing label cannot confirm"), Confirmation.Click(TEXT("map"), nullptr, Confirm));
+    TestFalse(TEXT("Missing key cannot confirm"), Confirmation.Click(FString(), Label, Confirm));
     return true;
 }
 #endif

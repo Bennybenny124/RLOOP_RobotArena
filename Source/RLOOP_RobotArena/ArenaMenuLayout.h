@@ -17,7 +17,7 @@ namespace ArenaMenuLayout
     void BuildMapLibrary(UWidgetTree& Tree);
     void BuildLibraryEntry(UWidgetTree& Tree);
     void BuildSandbox(UWidgetTree& Tree);
-    void BuildMatchControls(UWidgetTree& Tree);
+    void BuildHUD(UWidgetTree& Tree);
     void BuildResult(UWidgetTree& Tree);
     void BuildPause(UWidgetTree& Tree);
 }

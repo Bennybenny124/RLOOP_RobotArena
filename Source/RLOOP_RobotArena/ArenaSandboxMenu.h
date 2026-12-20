@@ -33,28 +33,41 @@ private:
     enum class ETool : uint8 { Fixed, Movable, Spawn0, Spawn1, Erase };
     UPROPERTY(Transient)
     TObjectPtr<AArena> Arena;
-    UPROPERTY(meta = (BindWidget))
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UComboBoxString> Width;
-    UPROPERTY(meta = (BindWidget))
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UComboBoxString> Height;
-    UPROPERTY(meta = (BindWidget))
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UComboBoxString> Tool;
-    UPROPERTY(meta = (BindWidget))
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UEditableTextBox> MapName;
-    UPROPERTY(meta = (BindWidget))
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UEditableTextBox> RandomCount;
-    UPROPERTY(meta = (BindWidget))
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UTextBlock> Status;
-    UPROPERTY(meta = (BindWidget))
-    TObjectPtr<UTextBlock> Summary;
-    UPROPERTY(meta = (BindWidget))
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidgetOptional, AllowPrivateAccess = "true"))
+    TObjectPtr<UTextBlock> ResizeButtonText;
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UButton> ResizeButton;
-    UPROPERTY(meta = (BindWidget))
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UButton> ApplyRandomButton;
-    UPROPERTY(meta = (BindWidget))
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UButton> SaveButton;
-    UPROPERTY(meta = (BindWidget))
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UButton> CancelButton;
+
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText ClearResizeCaption = FText::FromString(TEXT("Clear + Resize"));
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText FixedCoverCaption = FText::FromString(TEXT("Fixed Cover"));
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText MovableBoxCaption = FText::FromString(TEXT("Movable Box"));
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText SpawnOneCaption = FText::FromString(TEXT("P1 Spawn"));
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText SpawnTwoCaption = FText::FromString(TEXT("P2 Spawn"));
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText EraserCaption = FText::FromString(TEXT("Eraser"));
 
     FText ResizeCaption;
     FArenaSandboxDraft Draft;
@@ -66,7 +79,6 @@ private:
     FIntPoint PendingResize = FIntPoint::ZeroValue;
     FString PreviewError;
     void SetStatus(const FString& Message);
-    void UpdateSummary();
     void CancelDrag();
     void ClearResizeConfirmation();
     bool Pick(const FGeometry& Geometry, const FPointerEvent& Event,

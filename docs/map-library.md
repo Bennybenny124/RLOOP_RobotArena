@@ -40,11 +40,14 @@ Git explicitly; do not commit local replay files or catalog temporary files.
 
 ## Native menus and replay integration
 
-Manage Maps opens a native scrollable library from the main menu, with map
-name/type, dimensions, random count and a walls/fixed-cover-only thumbnail.
-Selecting a row reveals Delete and its eligibility reason; actual deletion
-requires confirmation and a fresh repository/reference check. The trailing
-+ New Map slot opens the native sandbox editor. AArena's
+Manage Maps shows a scrollable list of names, dimensions in cm and thumbnails
+of walls and fixed cover. Only built-in names include a [Built-in] suffix.
+The selected map's Details includes any reason deletion is blocked. Click
+Delete once to change its label to `confirm deletion`. Click the same button
+again to confirm after a fresh repository and reference check. Selecting a
+row or refreshing cancels a pending deletion. The trailing + New Map button
+opens the NEW MAP sandbox.
+
 CreateMap accepts a complete draft and writes a new immutable entry. The active map and all
 built-in maps are protected. The repository itself scans ReplayV1 headers
 in Saved/Replays by ID, even if their geometry digest no longer matches.
@@ -86,16 +89,16 @@ No map stores a camera transform. The safe area is exclusive to Sandbox;
 other modes use authored perspective cameras or stock DefaultPawn navigation.
 See [match flow](playable-match-flow.md#production-camera-setup-preview-and-pause).
 
-- Apply size: 100 cm increments; if obstacles or moved spawns exist, press
-  Confirm clear + resize to clear them and reset spawn points.
-- Fixed cover: press and drag on the ground grid, release to commit one
-  rectangular Core obstacle (one 100 cm tile instance per selected cell).
-  Green/red outline shows candidate validity; releasing outside cancels.
-- Movable box: click a grid cell center; places one 80 cm box.
-- Spawn P0/P1: click a grid cell center; blue/red 50 cm markers.
-- Erase: click inside an authored obstacle to remove the entire obstacle.
+- Apply size uses 100 cm increments. If obstacles or moved spawns exist, press
+  Clear + Resize on the same button to clear them and reset spawn points.
+- Fixed Cover draws one rectangular Core obstacle per drag. Release on the
+  grid to commit a rectangle or outside it to cancel. The outline indicates
+  validity. Each selected cell gets one 100 cm tile instance.
+- Movable Box places one 80 cm box at the clicked cell center.
+- P1 Spawn and P2 Spawn move the blue and red 50 cm markers for slots 0 and 1.
+- Eraser removes the entire obstacle under the pointer.
   The perimeter is automatic and cannot be erased.
-- Random boxes: enter an integer and apply, or save to apply the value.
+- Random Boxes (Not Previewed) accepts an integer. Apply it or save the map.
   No randomly generated objects or seed during editing.
 - Save new map: validates geometry, count, grid, non-overlap, free area,
   name and applied size; writes a new GUID to the tracked JSON catalog.

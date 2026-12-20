@@ -123,8 +123,7 @@ void AArena::EndPlay(const EEndPlayReason::Type EndPlayReason)
     CloseSandboxSession(false);
     ClearSetupPreview();
     ClearProductionCamera();
-    if (MatchControls) MatchControls->RemoveFromParent();
-    MatchControls = nullptr;
+    ClearMatchHUD();
     if (PauseMenu) PauseMenu->RemoveFromParent();
     PauseMenu = nullptr;
     if (MainMenu) MainMenu->RemoveFromParent();
@@ -277,7 +276,6 @@ bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
     CapturedOriginalMap = OriginalMap ? *OriginalMap : rloop::MapConfig{};
     CapturedReplayMapId = MapId;
     Recorder = std::move(CandidateRecorder);
-    ReplaySaveMessage.Reset();
     for (std::size_t Index = 0; Index < Controllers.size(); ++Index)
     {
         switch (ControllerTypes[Index])
@@ -324,6 +322,9 @@ void AArena::ClearFrame()
 
 void AArena::InvalidateMatch()
 {
+    ClearMatchHUD();
+    ReplaySaveMessage.Reset();
+    bReplaySaved = false;
     Recorder.cancel();
     ClearProductionCamera();
     Presenter.Clear();
@@ -471,6 +472,7 @@ void AArena::FinishRecording()
     if (bMapStillValid && ArenaReplayRepository::Save(Replay, CapturedReplayMapId,
         CapturedOriginalMap, Filename, Error, ReplayDirectoryOverride))
     {
+        bReplaySaved = true;
         ReplaySaveMessage = FString(TEXT("Replay saved: ")) + Filename;
         UE_LOG(LogTemp, Display, TEXT("%s"), *ReplaySaveMessage);
     }
@@ -582,6 +584,9 @@ void AArena::NotifyLifecycle(EArenaMatchState PreviousState, bool bHadScene,
 #endif
         OnVisualSceneCleared(OldGeneration);
     }
+    // Give the existing BP presentation callbacks the new HUD, even on
+    // countdown-to-countdown restarts that emit no state change.
+    if (IsProductionMatch()) SyncMatchOverlays();
     if (bSceneCreated)
     {
 #if WITH_DEV_AUTOMATION_TESTS
@@ -807,7 +812,7 @@ void AArena::Tick(float DeltaTime)
         if (MatchState == EArenaMatchState::Paused) { ResumeMatch(); return; }
     }
     UpdateProductionCamera(DeltaTime);
-    SyncMatchControls();
+    SyncMatchOverlays();
     if (bEnableGameMenus && !bMenusInitialized && PC && MatchState == EArenaMatchState::Idle)
         OpenMainMenu();
 

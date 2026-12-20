@@ -14,14 +14,34 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
+#include "UObject/UnrealType.h"
 
 namespace
 {
+// Treat optional bindings as required on fresh templates too. They are
+// optional at runtime only to keep hand-authored legacy assets compatible.
+bool CheckMenuBindings(const FString& Name, UClass* Parent, UWidgetTree& Tree)
+{
+    bool bValid = true;
+    for (TFieldIterator<FObjectPropertyBase> It(Parent); It; ++It)
+    {
+        if (!It->HasMetaData(TEXT("BindWidget")) && !It->HasMetaData(TEXT("BindWidgetOptional"))) continue;
+        UWidget* Widget = Tree.FindWidget(It->GetFName());
+        if (!Widget || !Widget->IsA(It->PropertyClass) || !Widget->bIsVariable)
+        {
+            UE_LOG(LogTemp, Error, TEXT("%s needs a variable named %s of type %s"),
+                *Name, *It->GetName(), *It->PropertyClass->GetName());
+            bValid = false;
+        }
+    }
+    return bValid;
+}
+
 UClass* FindOrCreateMenuBlueprint(const FString& Name, UClass* Parent,
     void (*BuildLayout)(UWidgetTree&))
 {
-    // Keep the pre-stepper templates intact, including locally edited copies.
-    const FString Folder = TEXT("/Game/UI/Generated/Polish");
+    // Keep earlier templates and the hand-authored /Game/UI/WBP_HUD intact.
+    const FString Folder = TEXT("/Game/UI/Generated/PolishV2");
     const FString PackageName = Folder / Name;
     const FString ObjectPath = PackageName + TEXT(".") + Name;
 
@@ -29,9 +49,13 @@ UClass* FindOrCreateMenuBlueprint(const FString& Name, UClass* Parent,
     if (UObject* Existing = LoadObject<UObject>(nullptr, *ObjectPath, nullptr, LOAD_NoWarn))
     {
         auto* Blueprint = Cast<UWidgetBlueprint>(Existing);
-        if (Blueprint && Blueprint->GeneratedClass &&
+        if (Blueprint && Blueprint->WidgetTree && Blueprint->GeneratedClass &&
             Blueprint->GeneratedClass->IsChildOf(Parent) && Blueprint->Status != BS_Error)
+        {
+            // Re-running checks the edited tree without rewriting it.
+            if (!CheckMenuBindings(Name, Parent, *Blueprint->WidgetTree)) return nullptr;
             return Blueprint->GeneratedClass;
+        }
         UE_LOG(LogTemp, Warning, TEXT("Existing menu asset is incompatible; leaving unchanged: %s"), *ObjectPath);
         return nullptr;
     }
@@ -57,9 +81,23 @@ UClass* FindOrCreateMenuBlueprint(const FString& Name, UClass* Parent,
     Tree->Modify();
     // Factory settings may create an empty root. Only touch the newly created asset.
     if (UWidget* Root = Tree->RootWidget)
+    {
+        Blueprint->WidgetVariableNameToGuidMap.Remove(Root->GetFName());
         Tree->RemoveWidget(Root);
+    }
     Tree->RootWidget = nullptr;
     BuildLayout(*Tree);
+    // These widgets were not dragged in through the Designer. Register their
+    // identities before compiling so edits and graph references survive reload.
+    Tree->ForEachWidget([Blueprint](UWidget* Widget)
+    {
+        Widget->SetFlags(RF_Transactional);
+        const FName WidgetName = Widget->GetFName();
+        if (!Blueprint->WidgetVariableNameToGuidMap.Contains(WidgetName))
+            Blueprint->OnVariableAdded(WidgetName);
+    });
+    if (!CheckMenuBindings(Name, Parent, *Tree)) return nullptr;
+
     // The normal UMG compiler binds native properties by name/type.
     FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
     FKismetEditorUtilities::CompileBlueprint(Blueprint);
@@ -102,7 +140,7 @@ void AArena::GenerateMenuWidgetBlueprints()
     Generate(MapMenuClass, TEXT("WBP_MapLibrary"), &ArenaMenuLayout::BuildMapLibrary);
     Generate(MapEntryClass, TEXT("WBP_MapEntry"), &ArenaMenuLayout::BuildLibraryEntry);
     Generate(SandboxMenuClass, TEXT("WBP_Sandbox"), &ArenaMenuLayout::BuildSandbox);
-    Generate(MatchControlsClass, TEXT("WBP_MatchControls"), &ArenaMenuLayout::BuildMatchControls);
+    Generate(HUDClass, TEXT("WBP_HUD"), &ArenaMenuLayout::BuildHUD);
     Generate(PauseMenuClass, TEXT("WBP_PauseMenu"), &ArenaMenuLayout::BuildPause);
     Generate(MatchResultMenuClass, TEXT("WBP_MatchResult"), &ArenaMenuLayout::BuildResult);
     MarkPackageDirty();

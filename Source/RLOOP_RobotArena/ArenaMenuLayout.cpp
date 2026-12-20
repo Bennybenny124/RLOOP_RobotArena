@@ -60,10 +60,11 @@ UTextBlock* AddText(UWidgetTree& Tree, UVerticalBox& Panel, FName Name, const TC
     return Label;
 }
 
-UButton* AddButton(UWidgetTree& Tree, UVerticalBox& Panel, FName Name, const TCHAR* Text)
+UButton* AddButton(UWidgetTree& Tree, UVerticalBox& Panel, FName Name, const TCHAR* Text,
+    FName CaptionName = NAME_None)
 {
     auto* Button = AddControl<UButton>(Tree, Panel, Name);
-    auto* Label = Tree.ConstructWidget<UTextBlock>();
+    auto* Label = CaptionName.IsNone() ? Tree.ConstructWidget<UTextBlock>() : NamedWidget<UTextBlock>(Tree, CaptionName);
     Label->SetText(FText::FromString(Text));
     Button->AddChild(Label);
     return Button;
@@ -165,10 +166,8 @@ static void BuildLibrary(UWidgetTree& Tree, bool bReplay)
         Scroll->AddChild(NewMap);
         AddText(Tree, Panel, TEXT("Details"), TEXT("Select a map"))->SetAutoWrapText(true);
     }
-    AddText(Tree, Panel, TEXT("Status"), TEXT(""))->SetAutoWrapText(true);
     if (bReplay) AddButton(Tree, Panel, TEXT("WatchButton"), TEXT("Watch"));
-    AddButton(Tree, Panel, TEXT("DeleteButton"), TEXT("Delete"));
-    AddButton(Tree, Panel, TEXT("ConfirmDeleteButton"), TEXT("Confirm deletion"));
+    AddButton(Tree, Panel, TEXT("DeleteButton"), TEXT("Delete"), TEXT("DeleteButtonText"));
     AddButton(Tree, Panel, TEXT("RefreshButton"), TEXT("Refresh"));
     AddButton(Tree, Panel, TEXT("BackButton"), TEXT("Back"));
 }
@@ -188,9 +187,10 @@ void BuildLibraryEntry(UWidgetTree& Tree)
     auto* ImageSlot = Row->AddChildToHorizontalBox(Thumbnail);
     ImageSlot->SetPadding(FMargin(0, 0, 10, 0));
     ImageSlot->SetVerticalAlignment(VAlign_Center);
-    auto* Text = NamedWidget<UTextBlock>(Tree, TEXT("EntryText"));
-    Text->SetAutoWrapText(true);
-    auto* TextSlot = Row->AddChildToHorizontalBox(Text);
+    auto* Labels = Tree.ConstructWidget<UVerticalBox>();
+    AddText(Tree, *Labels, TEXT("EntryText"), TEXT(""))->SetAutoWrapText(true);
+    AddText(Tree, *Labels, TEXT("EntryDetailText"), TEXT(""))->SetAutoWrapText(true);
+    auto* TextSlot = Row->AddChildToHorizontalBox(Labels);
     TextSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
     TextSlot->SetVerticalAlignment(VAlign_Center);
 }
@@ -220,50 +220,34 @@ void BuildSandbox(UWidgetTree& Tree)
     Tools->AddChild(Scroll);
     auto* Panel = Tree.ConstructWidget<UVerticalBox>();
     Scroll->AddChild(Panel);
-    AddText(Tree, *Panel, TEXT("TitleText"), TEXT("SANDBOX / NEW MAP"));
+    AddText(Tree, *Panel, TEXT("TitleText"), TEXT("NEW MAP"));
     AddText(Tree, *Panel, TEXT("NameLabel"), TEXT("Map name"));
     AddControl<UEditableTextBox>(Tree, *Panel, TEXT("MapName"))->SetText(FText::FromString(TEXT("Custom Arena")));
     AddText(Tree, *Panel, TEXT("WidthLabel"), TEXT("Width (cm)"));
     AddControl<UComboBoxString>(Tree, *Panel, TEXT("Width"));
     AddText(Tree, *Panel, TEXT("HeightLabel"), TEXT("Height (cm)"));
     AddControl<UComboBoxString>(Tree, *Panel, TEXT("Height"));
-    AddButton(Tree, *Panel, TEXT("ResizeButton"), TEXT("Apply size"));
+    AddButton(Tree, *Panel, TEXT("ResizeButton"), TEXT("Apply size"), TEXT("ResizeButtonText"));
     AddText(Tree, *Panel, TEXT("ToolLabel"), TEXT("Tool"));
     AddControl<UComboBoxString>(Tree, *Panel, TEXT("Tool"));
-    AddText(Tree, *Panel, TEXT("RandomLabel"), TEXT("Random boxes (not previewed)"))->SetAutoWrapText(true);
+    AddText(Tree, *Panel, TEXT("RandomLabel"), TEXT("Random Boxes (Not Previewed)"))->SetAutoWrapText(true);
     AddControl<UEditableTextBox>(Tree, *Panel, TEXT("RandomCount"));
     AddButton(Tree, *Panel, TEXT("ApplyRandomButton"), TEXT("Apply random count"));
-    AddText(Tree, *Panel, TEXT("Summary"), TEXT(""))->SetAutoWrapText(true);
     AddText(Tree, *Panel, TEXT("Status"), TEXT("Drag on the grid to place a fixed cover."))->SetAutoWrapText(true);
     AddButton(Tree, *Panel, TEXT("SaveButton"), TEXT("Save new map"));
     AddButton(Tree, *Panel, TEXT("CancelButton"), TEXT("Cancel / Back"));
 }
 
-void BuildMatchControls(UWidgetTree& Tree)
+void BuildHUD(UWidgetTree&)
 {
-    auto* Root = Tree.ConstructWidget<UCanvasPanel>();
-    Root->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-    Tree.RootWidget = Root;
-    auto* Countdown = NamedWidget<UTextBlock>(Tree, TEXT("Countdown"));
-    Countdown->SetJustification(ETextJustify::Center);
-    auto Font = Countdown->GetFont();
-    Font.Size = 32;
-    Countdown->SetFont(Font);
-    Countdown->SetText(FText::AsNumber(3));
-    Countdown->SetVisibility(ESlateVisibility::HitTestInvisible);
-    Place(*Root, Countdown, FAnchors(0.42f, 0.005f, 0.58f, 0.12f));
-    auto* Hint = NamedWidget<UTextBlock>(Tree, TEXT("Hint"));
-    Hint->SetText(FText::FromString(TEXT("P: pause")));
-    Hint->SetJustification(ETextJustify::Center);
-    Hint->SetAutoWrapText(true);
-    Hint->SetVisibility(ESlateVisibility::HitTestInvisible);
-    Place(*Root, Hint, FAnchors(0.08f, 0.88f, 0.92f, 0.99f));
+    // No root, named slots or bindings. The HUD hierarchy belongs to the author.
 }
 
 void BuildResult(UWidgetTree& Tree)
 {
     auto& Panel = *MakeFallbackPanel(Tree);
     AddText(Tree, Panel, TEXT("ResultText"), TEXT("Match Finished"))->SetAutoWrapText(true);
+    AddText(Tree, Panel, TEXT("ReplaySaveText"), TEXT("Replay Saved"))->SetAutoWrapText(true);
     AddButton(Tree, Panel, TEXT("RestartButton"), TEXT("Restart"));
     AddButton(Tree, Panel, TEXT("ExitMatchButton"), TEXT("Exit Match"));
 }

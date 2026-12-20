@@ -23,7 +23,7 @@ TSharedRef<SWidget> UArenaSandboxMenu::RebuildWidget()
         MapName = Cast<UEditableTextBox>(WidgetTree->FindWidget(TEXT("MapName")));
         RandomCount = Cast<UEditableTextBox>(WidgetTree->FindWidget(TEXT("RandomCount")));
         Status = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("Status")));
-        Summary = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("Summary")));
+        ResizeButtonText = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("ResizeButtonText")));
         ResizeButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("ResizeButton")));
         ApplyRandomButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("ApplyRandomButton")));
         SaveButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("SaveButton")));
@@ -45,12 +45,14 @@ void UArenaSandboxMenu::NativeConstruct()
     PopulateSize(Width.Get(), ArenaMapLimits::MinWidth, ArenaMapLimits::MaxWidth, static_cast<int32>(Draft.Get().WidthCm));
     PopulateSize(Height.Get(), ArenaMapLimits::MinHeight, ArenaMapLimits::MaxHeight, static_cast<int32>(Draft.Get().HeightCm));
     Tool->ClearOptions();
-    for (const TCHAR* Option : {TEXT("Fixed cover (drag rectangle)"), TEXT("Movable box (click)"),
-        TEXT("Spawn P0 (blue)"), TEXT("Spawn P1 (red)"), TEXT("Erase obstacle (click)")})
-        Tool->AddOption(Option);
+    // Match ETool by index so changing a caption never changes its action.
+    for (const FText& Option : {FixedCoverCaption, MovableBoxCaption, SpawnOneCaption, SpawnTwoCaption, EraserCaption})
+        Tool->AddOption(Option.ToString());
     Tool->SetSelectedIndex(0);
     RandomCount->SetText(FText::AsNumber(Draft.Get().RandomBoxCount));
-    if (auto* Label = Cast<UTextBlock>(ResizeButton->GetChildAt(0))) ResizeCaption = Label->GetText();
+    if (!ResizeButtonText) ResizeButtonText = Cast<UTextBlock>(ResizeButton->GetChildAt(0));
+    if (ResizeButtonText && PendingResize == FIntPoint::ZeroValue) ResizeCaption = ResizeButtonText->GetText();
+    ClearResizeConfirmation();
     ResizeButton->OnClicked.AddUniqueDynamic(this, &UArenaSandboxMenu::HandleResize);
     ApplyRandomButton->OnClicked.AddUniqueDynamic(this, &UArenaSandboxMenu::HandleRandomCount);
     SaveButton->OnClicked.AddUniqueDynamic(this, &UArenaSandboxMenu::HandleSave);
@@ -63,19 +65,11 @@ void UArenaSandboxMenu::SetStatus(const FString& Message)
         Status->SetText(FText::FromString(PreviewError.IsEmpty()
             ? Message : Message + TEXT("\nPreview: ") + PreviewError));
 }
-void UArenaSandboxMenu::UpdateSummary()
-{
-    const auto& M = Draft.Get();
-    if (Summary)
-        Summary->SetText(FText::FromString(FString::Printf(TEXT("%.0f x %.0f cm | %d authored | %d random"),
-            M.WidthCm, M.HeightCm, M.Obstacles.Num(), M.RandomBoxCount)));
-}
 void UArenaSandboxMenu::RefreshPreview()
 {
     PreviewError.Reset();
     if (!IsValid(Arena)) PreviewError = TEXT("Arena unavailable");
     else Arena->RefreshMapPreview(Draft.Get(), PreviewError);
-    UpdateSummary();
     SetStatus(TEXT("Map draft ready. Blue/red markers are spawn positions."));
 }
 void UArenaSandboxMenu::CancelDrag()
@@ -85,7 +79,7 @@ void UArenaSandboxMenu::CancelDrag()
 void UArenaSandboxMenu::ClearResizeConfirmation()
 {
     PendingResize = FIntPoint::ZeroValue;
-    if (auto* Label = Cast<UTextBlock>(ResizeButton->GetChildAt(0))) Label->SetText(ResizeCaption);
+    if (ResizeButtonText) ResizeButtonText->SetText(ResizeCaption);
 }
 bool UArenaSandboxMenu::Pick(const FGeometry& Geometry, const FPointerEvent& Event,
     FVector2D& World, FIntPoint& Cell) const
@@ -208,9 +202,9 @@ void UArenaSandboxMenu::HandleResize()
     if (bEdited && PendingResize != Requested)
     {
         PendingResize = Requested;
-        if (auto* Label = Cast<UTextBlock>(ResizeButton->GetChildAt(0)))
-            Label->SetText(FText::FromString(TEXT("Confirm clear + resize")));
-        SetStatus(TEXT("Resize clears all obstacles and resets spawn positions. Press Confirm to proceed."));
+        if (ResizeButtonText) ResizeButtonText->SetText(ClearResizeCaption);
+        SetStatus(FString::Printf(TEXT("Resize clears all obstacles and resets spawn positions. Press %s to proceed."),
+            *ClearResizeCaption.ToString()));
         return;
     }
     CancelDrag();
@@ -235,7 +229,6 @@ bool UArenaSandboxMenu::ApplyRandomCount(FString& Error)
         }
     if (!Draft.SetRandomCount(FCString::Atoi(*Text),Error)) return false;
     RandomCount->SetText(FText::FromString(FString::FromInt(Draft.Get().RandomBoxCount)));
-    UpdateSummary();
     return true;
 }
 void UArenaSandboxMenu::HandleRandomCount()

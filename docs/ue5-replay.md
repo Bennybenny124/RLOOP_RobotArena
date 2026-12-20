@@ -20,19 +20,22 @@ resolved. See [map library](map-library.md). Replay starts from the authored per
    Record Match defaults true. Use the four horizontal selectors and
    RecordMatchCheckBox in the generated setup. Older setup classes missing
    the selectors fall back to the native screen. Finish normally and check
-   Output Log for Replay saved. Only completed recorded matches publish files.
+   the result for Replay Saved and Output Log for the filename. Only
+   completed recorded matches publish files.
 3. Exit Match, Back, Manage Replays. The library scans Saved/Replays on
-   entry/Refresh and reads headers only. Each row shows filename, original
-   controllers, outcome, duration, HP, map ID/name and exact-match map
-   thumbnail. Missing/incompatible/malformed files remain visible and
-   deletable where the filesystem permits; Watch is disabled. Watch rereads
+   entry and refresh. A row shows the filename without extension, outcome
+   and an exact-match map thumbnail when available. The outcome is
+   `Player 1 wins`, `Player2 wins` or `Draw`. Invalid headers have no
+   outcome. Unavailable entries have Watch disabled. Click Delete twice on
+   the same selection to remove a file. The first click changes the button
+   to `confirm deletion`. Refresh or select another row to cancel. Watch rereads
    the full file and verifies the map ID, digest, configuration and all
    committed actions/events/states before playback.
 4. Select a replay recorded on a different map than the last live match,
    then Watch. The shared three-second countdown holds tick zero and both
    replay controllers consume recorded actions by pre-step tick. No original
    model, teacher or human input is required. Output Log Replay verification
-   PASS and result Replay verified confirm exact terminal match. R restarts
+   PASS confirms an exact terminal match. The result shows only the outcome. R restarts
    playback with the same seed and actions from the result screen. P pauses or continues; paused Quit or terminal Exit Match returns to the library. Playback resumes without changing camera position or restarting countdown. See [match flow](playable-match-flow.md) for navigation.
 5. Manage Maps: check built-in Delete disabled; a custom referenced map
    cannot be deleted even through the repository. Delete the last referencing

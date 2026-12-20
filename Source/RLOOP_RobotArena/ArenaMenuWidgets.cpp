@@ -17,12 +17,6 @@
 #include "RloopModelCatalog.h"
 #include "Templates/UnrealTemplate.h"
 
-namespace
-{
-const TCHAR* const ModeNames[] = {TEXT("PvP"), TEXT("PvC"), TEXT("CvC")};
-const TCHAR* const RoleNames[] = {TEXT("Tank"), TEXT("Scout"), TEXT("Ranged")};
-}
-
 void UArenaMainMenu::SetArena(AArena* InArena)
 {
     Arena = InArena;
@@ -195,7 +189,7 @@ void UArenaMatchSetupMenu::StepMap(int32 Direction)
 
 void UArenaMatchSetupMenu::StepMode(int32 Direction)
 {
-    const int32 Next = ArenaMenuLayout::StepIndex(static_cast<int32>(Selection.Mode), Direction, UE_ARRAY_COUNT(ModeNames));
+    const int32 Next = ArenaMenuLayout::StepIndex(static_cast<int32>(Selection.Mode), Direction, static_cast<int32>(ERloopMatchMode::CvC) + 1);
     Selection.Mode = static_cast<ERloopMatchMode>(Next);
     RefreshSelection();
 }
@@ -203,7 +197,7 @@ void UArenaMatchSetupMenu::StepMode(int32 Direction)
 void UArenaMatchSetupMenu::StepRole(int32 PlayerIndex, int32 Direction)
 {
     auto& Role = PlayerIndex == 0 ? Selection.Player0Role : Selection.Player1Role;
-    const int32 Next = ArenaMenuLayout::StepIndex(static_cast<int32>(Role), Direction, UE_ARRAY_COUNT(RoleNames));
+    const int32 Next = ArenaMenuLayout::StepIndex(static_cast<int32>(Role), Direction, static_cast<int32>(ERloopRobotType::Ranged) + 1);
     Role = static_cast<ERloopRobotType>(Next);
     Selection.Player0ModelId.Reset();
     Selection.Player1ModelId.Reset();
@@ -236,8 +230,8 @@ void UArenaMatchSetupMenu::RefreshComputerOptions(int32 PlayerIndex)
     RloopModelCatalog::List(Own, Opponent, Releases, CatalogError);
 
     Combo->ClearOptions();
-    Combo->AddOption(TEXT("Teacher"));
-    Combo->AddOption(TEXT("AI (Latest)"));
+    Combo->AddOption(TeacherCaption.ToString());
+    Combo->AddOption(LatestAICaption.ToString());
     for (const auto& Release : Releases) Combo->AddOption(Release.Id);
     // Never turn a missing pinned release into a different controller.
     if (Source == ERloopComputerSource::AI && !Id.IsEmpty() && Combo->FindOptionIndex(Id) == INDEX_NONE)
@@ -255,9 +249,11 @@ void UArenaMatchSetupMenu::RefreshSelection()
     MapPrevButton->SetIsEnabled(Maps.Num() > 1);
     MapNextButton->SetIsEnabled(Maps.Num() > 1);
     MapValueText->SetText(bHasMap ? FText::FromString(Maps[MapIndex].Name) : FText::GetEmpty());
-    ModeValueText->SetText(FText::FromString(ModeNames[static_cast<int32>(Selection.Mode)]));
-    Player0RoleValueText->SetText(FText::FromString(RoleNames[static_cast<int32>(Selection.Player0Role)]));
-    Player1RoleValueText->SetText(FText::FromString(RoleNames[static_cast<int32>(Selection.Player1Role)]));
+    const FText* Modes[] = {&PvPCaption, &PvCCaption, &CvCCaption};
+    const FText* Roles[] = {&TankCaption, &ScoutCaption, &RangedCaption};
+    ModeValueText->SetText(*Modes[static_cast<int32>(Selection.Mode)]);
+    Player0RoleValueText->SetText(*Roles[static_cast<int32>(Selection.Player0Role)]);
+    Player1RoleValueText->SetText(*Roles[static_cast<int32>(Selection.Player1Role)]);
     RefreshComputerOptions(0);
     RefreshComputerOptions(1);
 
@@ -320,6 +316,7 @@ TSharedRef<SWidget> UArenaMatchResultMenu::RebuildWidget()
     {
         ArenaMenuLayout::BuildResult(*WidgetTree);
         ResultText = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("ResultText")));
+        ReplaySaveText = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("ReplaySaveText")));
         RestartButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("RestartButton")));
         ExitMatchButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("ExitMatchButton")));
     }
@@ -329,6 +326,12 @@ TSharedRef<SWidget> UArenaMatchResultMenu::RebuildWidget()
 void UArenaMatchResultMenu::NativeConstruct()
 {
     Super::NativeConstruct();
+    if (!bCapturedCaptions)
+    {
+        DefaultResult = ResultText ? ResultText->GetText() : FText::FromString(TEXT("Match Finished"));
+        SavedCaption = ReplaySaveText ? ReplaySaveText->GetText() : FText::FromString(TEXT("Replay Saved"));
+        bCapturedCaptions = true;
+    }
     if (RestartButton) RestartButton->OnClicked.AddUniqueDynamic(this, &UArenaMatchResultMenu::HandleRestart);
     if (ExitMatchButton) ExitMatchButton->OnClicked.AddUniqueDynamic(this, &UArenaMatchResultMenu::HandleExitMatch);
 }
@@ -343,24 +346,29 @@ void UArenaMatchResultMenu::NativeDestruct()
 void UArenaMatchResultMenu::RefreshResult()
 {
     if (!IsValid(Arena)) return;
-    FString Message = TEXT("Match Finished");
+    FText Message = DefaultResult;
     if (Arena->GetMatchState() == EArenaMatchState::Error)
-        Message = FString(TEXT("Match Error: ")) + Arena->GetLastError();
+        Message = FText::FromString(FString(TEXT("Match Error: ")) + Arena->GetLastError());
     else
     {
         switch (Arena->GetMatchResult())
         {
-            case EArenaMatchResult::Player0Win: Message = TEXT("Player 0 Wins"); break;
-            case EArenaMatchResult::Player1Win: Message = TEXT("Player 1 Wins"); break;
-            case EArenaMatchResult::Draw: Message = TEXT("Draw"); break;
+            case EArenaMatchResult::Player0Win: Message = PlayerOneWins; break;
+            case EArenaMatchResult::Player1Win: Message = PlayerTwoWins; break;
+            case EArenaMatchResult::Draw: Message = DrawCaption; break;
             default: break;
         }
     }
-    if (Arena->IsReplayPlayback() && Arena->GetMatchState() == EArenaMatchState::Finished)
-        Message += TEXT("\nReplay verified");
-    const FString SaveMessage = Arena->GetReplaySaveMessage();
-    if (!SaveMessage.IsEmpty()) Message += TEXT("\n") + SaveMessage;
-    if (ResultText) ResultText->SetText(FText::FromString(Message));
+
+    const FText Save = Arena->WasReplaySaved() ? SavedCaption : FText::FromString(Arena->GetReplaySaveMessage());
+    if (ReplaySaveText)
+    {
+        ReplaySaveText->SetText(Save);
+        ReplaySaveText->SetVisibility(Save.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+    }
+    else if (!Save.IsEmpty()) // Result templates predating the independent save line.
+        Message = FText::FromString(Message.ToString() + TEXT("\n") + Save.ToString());
+    if (ResultText) ResultText->SetText(Message);
 }
 
 void UArenaMatchResultMenu::HandleRestart()
@@ -613,43 +621,12 @@ void AArena::SyncMenuForMatchState()
     {
         HideMenus();
     }
-    SyncMatchControls();
+    SyncMatchOverlays();
 }
 
 
 namespace
 {
-const TCHAR* ReplayRole(rloop::RobotType Role)
-{
-    switch (Role)
-    {
-        case rloop::RobotType::Tank: return TEXT("Tank");
-        case rloop::RobotType::Scout: return TEXT("Scout");
-        case rloop::RobotType::Ranged: return TEXT("Ranged");
-    }
-    return TEXT("Unknown");
-}
-FString ReplayPlayer(const rloop::ReplayHeaderV1& H, int32 Player)
-{
-    const auto& C = H.controllers[Player];
-    FString Label = UTF8_TO_TCHAR(C.kind.c_str());
-    if (!C.modelId.empty()) Label += FString(TEXT(" / ")) + UTF8_TO_TCHAR(C.modelId.c_str());
-    else if (!C.identity.empty()) Label += FString(TEXT(" / ")) + UTF8_TO_TCHAR(C.identity.c_str());
-    return FString::Printf(TEXT("%s (%s)"), ReplayRole(H.config.robots[Player].type), *Label);
-}
-FString ReplaySummary(const rloop::ReplayHeaderV1& H)
-{
-    const TCHAR* Result = H.result.result == rloop::MatchResult::Draw ? TEXT("Draw") :
-        H.result.result == rloop::MatchResult::Player0Win ? TEXT("P0 wins") : TEXT("P1 wins");
-    const double Seconds = static_cast<double>(H.result.ticks) / H.config.tickRateHz;
-    return FString::Printf(TEXT("%s | %s\n%s | %.2f s | HP %.2f/%.2f vs %.2f/%.2f\nMap: %s"),
-        *ReplayPlayer(H, 0), *ReplayPlayer(H, 1), Result, Seconds,
-        static_cast<double>(H.result.finalHp[0]) / rloop::hpScale,
-        static_cast<double>(H.result.maxHp[0]) / rloop::hpScale,
-        static_cast<double>(H.result.finalHp[1]) / rloop::hpScale,
-        static_cast<double>(H.result.maxHp[1]) / rloop::hpScale,
-        UTF8_TO_TCHAR(H.map.id.c_str()));
-}
 // Identical geometry thumbnail for map and replay rows. Canvas children use
 // fixed map geometry only: no authored movable boxes, random boxes or spawns.
 UWidget* MapThumbnail(UWidgetTree& Tree, const FArenaMapConfig& Map)
@@ -693,18 +670,41 @@ UWidget* MapThumbnail(UWidgetTree& Tree, const FArenaMapConfig& Map)
     return Size;
 }
 
-FString MapSummary(const FArenaMapEntry& Entry)
+FString MapTitle(const FArenaMapEntry& Entry)
 {
-    return FString::Printf(TEXT("%s [%s]\n%.0f x %.0f cm | Random boxes: %d\nID: %s"),
-        *Entry.Name, Entry.bBuiltIn ? TEXT("Built-in") : TEXT("Custom"),
-        Entry.Config.WidthCm, Entry.Config.HeightCm, Entry.Config.RandomBoxCount, *Entry.Id);
+    return Entry.bBuiltIn ? Entry.Name + TEXT(" [Built-in]") : Entry.Name;
+}
+
+FString MapDimensions(const FArenaMapEntry& Entry)
+{
+    return FString::Printf(TEXT("%.0f x %.0f cm"), Entry.Config.WidthCm, Entry.Config.HeightCm);
 }
 }
 
-void UArenaLibraryEntry::Configure(const FString& InKey, const FString& InText, const FArenaMapConfig* InMap)
+bool FArenaDeleteConfirmation::Click(const FString& Key, UTextBlock* Label, const FText& Confirmation)
+{
+    const bool bConfirmed = !PendingKey.IsEmpty() && PendingKey.Equals(Key, ESearchCase::CaseSensitive);
+    Cancel(Label);
+    if (!Label || Key.IsEmpty() || Confirmation.IsEmpty()) return false;
+    if (bConfirmed) return true;
+    OriginalCaption = Label->GetText();
+    PendingKey = Key;
+    Label->SetText(Confirmation);
+    return false;
+}
+
+void FArenaDeleteConfirmation::Cancel(UTextBlock* Label)
+{
+    if (!PendingKey.IsEmpty() && Label) Label->SetText(OriginalCaption);
+    PendingKey.Reset();
+}
+
+void UArenaLibraryEntry::Configure(const FString& InKey, const FString& InText, const FString& InDetail,
+    const FArenaMapConfig* InMap)
 {
     Key = InKey;
     Description = InText;
+    Detail = InDetail;
     if (InMap) Preview = *InMap;
     else Preview.Reset();
 }
@@ -717,6 +717,7 @@ TSharedRef<SWidget> UArenaLibraryEntry::RebuildWidget()
         EntryButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("EntryButton")));
         Thumbnail = Cast<USizeBox>(WidgetTree->FindWidget(TEXT("Thumbnail")));
         EntryText = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("EntryText")));
+        EntryDetailText = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("EntryDetailText")));
     }
     return Super::RebuildWidget();
 }
@@ -725,7 +726,14 @@ void UArenaLibraryEntry::NativeConstruct()
 {
     Super::NativeConstruct();
     EntryButton->OnClicked.AddUniqueDynamic(this, &UArenaLibraryEntry::HandleSelect);
-    EntryText->SetText(FText::FromString(Description));
+    if (EntryDetailText)
+    {
+        EntryText->SetText(FText::FromString(Description));
+        EntryDetailText->SetText(FText::FromString(Detail));
+        EntryDetailText->SetVisibility(Detail.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+    }
+    else
+        EntryText->SetText(FText::FromString(Detail.IsEmpty() ? Description : Description + TEXT("\n") + Detail));
     Thumbnail->ClearChildren();
     Thumbnail->SetVisibility(Preview.IsSet() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     if (Preview.IsSet()) Thumbnail->AddChild(MapThumbnail(*WidgetTree, Preview.GetValue()));
@@ -742,10 +750,9 @@ TSharedRef<SWidget> UArenaReplayMenu::RebuildWidget()
     {
         ArenaMenuLayout::BuildReplayLibrary(*WidgetTree);
         Entries = Cast<UVerticalBox>(WidgetTree->FindWidget(TEXT("Entries")));
-        Status = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("Status")));
         WatchButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("WatchButton")));
         DeleteButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("DeleteButton")));
-        ConfirmDeleteButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("ConfirmDeleteButton")));
+        DeleteButtonText = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("DeleteButtonText")));
         RefreshButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("RefreshButton")));
         BackButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("BackButton")));
     }
@@ -757,7 +764,9 @@ void UArenaReplayMenu::NativeConstruct()
     Super::NativeConstruct();
     WatchButton->OnClicked.AddUniqueDynamic(this, &UArenaReplayMenu::HandleWatch);
     DeleteButton->OnClicked.AddUniqueDynamic(this, &UArenaReplayMenu::HandleDelete);
-    ConfirmDeleteButton->OnClicked.AddUniqueDynamic(this, &UArenaReplayMenu::HandleConfirmDelete);
+    // Older templates used an unnamed direct child. New labels can be nested.
+    if (!DeleteButtonText) DeleteButtonText = Cast<UTextBlock>(DeleteButton->GetChildAt(0));
+    DeleteConfirmation.Cancel(DeleteButtonText.Get());
     RefreshButton->OnClicked.AddUniqueDynamic(this, &UArenaReplayMenu::HandleRefresh);
     BackButton->OnClicked.AddUniqueDynamic(this, &UArenaReplayMenu::HandleBack);
 }
@@ -774,17 +783,23 @@ void UArenaReplayMenu::Refresh()
     {
         auto* Row = CreateWidget<UArenaLibraryEntry>(this, RowClass);
         if (!Row) continue;
-        FString Text = FPaths::GetBaseFilename(Entry.Filename);
-        if (Entry.bHeaderValid) Text += TEXT("\n") + ReplaySummary(Entry.Header);
-        if (!Entry.bWatchable) Text += TEXT("\nUnavailable: ") + Entry.Error;
-        if (!Entry.MapName.IsEmpty()) Text += TEXT("\n") + Entry.MapName;
-        Row->Configure(Entry.Filename, Text, Entry.ThumbnailMap.IsSet() ? &Entry.ThumbnailMap.GetValue() : nullptr);
+        FString Outcome;
+        if (Entry.bHeaderValid)
+        {
+            switch (Entry.Header.result.result)
+            {
+                case rloop::MatchResult::Player0Win: Outcome = PlayerOneWins.ToString(); break;
+                case rloop::MatchResult::Player1Win: Outcome = PlayerTwoWins.ToString(); break;
+                case rloop::MatchResult::Draw: Outcome = DrawCaption.ToString(); break;
+                default: break;
+            }
+        }
+        Row->Configure(Entry.Filename, FPaths::GetBaseFilename(Entry.Filename), Outcome,
+            Entry.ThumbnailMap.IsSet() ? &Entry.ThumbnailMap.GetValue() : nullptr);
         Row->OnSelected.BindUObject(this, &UArenaReplayMenu::Select);
         Entries->AddChild(Row);
     }
-    FString Summary = FString::Printf(TEXT("%d replay(s) | %s"), Catalog.Num(), *ArenaReplayRepository::Directory());
-    if (!ScanError.IsEmpty()) Summary += TEXT("\n") + ScanError;
-    Status->SetText(FText::FromString(Summary));
+    if (!ScanError.IsEmpty()) UE_LOG(LogTemp, Warning, TEXT("Replay scan failed: %s"), *ScanError);
     UpdateSelection();
 }
 
@@ -795,37 +810,34 @@ void UArenaReplayMenu::Select(const FString& Filename)
 }
 void UArenaReplayMenu::UpdateSelection()
 {
+    DeleteConfirmation.Cancel(DeleteButtonText.Get());
     const auto* Entry = Catalog.FindByPredicate([this](const FArenaReplayEntry& E) { return E.Filename.Equals(SelectedFilename, ESearchCase::CaseSensitive); });
     const bool bSelected = Entry != nullptr;
     WatchButton->SetVisibility(bSelected ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     WatchButton->SetIsEnabled(Entry && Entry->bWatchable);
     DeleteButton->SetVisibility(bSelected ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-    ConfirmDeleteButton->SetVisibility(ESlateVisibility::Collapsed);
 }
 void UArenaReplayMenu::HandleWatch()
 {
+    DeleteConfirmation.Cancel(DeleteButtonText.Get());
     if (!IsValid(Arena) || SelectedFilename.IsEmpty()) return;
     if (!Arena->StartReplay(SelectedFilename))
     {
-        Status->SetText(FText::FromString(Arena->GetLastError()));
+        UE_LOG(LogTemp, Warning, TEXT("Replay playback failed: %s"), *Arena->GetLastError());
         WatchButton->SetIsEnabled(false);
     }
 }
 void UArenaReplayMenu::HandleDelete()
 {
-    if (SelectedFilename.IsEmpty()) return;
-    ConfirmDeleteButton->SetVisibility(ESlateVisibility::Visible);
-    Status->SetText(FText::FromString(FString(TEXT("Delete this replay permanently? ")) + SelectedFilename));
-}
-void UArenaReplayMenu::HandleConfirmDelete()
-{
     if (!IsValid(Arena) || SelectedFilename.IsEmpty()) return;
+    if (!DeleteConfirmation.Click(SelectedFilename, DeleteButtonText.Get(), ConfirmDeleteCaption)) return;
     FString Error;
     if (Arena->DeleteReplay(SelectedFilename, Error)) Refresh();
-    else Status->SetText(FText::FromString(Error));
+    else UE_LOG(LogTemp, Warning, TEXT("Replay deletion failed: %s"), *Error);
 }
 void UArenaReplayMenu::HandleBack()
 {
+    DeleteConfirmation.Cancel(DeleteButtonText.Get());
     if (IsValid(Arena)) Arena->OpenMainMenu();
 }
 void UArenaReplayMenu::HandleRefresh()
@@ -840,11 +852,10 @@ TSharedRef<SWidget> UArenaMapMenu::RebuildWidget()
     {
         ArenaMenuLayout::BuildMapLibrary(*WidgetTree);
         Entries = Cast<UVerticalBox>(WidgetTree->FindWidget(TEXT("Entries")));
-        Status = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("Status")));
         Details = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("Details")));
         NewMapButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("NewMapButton")));
         DeleteButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("DeleteButton")));
-        ConfirmDeleteButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("ConfirmDeleteButton")));
+        DeleteButtonText = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("DeleteButtonText")));
         RefreshButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("RefreshButton")));
         BackButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("BackButton")));
     }
@@ -856,7 +867,10 @@ void UArenaMapMenu::NativeConstruct()
     Super::NativeConstruct();
     NewMapButton->OnClicked.AddUniqueDynamic(this, &UArenaMapMenu::HandleNewMap);
     DeleteButton->OnClicked.AddUniqueDynamic(this, &UArenaMapMenu::HandleDelete);
-    ConfirmDeleteButton->OnClicked.AddUniqueDynamic(this, &UArenaMapMenu::HandleConfirmDelete);
+    // Older templates used an unnamed direct child. New labels can be nested.
+    if (!DeleteButtonText) DeleteButtonText = Cast<UTextBlock>(DeleteButton->GetChildAt(0));
+    DeleteConfirmation.Cancel(DeleteButtonText.Get());
+    if (EmptyDetails.IsEmpty()) EmptyDetails = Details->GetText();
     RefreshButton->OnClicked.AddUniqueDynamic(this, &UArenaMapMenu::HandleRefresh);
     BackButton->OnClicked.AddUniqueDynamic(this, &UArenaMapMenu::HandleBack);
 }
@@ -877,14 +891,12 @@ void UArenaMapMenu::Refresh()
         {
             auto* Row = CreateWidget<UArenaLibraryEntry>(this, RowClass);
             if (!Row) continue;
-            Row->Configure(Entry.Id, MapSummary(Entry), &Entry.Config);
+            Row->Configure(Entry.Id, MapTitle(Entry), MapDimensions(Entry), &Entry.Config);
             Row->OnSelected.BindUObject(this, &UArenaMapMenu::Select);
             Entries->AddChild(Row);
         }
-        Status->SetText(FText::FromString(FString::Printf(TEXT("%d map(s) | %s"),
-            Catalog.Num(), *Arena->GetMapCatalogPath())));
     }
-    else Status->SetText(FText::FromString(Error));
+    else UE_LOG(LogTemp, Warning, TEXT("Map scan failed: %s"), *Error);
     UpdateSelection();
 }
 
@@ -896,17 +908,22 @@ void UArenaMapMenu::Select(const FString& Id)
 
 void UArenaMapMenu::UpdateSelection()
 {
+    DeleteConfirmation.Cancel(DeleteButtonText.Get());
     const auto* Entry = Catalog.FindByPredicate([this](const FArenaMapEntry& E) {
         return E.Id.Equals(SelectedId, ESearchCase::CaseSensitive);
     });
     const bool bSelected = Entry != nullptr;
     DeleteButton->SetVisibility(bSelected ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-    ConfirmDeleteButton->SetVisibility(ESlateVisibility::Collapsed);
     FString Reason;
     const bool bCanDelete = Entry && IsValid(Arena) && Arena->CanDeleteMap(Entry->Id, Reason);
     DeleteButton->SetIsEnabled(bCanDelete);
-    FString Description = Entry ? MapSummary(*Entry) : FString(TEXT("Select a map"));
-    if (Entry && !bCanDelete) Description += TEXT("\n") + Reason;
+    if (!Entry)
+    {
+        Details->SetText(EmptyDetails);
+        return;
+    }
+    FString Description = MapTitle(*Entry) + TEXT("\n") + MapDimensions(*Entry);
+    if (!bCanDelete && !Reason.IsEmpty()) Description += TEXT("\n") + Reason;
     Details->SetText(FText::FromString(Description));
 }
 
@@ -914,30 +931,24 @@ void UArenaMapMenu::HandleDelete()
 {
     if (!IsValid(Arena) || SelectedId.IsEmpty()) return;
     FString Error;
+    // References can change while the menu is open. Check on both clicks.
     if (!Arena->CanDeleteMap(SelectedId, Error))
     {
         UpdateSelection();
-        Status->SetText(FText::FromString(Error));
         return;
     }
-    ConfirmDeleteButton->SetVisibility(ESlateVisibility::Visible);
-    Status->SetText(FText::FromString(FString(TEXT("Delete this map permanently? ")) + SelectedId));
-}
-
-void UArenaMapMenu::HandleConfirmDelete()
-{
-    if (!IsValid(Arena) || SelectedId.IsEmpty()) return;
-    FString Error;
+    if (!DeleteConfirmation.Click(SelectedId, DeleteButtonText.Get(), ConfirmDeleteCaption)) return;
     if (Arena->DeleteMap(SelectedId, Error)) Refresh();
     else
     {
         UpdateSelection();
-        Status->SetText(FText::FromString(Error));
+        UE_LOG(LogTemp, Warning, TEXT("Map deletion failed: %s"), *Error);
     }
 }
 
 void UArenaMapMenu::HandleBack()
 {
+    DeleteConfirmation.Cancel(DeleteButtonText.Get());
     if (IsValid(Arena)) Arena->OpenMainMenu();
 }
 
@@ -948,30 +959,13 @@ void UArenaMapMenu::HandleRefresh()
 
 void UArenaMapMenu::HandleNewMap()
 {
+    DeleteConfirmation.Cancel(DeleteButtonText.Get());
     if (!IsValid(Arena)) return;
     FString Error;
-    if (!Arena->OpenSandbox(Error) && Status)
-        Status->SetText(FText::FromString(Error));
+    if (!Arena->OpenSandbox(Error))
+        UE_LOG(LogTemp, Warning, TEXT("Cannot open sandbox: %s"), *Error);
 }
 
-TSharedRef<SWidget> UArenaMatchControls::RebuildWidget()
-{
-    if (WidgetTree && !WidgetTree->RootWidget)
-    {
-        ArenaMenuLayout::BuildMatchControls(*WidgetTree);
-        Countdown = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("Countdown")));
-    }
-    return Super::RebuildWidget();
-}
-
-void UArenaMatchControls::Refresh(bool bShowCountdown)
-{
-    if (!IsValid(Arena) || !Countdown) return;
-    const auto State=Arena->GetMatchState();
-    const bool bCount=State==EArenaMatchState::Countdown && bShowCountdown;
-    Countdown->SetVisibility(bCount?ESlateVisibility::HitTestInvisible:ESlateVisibility::Collapsed);
-    if (bCount) Countdown->SetText(FText::AsNumber(FMath::Max(1,FMath::CeilToInt(Arena->GetCountdownRemainingSeconds()))));
-}
 TSharedRef<SWidget> UArenaPauseMenu::RebuildWidget()
 {
     if (WidgetTree && !WidgetTree->RootWidget)
@@ -996,7 +990,18 @@ void UArenaPauseMenu::NativeDestruct()
 }
 void UArenaPauseMenu::HandleContinue() { if (IsValid(Arena)) Arena->ResumeMatch(); }
 void UArenaPauseMenu::HandleQuit() { if (IsValid(Arena)) Arena->ExitPausedMatch(); }
-void AArena::SyncMatchControls()
+UArenaHUD* AArena::GetMatchHUD() const
+{
+    return IsValid(MatchHUD) ? MatchHUD.Get() : nullptr;
+}
+
+void AArena::ClearMatchHUD()
+{
+    if (IsValid(MatchHUD)) MatchHUD->RemoveFromParent();
+    MatchHUD = nullptr;
+}
+
+void AArena::SyncMatchOverlays()
 {
     const bool bPaused=bEnableGameMenus && IsProductionMatch() && MatchState==EArenaMatchState::Paused;
     if (!bPaused)
@@ -1024,24 +1029,24 @@ void AArena::SyncMatchControls()
             if (IsValid(PauseMenu) && !PauseMenu->IsInViewport()) PauseMenu->AddToViewport(90);
         }
     }
-    const bool bVisible=bEnableGameMenus && IsProductionMatch() &&
-        (MatchState==EArenaMatchState::Countdown || MatchState==EArenaMatchState::Running);
-    if (!bVisible)
+    // One HUD per production match or replay. Keep the frozen snapshot
+    // visible below the pause (90) and result (100) buttons.
+    const bool bShowHUD = bEnableGameMenus && IsProductionMatch() && HUDClass &&
+        (MatchState == EArenaMatchState::Countdown || MatchState == EArenaMatchState::Running ||
+         MatchState == EArenaMatchState::Paused || MatchState == EArenaMatchState::Finished);
+    if (!bShowHUD)
     {
-        if (MatchControls) MatchControls->RemoveFromParent();
-        MatchControls=nullptr;
+        if (MatchHUD) ClearMatchHUD();
         return;
     }
-    auto* PC=GetWorld()?GetWorld()->GetFirstPlayerController():nullptr;
+    if (IsValid(MatchHUD) && MatchHUD->IsInViewport()) return;
+    auto* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
     if (!PC || !PC->IsLocalController()) return;
-    if (!IsValid(MatchControls))
+    if (!IsValid(MatchHUD))
     {
-        UClass* Class = MatchControlsClass ? MatchControlsClass.Get() : UArenaMatchControls::StaticClass();
-        MatchControls = CreateWidget<UArenaMatchControls>(PC, Class);
-        if (!IsValid(MatchControls)) return;
-        MatchControls->SetArena(this);
-        MatchControls->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+        MatchHUD = CreateWidget<UArenaHUD>(PC, HUDClass);
+        if (!IsValid(MatchHUD)) return;
+        MatchHUD->SetVisibility(ESlateVisibility::HitTestInvisible);
     }
-    if (!MatchControls->IsInViewport()) MatchControls->AddToViewport(40);
-    MatchControls->Refresh(bShowNativeCountdown);
+    MatchHUD->AddToViewport(40);
 }
