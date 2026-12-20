@@ -689,7 +689,9 @@ bool FArenaDeleteConfirmation::Click(const FString& Key, UTextBlock* Label, cons
     if (bConfirmed) return true;
     OriginalCaption = Label->GetText();
     PendingKey = Key;
-    Label->SetText(Confirmation);
+    // A generated WBP can retain the old class default. Preserve any custom caption.
+    Label->SetText(Confirmation.ToString().Equals(TEXT("confirm deletion"), ESearchCase::CaseSensitive)
+        ? DefaultCaption() : Confirmation);
     return false;
 }
 
@@ -766,7 +768,7 @@ void UArenaReplayMenu::NativeConstruct()
     DeleteButton->OnClicked.AddUniqueDynamic(this, &UArenaReplayMenu::HandleDelete);
     // Older templates used an unnamed direct child. New labels can be nested.
     if (!DeleteButtonText) DeleteButtonText = Cast<UTextBlock>(DeleteButton->GetChildAt(0));
-    DeleteConfirmation.Cancel(DeleteButtonText.Get());
+    UpdateSelection();
     RefreshButton->OnClicked.AddUniqueDynamic(this, &UArenaReplayMenu::HandleRefresh);
     BackButton->OnClicked.AddUniqueDynamic(this, &UArenaReplayMenu::HandleBack);
 }
@@ -812,10 +814,10 @@ void UArenaReplayMenu::UpdateSelection()
 {
     DeleteConfirmation.Cancel(DeleteButtonText.Get());
     const auto* Entry = Catalog.FindByPredicate([this](const FArenaReplayEntry& E) { return E.Filename.Equals(SelectedFilename, ESearchCase::CaseSensitive); });
-    const bool bSelected = Entry != nullptr;
-    WatchButton->SetVisibility(bSelected ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    WatchButton->SetVisibility(ESlateVisibility::Visible);
     WatchButton->SetIsEnabled(Entry && Entry->bWatchable);
-    DeleteButton->SetVisibility(bSelected ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    DeleteButton->SetVisibility(ESlateVisibility::Visible);
+    DeleteButton->SetIsEnabled(Entry != nullptr);
 }
 void UArenaReplayMenu::HandleWatch()
 {
@@ -869,8 +871,8 @@ void UArenaMapMenu::NativeConstruct()
     DeleteButton->OnClicked.AddUniqueDynamic(this, &UArenaMapMenu::HandleDelete);
     // Older templates used an unnamed direct child. New labels can be nested.
     if (!DeleteButtonText) DeleteButtonText = Cast<UTextBlock>(DeleteButton->GetChildAt(0));
-    DeleteConfirmation.Cancel(DeleteButtonText.Get());
     if (EmptyDetails.IsEmpty()) EmptyDetails = Details->GetText();
+    UpdateSelection();
     RefreshButton->OnClicked.AddUniqueDynamic(this, &UArenaMapMenu::HandleRefresh);
     BackButton->OnClicked.AddUniqueDynamic(this, &UArenaMapMenu::HandleBack);
 }
@@ -912,8 +914,7 @@ void UArenaMapMenu::UpdateSelection()
     const auto* Entry = Catalog.FindByPredicate([this](const FArenaMapEntry& E) {
         return E.Id.Equals(SelectedId, ESearchCase::CaseSensitive);
     });
-    const bool bSelected = Entry != nullptr;
-    DeleteButton->SetVisibility(bSelected ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    DeleteButton->SetVisibility(ESlateVisibility::Visible);
     FString Reason;
     const bool bCanDelete = Entry && IsValid(Arena) && Arena->CanDeleteMap(Entry->Id, Reason);
     DeleteButton->SetIsEnabled(bCanDelete);

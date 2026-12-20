@@ -260,6 +260,7 @@ private:
 // is presentation only and may be edited or translated in the WBP.
 struct FArenaDeleteConfirmation
 {
+    static FText DefaultCaption() { return FText::FromString(TEXT("Confirm Deletion")); }
     bool Click(const FString& Key, UTextBlock* Label, const FText& Confirmation);
     void Cancel(UTextBlock* Label);
 
@@ -297,8 +298,11 @@ private:
     UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidgetOptional, AllowPrivateAccess = "true"))
     TObjectPtr<UTextBlock> DeleteButtonText;
     UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
-    FText ConfirmDeleteCaption = FText::FromString(TEXT("confirm deletion"));
+    FText ConfirmDeleteCaption = FArenaDeleteConfirmation::DefaultCaption();
     FArenaDeleteConfirmation DeleteConfirmation;
+#if WITH_DEV_AUTOMATION_TESTS
+    friend class FArenaLibraryActionsTest;
+#endif
     UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UButton> RefreshButton;
     UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
@@ -356,8 +360,11 @@ private:
     UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidgetOptional, AllowPrivateAccess = "true"))
     TObjectPtr<UTextBlock> DeleteButtonText;
     UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
-    FText ConfirmDeleteCaption = FText::FromString(TEXT("confirm deletion"));
+    FText ConfirmDeleteCaption = FArenaDeleteConfirmation::DefaultCaption();
     FArenaDeleteConfirmation DeleteConfirmation;
+#if WITH_DEV_AUTOMATION_TESTS
+    friend class FArenaLibraryActionsTest;
+#endif
     UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UButton> RefreshButton;
     UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))

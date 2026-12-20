@@ -8,6 +8,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaSandboxCameraTest, "RLOOP.Arena.SandboxCa
 bool FArenaSandboxCameraTest::RunTest(const FString&)
 {
     using namespace ArenaSandboxCamera;
+    TestTrue(TEXT("Tool panel reserves the right quarter"), ToolLeft == 0.75);
     for (const auto Size : {FIntPoint(1920,1080),FIntPoint(1280,720),
         FIntPoint(1024,768),FIntPoint(2560,1080),FIntPoint(800,1200)})
     {
@@ -19,6 +20,7 @@ bool FArenaSandboxCameraTest::RunTest(const FString&)
         TestTrue(TEXT("Maximum including walls fits vertically"), 0.5-FrameHeightCm/2/Height >= SafeTop-1e-9 &&
             0.5+FrameHeightCm/2/Height <= SafeBottom+1e-9);
         TestTrue(TEXT("Map does not overlap tools"), Right < ToolLeft);
+        TestTrue(TEXT("Map is centered in the editing area"), FMath::Abs((Left + Right) * 0.5 - 0.375) < 1e-9);
     }
     return true;
 }

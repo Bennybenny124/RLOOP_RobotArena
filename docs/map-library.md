@@ -42,8 +42,9 @@ Git explicitly; do not commit local replay files or catalog temporary files.
 
 Manage Maps shows a scrollable list of names, dimensions in cm and thumbnails
 of walls and fixed cover. Only built-in names include a [Built-in] suffix.
+Delete remains visible but disabled without a deletable selection.
 The selected map's Details includes any reason deletion is blocked. Click
-Delete once to change its label to `confirm deletion`. Click the same button
+Delete once to change its label to `Confirm Deletion`. Click the same button
 again to confirm after a fresh repository and reference check. Selecting a
 row or refreshing cancels a pending deletion. The trailing + New Map button
 opens the NEW MAP sandbox.
@@ -80,7 +81,7 @@ geometry or digest. The default map stays unchanged.
 Manage Maps > + New Map opens a fresh empty 1300 x 1100 cm draft with
 three random boxes and centered-cell spawn markers. The same level, permanent
 floor and visual theme are used. The right-hand scrollable toolbar reserves
-30% of the viewport. A separate fixed orthographic camera frames the global
+25% of the viewport. A separate fixed orthographic camera frames the global
 maximum including the outside 100 cm walls within the left safe region.
 It adjusts only on viewport-size changes, not draft changes; entry/exit
 uses a camera cut and restores the previous view target on exit. The level

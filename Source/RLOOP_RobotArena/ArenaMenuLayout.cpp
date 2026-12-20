@@ -215,7 +215,7 @@ void BuildSandbox(UWidgetTree& Tree)
     auto* Tools = Tree.ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ToolPanel"));
     Tools->SetBrushColor(FLinearColor(0.035f, 0.045f, 0.06f, 0.96f));
     Tools->SetPadding(FMargin(8));
-    Place(*Root, Tools, FAnchors(Left, 0.02f, 0.985f, 0.98f));
+    Place(*Root, Tools, FAnchors(Left, 0, 1, 1));
     auto* Scroll = Tree.ConstructWidget<UScrollBox>();
     Tools->AddChild(Scroll);
     auto* Panel = Tree.ConstructWidget<UVerticalBox>();

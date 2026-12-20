@@ -4,6 +4,7 @@
 #include "ArenaMenuLayout.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
+#include "Components/CanvasPanelSlot.h"
 #include "Components/ComboBoxString.h"
 #include "Components/EditableTextBox.h"
 #include "Components/TextBlock.h"
@@ -35,6 +36,18 @@ TSharedRef<SWidget> UArenaSandboxMenu::RebuildWidget()
 void UArenaSandboxMenu::NativeConstruct()
 {
     Super::NativeConstruct();
+    // Existing WBPs may still have the old transparent hit area behind the grid.
+    // Align its right edge without touching the authored tool panel.
+    if (auto* Surface = WidgetTree->FindWidget(TEXT("HitSurface")))
+    {
+        if (auto* CanvasSlot = Cast<UCanvasPanelSlot>(Surface->Slot))
+        {
+            FAnchors Anchors = CanvasSlot->GetAnchors();
+            Anchors.Maximum.X = ArenaSandboxCamera::ToolLeft;
+            CanvasSlot->SetAnchors(Anchors);
+        }
+    }
+
     const auto PopulateSize = [](UComboBoxString* Combo, int32 Min, int32 Max, int32 Current)
     {
         Combo->ClearOptions();

@@ -26,9 +26,10 @@ resolved. See [map library](map-library.md). Replay starts from the authored per
    entry and refresh. A row shows the filename without extension, outcome
    and an exact-match map thumbnail when available. The outcome is
    `Player 1 wins`, `Player2 wins` or `Draw`. Invalid headers have no
-   outcome. Unavailable entries have Watch disabled. Click Delete twice on
-   the same selection to remove a file. The first click changes the button
-   to `confirm deletion`. Refresh or select another row to cancel. Watch rereads
+   outcome. Watch and Delete stay visible and are disabled until a row is
+   selected. An unavailable replay enables only Delete. Click Delete twice
+   on the same selection to remove a file. The first click changes the button
+   to `Confirm Deletion`. Refresh or select another row to cancel. Watch rereads
    the full file and verifies the map ID, digest, configuration and all
    committed actions/events/states before playback.
 4. Select a replay recorded on a different map than the last live match,

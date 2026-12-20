@@ -42,9 +42,9 @@ Selectors wrap in both directions. Map shows the name only and remembers the ID.
 
 Entries is an empty VerticalBox inside each library ScrollBox. Keep NewMapButton outside Entries. Arena inserts a row for each record using Replay Entry Class or Map Entry Class. Each row has a Thumbnail SizeBox and two independent TextBlocks. EntryText shows the replay filename stem or map name. EntryDetailText shows the outcome or map dimensions. Only built-in maps have a suffix. Map Details also shows any reason deletion is blocked.
 
-Both libraries use one DeleteButton. The first click sets DeleteButtonText to `confirm deletion`. The next click deletes only the same record. Selecting a row again, refreshing, leaving the library or starting another action cancels confirmation and restores the Designer caption. General errors go to Output Log.
+Both libraries keep Delete visible. Replay also keeps Watch visible. With no selection these actions are disabled. An unavailable replay can be deleted but not watched. Map deletion requires a fresh eligibility check. The first click sets DeleteButtonText to `Confirm Deletion` by default. The next click deletes only the same record. Selecting a row again, refreshing, leaving the library or starting another action cancels confirmation and restores the Designer caption. General errors go to Output Log.
 
-In Sandbox, MapName and RandomCount are EditableTextBox controls. Width, Height and Tool are ComboBoxString controls. Keep HitSurface aligned with the left 70% of the viewport for the projected grid and mouse input. ResizeButtonText changes from its Designer caption to Clear + Resize when resizing would clear edits. All other names ending in Button use Button, and dynamic text uses TextBlock.
+In Sandbox, MapName and RandomCount are EditableTextBox controls. Width, Height and Tool are ComboBoxString controls. Keep HitSurface over the left 75% and ToolPanel over the right 25% of the viewport. The camera centers the grid in the left region. At runtime, the canvas slot of the transparent HitSurface follows the same boundary, including in older templates. ResizeButtonText changes from its Designer caption to Clear + Resize when resizing would clear edits. All other names ending in Button use Button, and dynamic text uses TextBlock.
 
 An empty menu or row slot uses its native fallback. AArena owns the menu instances and retains the setup selections. The floor stays level-owned. Setup has no camera-dependent placement requirement.
 
@@ -160,7 +160,7 @@ stray pawns. Debug mode uses a level-authored perspective camera; Arena does not
 - Generate all ten assets. Check Designer bindings and assignments, save, reopen, and generate again to confirm existing edits survive. Test native classes and generated templates. Verify both library entry classes, selection after refresh, delete confirmation, and sandbox resizing.
 - Cycle every selector in both directions, including wraparound. Test a single map, two maps with the same displayed name, and a deleted selected map. Verify that invalid combinations disable Start without in-panel messages. Confirm the replay library shows no extra selection line.
 - Debug: disable menus, auto-start and existing keyboard/controller/debug controls continue to work.
-- Run Unreal Editor automation `RLOOP.Arena.MenuLayout`, `RLOOP.Arena.DeleteConfirmation`, `RLOOP.Arena.ProductionMatchSetup`, `RLOOP.Arena.ProductionCountdown`, `RLOOP.Arena.MatchCameraFrame`, `RLOOP.Arena.MatchLifecycle` and `RLOOP.Arena.BlueprintPresentationAPI`. Headless Core is unchanged. Actual UMG rendering and packaged runtime should be tested locally.
+- Run Unreal Editor automation `RLOOP.Arena.MenuLayout`, `RLOOP.Arena.LibraryActions`, `RLOOP.Arena.DeleteConfirmation`, `RLOOP.Arena.SandboxCamera`, `RLOOP.Arena.ProductionMatchSetup`, `RLOOP.Arena.ProductionCountdown`, `RLOOP.Arena.MatchCameraFrame`, `RLOOP.Arena.MatchLifecycle` and `RLOOP.Arena.BlueprintPresentationAPI`. Headless Core is unchanged. Actual UMG rendering and packaged runtime should be tested locally.
 
 ## Result menu troubleshooting
 
