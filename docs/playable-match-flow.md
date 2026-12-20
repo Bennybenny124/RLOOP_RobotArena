@@ -11,7 +11,7 @@
 
 1. Stop PIE, select the placed BP_Arena in Arena.umap, and expand Arena Menu in Details.
 2. Click **Generate Menu Widget Blueprints**. The editor creates nine editable menu and row templates plus an empty `WBP_HUD` under `/Game/UI/Generated/PolishV2`. Existing assets stay intact.
-3. The generator fills empty class slots on this actor. For each slot already pointing at an older layout, choose the corresponding PolishV2 class to use the new layout. Follow the HUD steps below to keep the existing gameplay widget. Choose **Save All**.
+3. The generator fills empty menu and row class slots on this actor. The empty HUD template is never assigned. For each slot already pointing at an older layout, choose the corresponding PolishV2 class to use the new layout. Follow the HUD steps below to keep the existing gameplay widget. Choose **Save All**.
 4. In Designer, move, nest or style the controls and edit static text. Keep the bound names, compatible types and **Is Variable**. C++ connects the button events. For selector options, win/draw text, tool names and confirmation captions use **Class Defaults → Menu → Captions**. Data such as map names comes from the catalog.
 5. Running the generator again checks the bindings and preserves existing layouts. If a binding fails, use Output Log to find the class, field and expected type, then correct the control and compile the WBP. Check Compiler Results for Blueprint errors.
 
@@ -46,18 +46,20 @@ Both libraries use one DeleteButton. The first click sets DeleteButtonText to `c
 
 In Sandbox, MapName and RandomCount are EditableTextBox controls. Width, Height and Tool are ComboBoxString controls. Keep HitSurface aligned with the left 70% of the viewport for the projected grid and mouse input. ResizeButtonText changes from its Designer caption to Clear + Resize when resizing would clear edits. All other names ending in Button use Button, and dynamic text uses TextBlock.
 
-An empty menu or row slot uses its native fallback. An empty HUD Class disables the Arena-managed HUD. AArena owns the menu instances and retains the setup selections. The floor stays level-owned. Setup has no camera-dependent placement requirement.
+An empty menu or row slot uses its native fallback. AArena owns the menu instances and retains the setup selections. The floor stays level-owned. Setup has no camera-dependent placement requirement.
 
 ## Blueprint HUD and terminal navigation
 
-1. Open the original `/Game/UI/WBP_HUD`. Reparent it to **ArenaHUD** (UArenaHUD) in Class Settings, then compile and save. The generated `/Game/UI/Generated/PolishV2/WBP_HUD` is a separate, empty child of the same native class.
-2. On the placed BP_Arena, set **Arena Menu → HUD Class** to the original, reparented widget. Selecting the empty template displays no health bars or timer.
-3. In BP_Arena, replace the old HUD Create Widget and Add to Viewport path with **Get Match HUD → Cast To WBP_HUD** using the original class. Guard the reference with Is Valid. Keep the existing Set Max Healths, Start Countdown and timer/health updates wired to that instance. Reacquire it each match, including restarts. Remove manual HUD cleanup and any Remove All Widgets calls.
-4. Check a live match and a replay. A local player gets one non-interactive HUD at Z 40 during Countdown, Running, Paused and Finished. Pause controls use Z 90 and results use Z 100. Restart replaces the HUD. Stop, quit, terminal errors and EndPlay remove it. Setup and previews have no match HUD.
+BP_Arena owns the gameplay HUD. Keep its existing WBP_HUD creation and update graph. The generated empty HUD is an optional template only. Arena never creates, attaches, hides, or removes a gameplay HUD. Reparenting is optional. If you used the earlier Get Match HUD node, replace it with the reference saved from your BP Create Widget output.
+
+1. Store the existing widget as HUDRef. Create it only if Is Valid fails. If the widget already exists, use Is In Viewport before adding it. Keep the HUD below the pause menu (Z 90) and results (Z 100).
+2. On BP_Arena's OnMatchStateChanged event, pass NewState to a local function. Guard HUDRef with Is Valid and branch with Switch on EArenaMatchState. Call Set Visibility on HUDRef (Target is Widget).
+3. For a display-only HUD, use Not Hit-Testable (Self & All Children) in Countdown, Running, Paused and Finished. Use Collapsed in Idle, Stopped and Error. Move Finished to the hidden group if the results should replace the HUD. Toggle only the countdown label when entering and leaving Countdown.
+4. Call the same function with Get Match State after creating or reattaching the widget. A restart can replace the match without changing state. Keep health and timer updates on the same HUDRef. Avoid Remove All Widgets because it also removes menus.
 
 Arena provides these Blueprint calls and events.
 
-- OnMatchStateChanged reports transitions. OnVisualSceneReady runs for each visual generation, including restarts without a state change. Get Match HUD can return null before the local player is ready.
+- OnMatchStateChanged reports transitions. OnVisualSceneReady runs for each visual generation, including restarts without a state change. Read Get Match State to initialize visibility in either case.
 - TryGetRobotPresentationState(0/1): CurrentHP and MaxHP. Guard return value; progress = CurrentHP / MaxHP (guard zero).
 - GetRemainingTimeSeconds(): simulation remaining seconds, frozen during countdown/terminal.
 - GetCountdownRemainingSeconds(): display ceil of remaining countdown only during Countdown.
@@ -162,4 +164,4 @@ stray pawns. Debug mode uses a level-authored perspective camera; Arena does not
 
 ## Result menu troubleshooting
 
-The result menu is attached to the viewport only after the terminal Blueprint callback completes (Z-order 100), rather than pre-attached at startup. The Arena reattaches it if removed while Finished, and detaches it on restart or exit. Leave HUD creation and removal to Arena. Check Arena Menu > Enable Game Menus and leave Match Result Menu Class unset to isolate custom WBP layout problems. In Output Log search for "Arena result menu:" (state, result, widget class, inViewport). If no line appears, inspect GetMatchState / GetMatchResult on the active Arena: a visual death is not necessarily a committed Core result. If inViewport=1 but the menu is invisible, inspect custom layout visibility and other viewport layers. Use a full Development Editor rebuild after pulling.
+The result menu is attached to the viewport only after the terminal Blueprint callback completes (Z-order 100), rather than pre-attached at startup. The Arena reattaches it if removed while Finished, and detaches it on restart or exit. Use Set Visibility on the BP-owned HUD reference only. Check Arena Menu > Enable Game Menus and leave Match Result Menu Class unset to isolate custom WBP layout problems. In Output Log search for "Arena result menu:" (state, result, widget class, inViewport). If no line appears, inspect GetMatchState / GetMatchResult on the active Arena: a visual death is not necessarily a committed Core result. If inViewport=1 but the menu is invisible, inspect custom layout visibility and other viewport layers. Use a full Development Editor rebuild after pulling.

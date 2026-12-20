@@ -621,7 +621,7 @@ void AArena::SyncMenuForMatchState()
     {
         HideMenus();
     }
-    SyncMatchOverlays();
+    SyncPauseMenu();
 }
 
 
@@ -990,18 +990,8 @@ void UArenaPauseMenu::NativeDestruct()
 }
 void UArenaPauseMenu::HandleContinue() { if (IsValid(Arena)) Arena->ResumeMatch(); }
 void UArenaPauseMenu::HandleQuit() { if (IsValid(Arena)) Arena->ExitPausedMatch(); }
-UArenaHUD* AArena::GetMatchHUD() const
-{
-    return IsValid(MatchHUD) ? MatchHUD.Get() : nullptr;
-}
 
-void AArena::ClearMatchHUD()
-{
-    if (IsValid(MatchHUD)) MatchHUD->RemoveFromParent();
-    MatchHUD = nullptr;
-}
-
-void AArena::SyncMatchOverlays()
+void AArena::SyncPauseMenu()
 {
     const bool bPaused=bEnableGameMenus && IsProductionMatch() && MatchState==EArenaMatchState::Paused;
     if (!bPaused)
@@ -1029,24 +1019,4 @@ void AArena::SyncMatchOverlays()
             if (IsValid(PauseMenu) && !PauseMenu->IsInViewport()) PauseMenu->AddToViewport(90);
         }
     }
-    // One HUD per production match or replay. Keep the frozen snapshot
-    // visible below the pause (90) and result (100) buttons.
-    const bool bShowHUD = bEnableGameMenus && IsProductionMatch() && HUDClass &&
-        (MatchState == EArenaMatchState::Countdown || MatchState == EArenaMatchState::Running ||
-         MatchState == EArenaMatchState::Paused || MatchState == EArenaMatchState::Finished);
-    if (!bShowHUD)
-    {
-        if (MatchHUD) ClearMatchHUD();
-        return;
-    }
-    if (IsValid(MatchHUD) && MatchHUD->IsInViewport()) return;
-    auto* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
-    if (!PC || !PC->IsLocalController()) return;
-    if (!IsValid(MatchHUD))
-    {
-        MatchHUD = CreateWidget<UArenaHUD>(PC, HUDClass);
-        if (!IsValid(MatchHUD)) return;
-        MatchHUD->SetVisibility(ESlateVisibility::HitTestInvisible);
-    }
-    MatchHUD->AddToViewport(40);
 }

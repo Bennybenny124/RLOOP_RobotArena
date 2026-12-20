@@ -140,7 +140,8 @@ void AArena::GenerateMenuWidgetBlueprints()
     Generate(MapMenuClass, TEXT("WBP_MapLibrary"), &ArenaMenuLayout::BuildMapLibrary);
     Generate(MapEntryClass, TEXT("WBP_MapEntry"), &ArenaMenuLayout::BuildLibraryEntry);
     Generate(SandboxMenuClass, TEXT("WBP_Sandbox"), &ArenaMenuLayout::BuildSandbox);
-    Generate(HUDClass, TEXT("WBP_HUD"), &ArenaMenuLayout::BuildHUD);
+    // Keep the optional empty parent template, but only BP_Arena owns HUD instances.
+    FindOrCreateMenuBlueprint(TEXT("WBP_HUD"), UArenaHUD::StaticClass(), &ArenaMenuLayout::BuildHUD);
     Generate(PauseMenuClass, TEXT("WBP_PauseMenu"), &ArenaMenuLayout::BuildPause);
     Generate(MatchResultMenuClass, TEXT("WBP_MatchResult"), &ArenaMenuLayout::BuildResult);
     MarkPackageDirty();

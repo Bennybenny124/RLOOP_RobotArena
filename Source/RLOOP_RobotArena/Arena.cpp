@@ -123,7 +123,6 @@ void AArena::EndPlay(const EEndPlayReason::Type EndPlayReason)
     CloseSandboxSession(false);
     ClearSetupPreview();
     ClearProductionCamera();
-    ClearMatchHUD();
     if (PauseMenu) PauseMenu->RemoveFromParent();
     PauseMenu = nullptr;
     if (MainMenu) MainMenu->RemoveFromParent();
@@ -322,7 +321,6 @@ void AArena::ClearFrame()
 
 void AArena::InvalidateMatch()
 {
-    ClearMatchHUD();
     ReplaySaveMessage.Reset();
     bReplaySaved = false;
     Recorder.cancel();
@@ -584,9 +582,6 @@ void AArena::NotifyLifecycle(EArenaMatchState PreviousState, bool bHadScene,
 #endif
         OnVisualSceneCleared(OldGeneration);
     }
-    // Give the existing BP presentation callbacks the new HUD, even on
-    // countdown-to-countdown restarts that emit no state change.
-    if (IsProductionMatch()) SyncMatchOverlays();
     if (bSceneCreated)
     {
 #if WITH_DEV_AUTOMATION_TESTS
@@ -812,7 +807,7 @@ void AArena::Tick(float DeltaTime)
         if (MatchState == EArenaMatchState::Paused) { ResumeMatch(); return; }
     }
     UpdateProductionCamera(DeltaTime);
-    SyncMatchOverlays();
+    SyncPauseMenu();
     if (bEnableGameMenus && !bMenusInitialized && PC && MatchState == EArenaMatchState::Idle)
         OpenMainMenu();
 

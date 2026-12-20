@@ -19,7 +19,6 @@ class ACameraActor;
 class ADefaultPawn;
 class APawn;
 class UArenaSandboxMenu;
-class UArenaHUD;
 class UArenaPauseMenu;
 class USceneComponent;
 class UArenaMainMenu;
@@ -120,10 +119,6 @@ public:
     // Result Widget calls this outside lifecycle callbacks; never quits the application.
     UFUNCTION(BlueprintCallable, Category = "Arena|Menu")
     void ExitMatchToSetup();
-
-    // Reacquire after restart. Null when no production HUD is active.
-    UFUNCTION(BlueprintPure, Category = "Arena|Menu", meta = (DisplayName = "Get Match HUD"))
-    UArenaHUD* GetMatchHUD() const;
 
     // Creates editable starter WBP assets in the editor, never overwrites assets.
     UFUNCTION(CallInEditor, Category = "Arena Menu")
@@ -299,9 +294,6 @@ private:
     UPROPERTY(EditAnywhere, Category = "Arena Menu")
     TSubclassOf<UArenaSandboxMenu> SandboxMenuClass;
 
-    UPROPERTY(EditAnywhere, Category = "Arena Menu")
-    TSubclassOf<UArenaHUD> HUDClass;
-
     UPROPERTY(Transient)
     TObjectPtr<UArenaPauseMenu> PauseMenu;
 
@@ -340,8 +332,6 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<ACameraActor> ProductionCamera;
-    UPROPERTY(Transient)
-    TObjectPtr<UArenaHUD> MatchHUD;
     // Level-owned camera references. MatchCamera is an immutable framing reference.
     UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Arena Camera", meta = (AllowPrivateAccess = "true"))
     TObjectPtr<ACameraActor> MainMenuCamera;
@@ -361,8 +351,7 @@ private:
     bool EnterNavigationPawn();
     void UpdateProductionCamera(float DeltaTime);
     void ClearProductionCamera();
-    void SyncMatchOverlays();
-    void ClearMatchHUD();
+    void SyncPauseMenu();
     bool IsProductionMatch() const { return bHasSnapshot && bCapturedUsesCountdown; }
     bool HasHumanParticipant() const;
 
