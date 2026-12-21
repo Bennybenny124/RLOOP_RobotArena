@@ -9,7 +9,18 @@ in the catalog; never rewrite hashes to force playback. The live map and
 replay libraries share a fixed-cover/perimeter thumbnail. Built-in maps and
 custom maps referenced by replay headers cannot be deleted. Unreadable or
 incompatible headers block custom deletion until reference uncertainty is
-resolved. See [map library](map-library.md). Replay starts from the authored perspective match transform and possesses a stock hidden DefaultPawn, like CvC, with free navigation during countdown, running and pause. Assembly animations remain separate work. Use Manage Maps > + New Map to create a new catalog map in the sandbox.
+resolved. Use Manage Maps > + New Map to create a new catalog map in the
+[sandbox](map-library.md#sandbox-mode).
+
+Replay reconstructs the starting layout from the recorded seed before the
+countdown, without a drop animation. Like CvC, it starts at the authored
+perspective view and uses a hidden DefaultPawn for free navigation during
+countdown, play and pause.
+
+Live matches and replays use the same AArena simulation loop. When recording,
+AArena passes the action pair used by each successful Core step directly to
+the recorder. `GetAdvancedTicks()` exposes tick numbers and ordered events.
+It does not provide a second action history.
 
 ## Build and PIE verification
 
