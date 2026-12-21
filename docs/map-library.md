@@ -120,9 +120,10 @@ selection (also available in packaged builds). Rebuild only after committed
 geometry edits; cleanup on exit/EndPlay preserves the level floor. If
 assets are missing, a preview error is shown and geometry outlines remain.
 The gameplay setup preview reuses BuildMapPreview and SetPreviewRobot,
-with unchanged map geometry retained on role switches. The production camera
-policy is implemented; see [match flow](playable-match-flow.md). Drop
-animations remain separate polishing work.
+with unchanged map geometry retained on role switches. Map and robot previews
+appear immediately. Starting a match places random boxes from the initial
+simulation state and begins the [countdown](playable-match-flow.md)
+without a drop animation.
 
 ### Manual acceptance
 

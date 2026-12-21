@@ -1,4 +1,4 @@
-# Playable match flow prototype (UE5.6)
+# Playable match flow (UE5.6)
 
 ## Run the native fallback
 
@@ -50,6 +50,8 @@ An empty menu or row slot uses its native fallback. AArena owns the menu instanc
 
 ## Blueprint HUD and terminal navigation
 
+The shipped HUD shows both players’ current and maximum HP and a central countdown or match clock. Controller labels and cooldowns are omitted.
+
 BP_Arena owns the gameplay HUD. Keep its existing WBP_HUD creation and update graph. The generated empty HUD is an optional template only. Arena never creates, attaches, hides, or removes a gameplay HUD. Reparenting is optional. If you used the earlier Get Match HUD node, replace it with the reference saved from your BP Create Widget output.
 
 1. Store the existing widget as HUDRef. Create it only if Is Valid fails. If the widget already exists, use Is In Viewport before adding it. Keep the HUD below the pause menu (Z 90) and results (Z 100).
@@ -64,7 +66,7 @@ Arena provides these Blueprint calls and events.
 - GetRemainingTimeSeconds(): simulation remaining seconds, frozen during countdown/terminal.
 - GetCountdownRemainingSeconds(): display ceil of remaining countdown only during Countdown.
 - GetMatchResult(): Player0Win, Player1Win or Draw at terminal.
-- RestartMatch(): result button (or existing R key) restarts last successfully captured setup, including new random boxes when configured, and runs countdown again.
+- At the result screen, Restart or R starts the countdown again. Live matches reuse the setup and reroll random boxes when enabled. Replay restarts reuse the original seed and recorded actions.
 - ExitMatchToSetup(): result/error button stops match and returns to the retained setup; it does not exit the application. Do not invoke lifecycle mutation from OnMatchStateChanged or other Arena lifecycle callbacks. Button clicks after callbacks are safe.
 
 Finished keeps the final snapshot and shows Player 1 Wins, Player 2 Wins or Draw above the gameplay HUD. ReplaySaveText shows Replay Saved only after successful publication. Recording or save failures retain the diagnostic. Replay verification success is logged. Restart and Exit Match use Game And UI input with the cursor enabled. Exit returns to setup for a live match and to the replay library for playback. Disabling Enable Game Menus restores the automatic Debug path.

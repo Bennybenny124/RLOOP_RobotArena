@@ -13,7 +13,15 @@
 - Use `Closes #N` only when the PR fully completes Issue N, or `Refs #N` when it only contributes. Keep docs-only issues open until the relevant PR merges.
 - Prefer small, testable changes; no direct pushes to `main` by agreement.
 
-## Playtest ownership and release convention
+## Windows Shipping build and Git LFS
+
+For the [Shipping build](README.md#windows-shipping-build), launch `Play/RLOOP_RobotArena.exe` directly. Keep the shared `Maps/` and `Models/` directories alongside `Play/`. Test map edits in a disposable copy because the game writes to the tracked catalog.
+
+Run `git lfs pull` after cloning. [The tracked patterns](.gitattributes) cover published ONNX weights, imported AI model assets, the playtest ZIP and the EXE, DLL, PAK, UCAS and UTOC files under `Play/`. Small authored UE assets remain in regular Git. Check redistribution rights and LFS quota before publishing new assets.
+
+## Development playtest ownership and release convention
+
+The ZIP and launcher instructions below apply only to the internal Development playtest.
 
 - The game maintainer alone decides when to build and approve a new playtest game. Ordinary source commits, model releases and CI do not trigger game packaging or publication.
 - The maintainer runs the [manual Win64 packaging workflow](docs/internal-packaging.md) from the current saved working tree, regardless of Git status (no source snapshot or reproducibility requirement), verifies the actual candidate, and explicitly promotes it using the publish script. Use immutable, increasing identifiers such as `v0.1.0-internal.1`; never reuse a published identifier.
