@@ -1,8 +1,10 @@
 # Local map catalog (schema v1)
 
-The game uses one small, Git-tracked JSON file at `Maps/Maps.json` under the
-project directory. The build stages it as a loose NonUFS file, not a cooked
-asset. The file contains built-in and user-created maps, distinguished by
+The editor and the [Win64 Shipping game](../README.md#windows-shipping-build)
+share the Git-tracked `Maps/Maps.json` beside the Play folder. Creating or
+deleting a map in either changes that file. Only one process may write at a
+time. Development packages keep their own loose NonUFS copy.
+The file contains built-in and user-created maps, distinguished by
 `builtIn`. The checked-in `default` entry matches the original Core MapConfig
 (including obstacle order) so existing compatible default-map ReplayV1
 recordings retain their digest. User-created maps have new lowercase GUID IDs.
@@ -34,20 +36,26 @@ Single game-thread writer only; do not edit the file concurrently with the
 game or run two writers. The application protects built-ins and immutable
 identity, not arbitrary external edits to this Git-tracked file. Never change
 an existing map's geometry/ID manually; create another entry instead.
-A packaged copy must be writable to create/delete maps; a newly extracted
-playtest has its own catalog copy. Commit desired source-catalog changes to
-Git explicitly; do not commit local replay files or catalog temporary files.
+The catalog and its directory must be writable to create or delete maps.
+Back up any custom maps in an older package before replacing it. The game
+does not import old copies. Review changes before committing the shared
+catalog and leave replay files and temporary files untracked.
 
 ## Native menus and replay integration
 
-Manage Maps opens a native scrollable library from the main menu, with map
-name/type, dimensions, random count and a walls/fixed-cover-only thumbnail.
-Selecting a row reveals Delete and its eligibility reason; actual deletion
-requires confirmation and a fresh repository/reference check. The trailing
-+ New Map slot opens the native sandbox editor. AArena's
+Manage Maps shows a scrollable list of names, dimensions in cm and thumbnails
+of walls and fixed cover. Only built-in names include a [Built-in] suffix.
+Delete remains visible but disabled without a deletable selection.
+The selected map's Details includes any reason deletion is blocked. Click
+Delete once to change its label to `Confirm Deletion`. Click the same button
+again to confirm after a fresh repository and reference check. Selecting a
+row or refreshing cancels a pending deletion. The trailing + New Map button
+opens the NEW MAP sandbox.
+
 CreateMap accepts a complete draft and writes a new immutable entry. The active map and all
-built-in maps are protected. The repository itself scans ReplayV1 headers
-in Saved/Replays by ID, even if their geometry digest no longer matches.
+built-in maps are protected. The repository scans ReplayV1 headers in
+the current runtime's Saved/Replays by ID, even if their geometry digest no
+longer matches. Other users' or installations' replays are outside this check.
 An invalid/unreadable header or directory enumeration failure blocks custom
 deletion; remove the problem replay explicitly if it is no longer needed.
 No cascade deletion, no unguarded delete API.
@@ -59,10 +67,10 @@ Recording captures that ID and the original Core digest; Watch resolves the
 header's ID rather than the last selected map, verifies digest/config/actions,
 and uses the existing match lifecycle. Replay rows use the same thumbnail
 helper only for exact ID/digest matches. Map load errors do not silently fall
-back to inline geometry. Existing custom WBP setup assets can bind optional
-MapComboBox; a vertical parent of StartMatchButton can receive the fallback
-combo, otherwise the entire native setup menu is used until the asset is
-updated.
+back to inline geometry. The map selector shows the name between two arrow buttons. After a catalog
+refresh, selection follows the stable ID even when two maps share a name.
+See the [setup and library binding guide](playable-match-flow.md) for
+custom WBP layouts and the native fallback.
 
 Map validation and the single-file rewrite both use Core's existing hash;
 the emitted JSON is reread before replacement to reject precision loss.
@@ -77,7 +85,7 @@ geometry or digest. The default map stays unchanged.
 Manage Maps > + New Map opens a fresh empty 1300 x 1100 cm draft with
 three random boxes and centered-cell spawn markers. The same level, permanent
 floor and visual theme are used. The right-hand scrollable toolbar reserves
-30% of the viewport. A separate fixed orthographic camera frames the global
+25% of the viewport. A separate fixed orthographic camera frames the global
 maximum including the outside 100 cm walls within the left safe region.
 It adjusts only on viewport-size changes, not draft changes; entry/exit
 uses a camera cut and restores the previous view target on exit. The level
@@ -86,16 +94,16 @@ No map stores a camera transform. The safe area is exclusive to Sandbox;
 other modes use authored perspective cameras or stock DefaultPawn navigation.
 See [match flow](playable-match-flow.md#production-camera-setup-preview-and-pause).
 
-- Apply size: 100 cm increments; if obstacles or moved spawns exist, press
-  Confirm clear + resize to clear them and reset spawn points.
-- Fixed cover: press and drag on the ground grid, release to commit one
-  rectangular Core obstacle (one 100 cm tile instance per selected cell).
-  Green/red outline shows candidate validity; releasing outside cancels.
-- Movable box: click a grid cell center; places one 80 cm box.
-- Spawn P0/P1: click a grid cell center; blue/red 50 cm markers.
-- Erase: click inside an authored obstacle to remove the entire obstacle.
+- Apply size uses 100 cm increments. If obstacles or moved spawns exist, press
+  Clear + Resize on the same button to clear them and reset spawn points.
+- Fixed Cover draws one rectangular Core obstacle per drag. Release on the
+  grid to commit a rectangle or outside it to cancel. The outline indicates
+  validity. Each selected cell gets one 100 cm tile instance.
+- Movable Box places one 80 cm box at the clicked cell center.
+- P1 Spawn and P2 Spawn move the blue and red 50 cm markers for slots 0 and 1.
+- Eraser removes the entire obstacle under the pointer.
   The perimeter is automatic and cannot be erased.
-- Random boxes: enter an integer and apply, or save to apply the value.
+- Random Boxes (Not Previewed) accepts an integer. Apply it or save the map.
   No randomly generated objects or seed during editing.
 - Save new map: validates geometry, count, grid, non-overlap, free area,
   name and applied size; writes a new GUID to the tracked JSON catalog.
@@ -133,4 +141,4 @@ animations remain separate polishing work.
 Run `RLOOP.Arena.MapRepository` in UE5 Editor Automation. It uses a temporary
 catalog, tests round-trip and uncertain-header deletion protection, verifies the default map hash
 against Core and rejects invalid/corrupt data without overwriting the file.
-Run RLOOP.Arena.SandboxDraft, RLOOP.Arena.SandboxCamera, RLOOP.Arena.SnapshotPresenter, RLOOP.Arena.ReplayLifecycle and RLOOP.Arena.MenuLayout as well. ReplayLifecycle uses an isolated catalog and replay directory and checks selection, cross-map playback, actual reference protection and deletion after the last replay is removed. Packaged write permissions and UE5 compilation still require local verification.
+Run RLOOP.Arena.PlayDataPaths, RLOOP.Arena.SandboxDraft, RLOOP.Arena.SandboxCamera, RLOOP.Arena.SnapshotPresenter, RLOOP.Arena.ReplayLifecycle and RLOOP.Arena.MenuLayout as well. ReplayLifecycle uses an isolated catalog and replay directory and checks selection, cross-map playback, actual reference protection and deletion after the last replay is removed. Packaged write permissions and UE5 compilation still require local verification.

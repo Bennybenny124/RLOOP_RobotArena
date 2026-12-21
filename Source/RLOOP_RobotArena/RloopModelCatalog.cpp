@@ -1,4 +1,5 @@
 #include "RloopModelCatalog.h"
+#include "RloopDataPaths.h"
 #include "CoreObservation.h"
 #include "HAL/FileManager.h"
 #include "Dom/JsonObject.h"
@@ -137,7 +138,7 @@ bool Parse(const FJsonObject& Entry, const FString& Pair, const FString& Id, FRl
 
 FString GetModelsDirectory()
 {
-    return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("Models")));
+    return FPaths::Combine(RloopDataPaths::Root(), TEXT("Models"));
 }
 
 bool List(ERloopRobotType Own, ERloopRobotType Opponent, TArray<FRloopModelRelease>& Out, FString& Error)

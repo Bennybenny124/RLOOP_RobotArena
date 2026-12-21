@@ -19,7 +19,6 @@ class ACameraActor;
 class ADefaultPawn;
 class APawn;
 class UArenaSandboxMenu;
-class UArenaMatchControls;
 class UArenaPauseMenu;
 class USceneComponent;
 class UArenaMainMenu;
@@ -27,6 +26,7 @@ class UArenaMatchSetupMenu;
 class UArenaMatchResultMenu;
 class UArenaReplayMenu;
 class UArenaMapMenu;
+class UArenaLibraryEntry;
 
 UENUM(BlueprintType)
 enum class EArenaMatchState : uint8
@@ -114,6 +114,7 @@ public:
     void ListReplays(TArray<FArenaReplayEntry>& Out, FString* ScanError = nullptr) const;
     bool DeleteReplay(const FString& Filename, FString& Error);
     FString GetReplaySaveMessage() const { return ReplaySaveMessage; }
+    bool WasReplaySaved() const { return bReplaySaved; }
 
     // Result Widget calls this outside lifecycle callbacks; never quits the application.
     UFUNCTION(BlueprintCallable, Category = "Arena|Menu")
@@ -278,6 +279,21 @@ private:
     UPROPERTY(EditAnywhere, Category = "Arena Menu")
     TSubclassOf<UArenaPauseMenu> PauseMenuClass;
 
+    UPROPERTY(EditAnywhere, Category = "Arena Menu")
+    TSubclassOf<UArenaReplayMenu> ReplayMenuClass;
+
+    UPROPERTY(EditAnywhere, Category = "Arena Menu")
+    TSubclassOf<UArenaLibraryEntry> ReplayEntryClass;
+
+    UPROPERTY(EditAnywhere, Category = "Arena Menu")
+    TSubclassOf<UArenaMapMenu> MapMenuClass;
+
+    UPROPERTY(EditAnywhere, Category = "Arena Menu")
+    TSubclassOf<UArenaLibraryEntry> MapEntryClass;
+
+    UPROPERTY(EditAnywhere, Category = "Arena Menu")
+    TSubclassOf<UArenaSandboxMenu> SandboxMenuClass;
+
     UPROPERTY(Transient)
     TObjectPtr<UArenaPauseMenu> PauseMenu;
 
@@ -316,8 +332,6 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<ACameraActor> ProductionCamera;
-    UPROPERTY(Transient)
-    TObjectPtr<UArenaMatchControls> MatchControls;
     // Level-owned camera references. MatchCamera is an immutable framing reference.
     UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Arena Camera", meta = (AllowPrivateAccess = "true"))
     TObjectPtr<ACameraActor> MainMenuCamera;
@@ -335,11 +349,9 @@ private:
     void EnsureFixedPawn();
     void ReleaseNavigationPawn();
     bool EnterNavigationPawn();
-    UPROPERTY(EditAnywhere, Category = "Arena Menu")
-    bool bShowNativeCountdown = true;
     void UpdateProductionCamera(float DeltaTime);
     void ClearProductionCamera();
-    void SyncMatchControls();
+    void SyncPauseMenu();
     bool IsProductionMatch() const { return bHasSnapshot && bCapturedUsesCountdown; }
     bool HasHumanParticipant() const;
 
@@ -370,6 +382,7 @@ private:
     rloop::MapConfig CapturedOriginalMap;
     FString CapturedReplayMapId;
     FString ReplaySaveMessage;
+    bool bReplaySaved = false;
     bool bCapturedRecord = false;
     rloop::ActionsV2 KeyboardActions{};
     std::array<std::unique_ptr<rloop::Controller>, 2> Controllers;

@@ -133,7 +133,10 @@ bool FArenaReplayLifecycleTest::RunTest(const FString&)
         World->DestroyWorld(false);
         return false;
     }
+    TestTrue(TEXT("Saved caption enabled for a published recording"), Arena->WasReplaySaved());
     Arena->StopMatch();
+    TestFalse(TEXT("Stop clears the successful save flag"), Arena->WasReplaySaved());
+    TestTrue(TEXT("Stop clears the save message"), Arena->GetReplaySaveMessage().IsEmpty());
     TestFalse(TEXT("Referenced map protected even while stopped"), Arena->CanDeleteMap(Id, Error));
     TestFalse(TEXT("Repository refuses referenced map deletion"), Arena->MapRepository.Delete(Id, Error, Arena->ReplayDirectoryOverride));
     TestFalse(TEXT("AArena refuses referenced map deletion"), Arena->DeleteMap(Id, Error));
@@ -166,6 +169,7 @@ bool FArenaReplayLifecycleTest::RunTest(const FString&)
         TestTrue(TEXT("Final state exact"), rloop::replayStateSha256(Arena->GetCurrentSnapshot())==FinalHash);
         TestEqual(TEXT("Final tick"), Arena->GetCurrentSnapshot().tick, FinalTick);
         TestEqual(TEXT("Playback never records"), Count(), 1);
+        TestFalse(TEXT("No saved caption on playback"), Arena->WasReplaySaved());
         TestTrue(TEXT("Replay restart"), Arena->RestartMatch());
         TestEqual(TEXT("Restart preserves seed"), Arena->GetCurrentSnapshot().seed, Seed);
         TestEqual(TEXT("Restart tick zero"), Arena->GetCurrentSnapshot().tick, uint64(0));

@@ -12,7 +12,7 @@ class UButton;
 
 // The left region captures editor mouse input; the right panel owns UI input.
 // All edits operate on a draft, never on the current Core match.
-UCLASS()
+UCLASS(Blueprintable)
 class RLOOP_ROBOTARENA_API UArenaSandboxMenu : public UUserWidget
 {
     GENERATED_BODY()
@@ -21,6 +21,7 @@ public:
     void RefreshPreview();
 protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;
+    virtual void NativeConstruct() override;
     virtual FReply NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override;
     virtual FReply NativeOnMouseButtonUp(const FGeometry& Geometry, const FPointerEvent& Event) override;
     virtual FReply NativeOnMouseMove(const FGeometry& Geometry, const FPointerEvent& Event) override;
@@ -32,23 +33,43 @@ private:
     enum class ETool : uint8 { Fixed, Movable, Spawn0, Spawn1, Erase };
     UPROPERTY(Transient)
     TObjectPtr<AArena> Arena;
-    UPROPERTY(Transient)
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UComboBoxString> Width;
-    UPROPERTY(Transient)
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UComboBoxString> Height;
-    UPROPERTY(Transient)
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UComboBoxString> Tool;
-    UPROPERTY(Transient)
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UEditableTextBox> MapName;
-    UPROPERTY(Transient)
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UEditableTextBox> RandomCount;
-    UPROPERTY(Transient)
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UTextBlock> Status;
-    UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> Summary;
-    UPROPERTY(Transient)
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidgetOptional, AllowPrivateAccess = "true"))
+    TObjectPtr<UTextBlock> ResizeButtonText;
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
     TObjectPtr<UButton> ResizeButton;
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
+    TObjectPtr<UButton> ApplyRandomButton;
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
+    TObjectPtr<UButton> SaveButton;
+    UPROPERTY(BlueprintReadOnly, Category = "Menu", meta = (BindWidget, AllowPrivateAccess = "true"))
+    TObjectPtr<UButton> CancelButton;
 
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText ClearResizeCaption = FText::FromString(TEXT("Clear + Resize"));
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText FixedCoverCaption = FText::FromString(TEXT("Fixed Cover"));
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText MovableBoxCaption = FText::FromString(TEXT("Movable Box"));
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText SpawnOneCaption = FText::FromString(TEXT("P1 Spawn"));
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText SpawnTwoCaption = FText::FromString(TEXT("P2 Spawn"));
+    UPROPERTY(EditDefaultsOnly, Category = "Menu|Captions")
+    FText EraserCaption = FText::FromString(TEXT("Eraser"));
+
+    FText ResizeCaption;
     FArenaSandboxDraft Draft;
     bool bDragging = false;
     bool bHoverValid = false;
@@ -58,7 +79,6 @@ private:
     FIntPoint PendingResize = FIntPoint::ZeroValue;
     FString PreviewError;
     void SetStatus(const FString& Message);
-    void UpdateSummary();
     void CancelDrag();
     void ClearResizeConfirmation();
     bool Pick(const FGeometry& Geometry, const FPointerEvent& Event,

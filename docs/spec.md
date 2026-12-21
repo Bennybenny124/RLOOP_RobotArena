@@ -30,7 +30,7 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 
 `Content/Arena.umap` 為目前 Editor 啟動與遊戲預設關卡。專案內含 `BP_Arena`、共用 `BP_BaseRobot`、三種機器人、箱子與牆／轉角／固定掩體 Blueprint、`BP_LaserBeam`、`BP_TrackingLight` 及其模型與材質。基礎呈現採對手朝向／武器追蹤、帶阻尼的追蹤聚光燈與簡易雷射；地板與固定燈光由關卡持有，機器人、箱子與外牆／掩體由 Presenter 建立。重新開始時重新取得 Robot 參考，不由視覺層修改 Core 位置、碰撞或戰鬥判定。雷射須採用已提交事件的 `To`，冷卻中不播放新射擊。
 
-正式遊戲預設於 BeginPlay 顯示主選單，從 Git 追蹤的 Maps/Maps.json 單一版本化目錄選擇不可變地圖 ID，使用現有能力配置；PvP 為 Keyboard/Keyboard、PvC 固定 Player0 Keyboard 與 Player1 電腦控制、CvC 為雙方電腦控制；各電腦槽獨立選擇對應職業教官或相容 AI 模型版本。正式設定禁止同職業；StartConfiguredMatch 初始化後於 Countdown 保持 tick 0 三秒，GO 的當幀不推進 Core；正式遊戲終局 R 重啟保留原配置且重新倒數。關閉 Enable Game Menus 可維持 Debug 自動開局與任意職業／控制器組合。Finished 保留終局 snapshot 並自動顯示勝負、Restart、Exit Match 結算選單；ExitMatchToSetup 停止對戰並返回設定選單。Editor 專用 Generate Menu Widget Blueprints 可建立四份可編輯的 Widget Blueprint（含 WBP_PauseMenu），且不覆寫既有資產與已指定的類別。主選單提供原生重播及地圖管理，地圖與重播共用僅顯示牆體與固定掩體的縮圖；內建及被重播引用的地圖不可刪除，+ 新增地圖進入固定正交俯視角的 3D Sandbox，以獨立 Draft 編輯並儲存新 ID；對戰中的血量及計時 HUD 由 Blueprint 自行製作，AArena 提供剩餘時間及倒數查詢。進階開火／受傷／回血／死亡特效與音效屬 #34 後續工作；對戰設定已顯示地圖及兩方職業預覽，不生成隨機箱或決定 seed；切換職業僅重建對應機器人。只有 Sandbox 採正交相機與 UI 安全區；其他模式使用 Perspective。主選單背景固定為 Catalog 第一張內建地圖，主選單相機可指定 Level CameraActor 並由 Blueprint 動畫控制；對戰設定與固定對戰共用Level CameraActor 基準及場地尺寸比例，Blueprint 可覆寫相機計算。PvP／PvC 暫停解鎖觀戰、繼續前恢復固定斜視角並倒數三秒（不重置 Core）；CvC／Replay 於倒數、對戰及暫停皆可自由觀戰，繼續保留相機。自由觀戰僅使用實際 Possess 的 UE 原生 DefaultPawn，離開時銷毀；GameMode 預設為不移動且無可見 Mesh 的 APawn。P 暫停／繼續，獨立底部 WBP_PauseMenu 提供 Continue／Quit。掉落動畫及完整 HUD 驗收仍屬後續工作；AI 模型整合見 §1.13。實際 Blueprint 接線、素材授權及 UE5.6 PIE 驗證以 PR 檢查紀錄為準。
+正式遊戲預設於 BeginPlay 顯示主選單，從 Git 追蹤的 Maps/Maps.json 單一版本化目錄選擇不可變地圖 ID，使用現有能力配置；PvP 為 Keyboard/Keyboard、PvC 固定 Player0 Keyboard 與 Player1 電腦控制、CvC 為雙方電腦控制；各電腦槽獨立選擇對應職業教官或相容 AI 模型版本。正式設定禁止同職業；StartConfiguredMatch 初始化後於 Countdown 保持 tick 0 三秒，GO 的當幀不推進 Core；正式遊戲終局 R 重啟保留原配置且重新倒數。關閉 Enable Game Menus 可維持 Debug 自動開局與任意職業／控制器組合。Finished 保留終局 snapshot 並自動顯示勝負、Restart、Exit Match 結算選單；ExitMatchToSetup 停止對戰並返回設定選單。Editor 專用 Generate Menu Widget Blueprints 可於 /Game/UI/Generated/PolishV2 建立九份可編輯的選單及清單列範本與一份空白 WBP_HUD，檢查元件綁定，保留既有資產與已指定的類別。地圖、模式、雙方角色由左右按鈕切換。地圖只顯示名稱，內部使用 ID。設定無效時停用 Start，設定面板不顯示狀態或錯誤文字。重播列保留檔名、勝負與可用的縮圖。地圖列顯示名稱、寬高與縮圖，只有內建地圖附上標記。兩個清單的 Delete 和重播清單的 Watch 固定顯示，無法使用時停用。第一次按 Delete 顯示 Confirm Deletion，再按一次才刪除同一筆資料。地圖與重播共用僅顯示牆體與固定掩體的縮圖；內建及被重播引用的地圖不可刪除，+ 新增地圖進入固定正交俯視角的 3D Sandbox，以獨立 Draft 編輯並儲存新 ID；血量及計時 HUD 由 BP_Arena 自行建立、掛載及更新，依 OnMatchStateChanged 與 Get Match State 對同一份實例設定可見性。空白 WBP_HUD 僅供選用，AArena 不會建立、掛載或移除遊戲 HUD。移除原生倒數及暫停提示，保留三秒倒數機制。進階開火／受傷／回血／死亡特效與音效屬 #34 後續工作；對戰設定已顯示地圖及兩方職業預覽，不生成隨機箱或決定 seed；切換職業僅重建對應機器人。只有 Sandbox 採正交相機與 UI 安全區；其他模式使用 Perspective。主選單背景固定為 Catalog 第一張內建地圖，主選單相機可指定 Level CameraActor 並由 Blueprint 動畫控制；對戰設定與固定對戰共用Level CameraActor 基準及場地尺寸比例，Blueprint 可覆寫相機計算。PvP／PvC 暫停解鎖觀戰、繼續前恢復固定斜視角並倒數三秒（不重置 Core）；CvC／Replay 於倒數、對戰及暫停皆可自由觀戰，繼續保留相機。自由觀戰僅使用實際 Possess 的 UE 原生 DefaultPawn，離開時銷毀；GameMode 預設為不移動且無可見 Mesh 的 APawn。P 暫停／繼續，獨立底部 WBP_PauseMenu 提供 Continue／Quit。本版不加入生成時的掉落動畫，完整 HUD 仍需驗收；AI 模型整合見 §1.13。實際 Blueprint 接線、素材授權及 UE5.6 PIE 驗證以 PR 檢查紀錄為準。
 
 ### 1.2 競技場
 
@@ -47,7 +47,7 @@ Core 使用 cm、cm/s，XY 平面原點為 (0,0)，UE5 地板為 Z=0，場地界
 - 可移動掩體（箱子）的固定碰撞 footprint 為 80 × 80 cm（各軸 half-extent = 40 cm），只平移、不旋轉，位置不受 Map Grid 限制。
 - Tank、Scout、Ranged 的固定碰撞 footprint 皆為 50 × 50 cm（各軸 half-extent = 25 cm），位置不受 Map Grid 限制。外觀可以不同，視覺旋轉不改變 Core AABB。
 - Map Grid 只限制正式地圖的建構，不量化局內位置、移動、碰撞或攻擊；與 Observation v1 的 50 cm probe 格距無關。
-- 正式 Catalog 地圖限制寬 900–1500 cm、長 700–1300 cm（100 cm 格線）；Core / inline Debug 不受此上限限制。Sandbox 以固定正交相機依最大場地及 viewport 安全區構圖（右側工具列 30%），不因地圖尺寸改變而移動；滑鼠矩形框選建立單一固定障礙物，移動箱及出生點置於格子中心，尺寸改變需確認清空已編輯的障礙物與出生點。只編輯 Draft，不生成隨機箱，不建立正式對戰；Save 驗證後寫入新 ID。外牆採 100 × 100 cm 視覺模組，位於可遊玩範圍外側（內側貼齊 Core 邊界），四角以獨立轉角模組銜接。地板由美術直接放置於 Level，頂面 Z=0，覆蓋正式最大場地 1500 × 1300 cm（含外牆為 1700 × 1500 cm）；Presenter 不生成、驗證或清除地板。固定掩體、箱子、機器人及場地模組使用固定參考 footprint，不以 runtime scaling 配合非正式尺寸；UE 視覺介面回報不相容尺寸／格線。美術由共用 C++ Visual Actor／Robot 基底自行建立各資產的 Blueprint Child，於 Class Defaults 設定參考 footprint 與牆面旋轉選項，在 VisualRoot 下校準 mesh 的局部位置、旋轉、比例、高度及新增純視覺邏輯；不為各資產子型別建立 C++ 類別。直牆、轉角與固定掩體由各 Blueprint 校準一個 Static Mesh Component，再由 ISM 於共用 Actor 內拼接（直牆／轉角各一 Actor、每個固定掩體 ID 一 Actor）；箱子與雙方機器人各有獨立 Actor。視覺層不修改 Core 設定或碰撞，尺寸或素材不相容時回報獨立視覺初始化錯誤，不影響對戰；Debug Overlay 僅由 Draw Debug Arena 開關控制。
+- 正式 Catalog 地圖限制寬 900–1500 cm、長 700–1300 cm（100 cm 格線）；Core / inline Debug 不受此上限限制。Sandbox 以固定正交相機依最大場地及 viewport 安全區構圖（右側工具列 25%），不因地圖尺寸改變而移動；滑鼠矩形框選建立單一固定障礙物，移動箱及出生點置於格子中心，尺寸改變需確認清空已編輯的障礙物與出生點。只編輯 Draft，不生成隨機箱，不建立正式對戰；Save 驗證後寫入新 ID。外牆採 100 × 100 cm 視覺模組，位於可遊玩範圍外側（內側貼齊 Core 邊界），四角以獨立轉角模組銜接。地板由美術直接放置於 Level，頂面 Z=0，覆蓋正式最大場地 1500 × 1300 cm（含外牆為 1700 × 1500 cm）；Presenter 不生成、驗證或清除地板。固定掩體、箱子、機器人及場地模組使用固定參考 footprint，不以 runtime scaling 配合非正式尺寸；UE 視覺介面回報不相容尺寸／格線。美術由共用 C++ Visual Actor／Robot 基底自行建立各資產的 Blueprint Child，於 Class Defaults 設定參考 footprint 與牆面旋轉選項，在 VisualRoot 下校準 mesh 的局部位置、旋轉、比例、高度及新增純視覺邏輯；不為各資產子型別建立 C++ 類別。直牆、轉角與固定掩體由各 Blueprint 校準一個 Static Mesh Component，再由 ISM 於共用 Actor 內拼接（直牆／轉角各一 Actor、每個固定掩體 ID 一 Actor）；箱子與雙方機器人各有獨立 Actor。視覺層不修改 Core 設定或碰撞，尺寸或素材不相容時回報獨立視覺初始化錯誤，不影響對戰；Debug Overlay 僅由 Draw Debug Arena 開關控制。
 
 ### 1.3 機器人
 
@@ -264,6 +264,12 @@ UE5 Core 串接與 ONNX inference 以**早期 feasibility spike** 驗證，不�
 8. `test: verify gameplay rules and deterministic replay` — 固定 seed/replay 與跨模組的機制驗收。
 
 本批刻意不含正式 DQN、最終角色數值平衡或 UE5 完整整合。
+
+## Windows 正式版資料位置
+
+Win64 Shipping 版直接執行 `Play/RLOOP_RobotArena.exe` 或 `Play/Windows/RLOOP_RobotArena.exe`。兩種目錄結構都以 `Play` 的上層為資料根目錄，和 Editor 共用 `Models/<matchup>/` 及 `Maps/Maps.json`。新增與刪除地圖會寫入同一份受 Git 追蹤的檔案，同一時間只允許一個寫入者。缺少或損壞的共用資料不會改由舊包的副本替代。Replay 沿用各執行環境的 Saved/Replays，刪除保護只涵蓋該環境可見的重播。
+
+Win64 Shipping 仍會打包原生 ONNX Runtime 和相關聲明，不再複製地圖與模型。交付時需一起提供 `Play/`、`Maps/` 和 `Models/`。放在上述兩種目錄以外的 Shipping 版本使用封裝專案目錄，需自行提供該目錄下的地圖與模型。
 
 ## 內部測試打包流程（#80）
 

@@ -17,23 +17,26 @@ resolved. See [map library](map-library.md). Replay starts from the authored per
    setup and Git LFS steps in README). Close Editor before compiling UCLASS
    changes. Open Arena.umap, enable Enable Game Menus and Local PvP.
 2. Start Game selects a catalog map, two distinct roles and PvP/PvC/CvC.
-   Record Match defaults true. Existing custom setup WPBs can bind
-   MapComboBox and RecordMatchCheckBox; a vertical parent of StartMatchButton
-   receives fallback controls, otherwise the native setup is used when map
-   selection is absent. Finish normally. Output Log reports Replay saved;
-   aborted/disabled recordings and playback do not publish files.
+   Record Match defaults true. Use the four horizontal selectors and
+   RecordMatchCheckBox in the generated setup. Older setup classes missing
+   the selectors fall back to the native screen. Finish normally and check
+   the result for Replay Saved and Output Log for the filename. Only
+   completed recorded matches publish files.
 3. Exit Match, Back, Manage Replays. The library scans Saved/Replays on
-   entry/Refresh and reads headers only. Each row shows filename, original
-   controllers, outcome, duration, HP, map ID/name and exact-match map
-   thumbnail. Missing/incompatible/malformed files remain visible and
-   deletable where the filesystem permits; Watch is disabled. Watch rereads
+   entry and refresh. A row shows the filename without extension, outcome
+   and an exact-match map thumbnail when available. The outcome is
+   `Player 1 wins`, `Player2 wins` or `Draw`. Invalid headers have no
+   outcome. Watch and Delete stay visible and are disabled until a row is
+   selected. An unavailable replay enables only Delete. Click Delete twice
+   on the same selection to remove a file. The first click changes the button
+   to `Confirm Deletion`. Refresh or select another row to cancel. Watch rereads
    the full file and verifies the map ID, digest, configuration and all
    committed actions/events/states before playback.
 4. Select a replay recorded on a different map than the last live match,
    then Watch. The shared three-second countdown holds tick zero and both
    replay controllers consume recorded actions by pre-step tick. No original
    model, teacher or human input is required. Output Log Replay verification
-   PASS and result Replay verified confirm exact terminal match. R restarts
+   PASS confirms an exact terminal match. The result shows only the outcome. R restarts
    playback with the same seed and actions from the result screen. P pauses or continues; paused Quit or terminal Exit Match returns to the library. Playback resumes without changing camera position or restarting countdown. See [match flow](playable-match-flow.md) for navigation.
 5. Manage Maps: check built-in Delete disabled; a custom referenced map
    cannot be deleted even through the repository. Delete the last referencing

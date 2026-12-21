@@ -1,11 +1,39 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "../ArenaMapRepository.h"
 #include "../CoreReplayHash.h"
+#include "../RloopDataPaths.h"
+#include "../RloopModelCatalog.h"
 #include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRloopPlayDataPathsTest, "RLOOP.Arena.PlayDataPaths",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRloopPlayDataPathsTest::RunTest(const FString&)
+{
+    const FString Root = FPaths::ConvertRelativePathToFull(
+        FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Data Test")));
+    const FString Direct = FPaths::Combine(Root, TEXT("Play/RLOOP_RobotArena"));
+    const FString Nested = FPaths::Combine(Root, TEXT("Play/Windows/RLOOP_RobotArena"));
+    const FString Other = FPaths::Combine(Root, TEXT("Playtest/Windows/RLOOP_RobotArena"));
+    const FString Deep = FPaths::Combine(Root, TEXT("Play/Other/Windows/RLOOP_RobotArena"));
+    using RloopDataPaths::ResolveRoot;
+    TestEqual(TEXT("Play uses its parent even without staged files"), ResolveRoot(Direct + TEXT("/"), true), Root);
+    TestEqual(TEXT("UE Windows subfolder uses the same parent"), ResolveRoot(Nested, true), Root);
+    TestEqual(TEXT("Development retains local data"), ResolveRoot(Nested, false), Nested);
+    TestEqual(TEXT("Playtest is not Play"), ResolveRoot(Other, true), Other);
+    TestEqual(TEXT("No unrestricted ancestor search"), ResolveRoot(Deep, true), Deep);
+    TestEqual(TEXT("Editor model location"), RloopModelCatalog::GetModelsDirectory(),
+        FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("Models"))));
+    TestEqual(TEXT("Editor map location"), FArenaMapRepository().Path(),
+        FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("Maps/Maps.json"))));
+    const FString Override = FPaths::Combine(Root, TEXT("Isolated.json"));
+    TestEqual(TEXT("Explicit catalog path wins"), FArenaMapRepository(Override).Path(), Override);
+    return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaMapRepositoryTest, "RLOOP.Arena.MapRepository",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

@@ -2,6 +2,21 @@
 
 Two-robot arena with PvP, PvC, CvC; headless C++ gameplay core, Python DQN training, and Unreal Engine 5 presentation.
 
+## Windows Shipping build
+
+Launch `Play/RLOOP_RobotArena.exe` directly. The UE output layout
+`Play/Windows/RLOOP_RobotArena.exe` also works. Keep `Models/` and
+`Maps/Maps.json` beside the **Play folder**. The game reads the shared model
+pairs and writes map changes back to that catalog. Close other map editors
+before changing maps. The [Development playtest](Playtest/README.md) has its
+own data layout and launcher.
+
+When packaging Win64 Shipping, use a clean output directory and put the
+complete Windows build under `Play/`. Preserve the native runtime and notices.
+Distribute `Play/`, `Maps/` and `Models/` together with the actual Git LFS
+weights. Check the menu, a native AI match, and map creation and deletion in
+a writable test copy before distributing.
+
 ## Documentation
 
 - [Gameplay and technical specification (v1.2)](docs/spec.md)
@@ -49,13 +64,13 @@ In a BP_Arena child, implement OnVisualSceneReady(Generation) to query GetRobotV
 
 Open `Content/Arena.umap` (also the configured editor startup/game default map) and run PIE. The repository includes the baseline arena presentation: `Content/Blueprints/BP_Arena`, `BP_BaseRobot`, the Tank/Scout/Ranged child assets, box/cover/wall/corner assets, `BP_LaserBeam` and `BP_TrackingLight`, with meshes and materials in `Content/Meshes` and `Content/Materials`. Use the existing level rather than rebuilding the theme from scratch. The level owns the floor and persistent lighting; the presenter owns the generated robot/cover/boundary visuals. By default Arena Menu > Enable Game Menus shows the native main menu at BeginPlay; disable it to retain the automatic Debug match. R restarts the captured match. Configure geometry and abilities in the Arena settings as before. For setup, event wiring and verification see [authored arena baseline](docs/core-simulation-v2.md#authored-arena-baseline-ue56).
 
-The baseline includes robot facing/weapon tracking, damped tracking lights and basic laser presentation. Additional firing/impact/healing/death effects and combat audio are tracked separately in #34; the production match flow and HUD are separate work. Do not distribute third-party raw assets without permission. The current small authored assets use regular Git; published ONNX models use Git LFS (run git lfs pull).
+The baseline includes robot facing/weapon tracking, damped tracking lights and basic laser presentation. Additional firing/impact/healing/death effects and combat audio are tracked separately in #34; the production match flow and HUD wiring are described below. Do not distribute third-party raw assets without permission. The current small authored assets use regular Git; published ONNX models use Git LFS (run git lfs pull).
 
 ## Playable menu prototype (UE5.6)
 
 For Win64 AI builds, first run `powershell -ExecutionPolicy Bypass -File Scripts/SetupOnnxRuntime.ps1` and `git lfs pull` (see [AI controller setup](docs/ue5-ai-controller.md)). Production AI reads loose ONNX/JSON files, not UAssets. Open Arena.umap and keep Arena Menu > Enable Game Menus and Local PvP enabled on the placed BP_Arena. Native fallback menus work without new UMG assets. Start Game selects PvP (both keyboard), PvC (P0 keyboard, P1 computer) or CvC (both computer), and two distinct roles; each computer can use its role teacher or an installed AI model. Choose AI (Latest) or a concrete compatible release in the native menu; existing custom Widget Blueprints need the optional combo boxes described in [AI controller setup](docs/ue5-ai-controller.md). Choose a map from the local catalog; the selected immutable map ID is captured with each match. Start initializes tick zero, hides menus, and waits three seconds before advancing Core; R during play or after finish restarts with the same setup and a new random-box seed if applicable. Manage Replays opens the native local library; Record Match defaults on in the native setup, and completed games are saved to Saved/Replays. Manage Maps opens the native JSON catalog library (see [map library](docs/map-library.md)), including shared map/replay thumbnails and reference-protected deletion. The + New Map entry opens the native 3D sandbox; see [sandbox editing and verification](docs/map-library.md#sandbox-mode). See [UE5 replay verification](docs/ue5-replay.md).
 
-For custom UMG layouts, select the placed BP_Arena outside PIE and click Arena Menu > Generate Menu Widget Blueprints to create three editable starter assets under /Game/UI/Generated. Existing assets and assigned classes are not overwritten; empty class slots are filled with compatible generated classes. Existing setup WBP layouts should add a ComboBoxString named MapComboBox (optional vertical-panel fallback; otherwise the native setup is used so maps remain selectable). Save All and edit the assets in Designer. See the [prototype wiring guide](docs/playable-match-flow.md) for exact binding names and manual alternative. Finished automatically displays the result menu with Restart and Exit Match, while Blueprint still owns the HP/time gameplay HUD. GetRemainingTimeSeconds and GetCountdownRemainingSeconds supplement the existing snapshot/result API. The old direct StartMatchWithConfig path remains immediate for debug/tests.
+For editable UMG layouts, select the placed BP_Arena outside PIE and click Arena Menu > Generate Menu Widget Blueprints. The generator creates nine editable menu and row templates plus an empty WBP_HUD under /Game/UI/Generated/PolishV2. It checks bindings and fills empty class slots. Existing assets and assigned classes are preserved. Switch previously assigned slots to the new classes to use the new templates, then Save All. Setup uses four horizontal selectors for map, game mode and both roles. Older layouts missing these controls use the native setup at runtime. See the [wiring guide](docs/playable-match-flow.md) for binding names, library row templates and verification. Finished automatically displays the result menu with Restart and Exit Match, while BP_Arena owns the HP/time HUD. Keep its existing widget reference for updates and Set Visibility. The empty HUD template is optional and never mounted by C++. GetRemainingTimeSeconds and GetCountdownRemainingSeconds supplement the existing snapshot/result API. The old direct StartMatchWithConfig path remains immediate for debug/tests.
 
 ## Modular visual assets (UE5.6)
 

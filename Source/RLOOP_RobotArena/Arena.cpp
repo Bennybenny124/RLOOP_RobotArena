@@ -123,8 +123,6 @@ void AArena::EndPlay(const EEndPlayReason::Type EndPlayReason)
     CloseSandboxSession(false);
     ClearSetupPreview();
     ClearProductionCamera();
-    if (MatchControls) MatchControls->RemoveFromParent();
-    MatchControls = nullptr;
     if (PauseMenu) PauseMenu->RemoveFromParent();
     PauseMenu = nullptr;
     if (MainMenu) MainMenu->RemoveFromParent();
@@ -277,7 +275,6 @@ bool AArena::ResetMatch(const rloop::ArenaConfig& Config,
     CapturedOriginalMap = OriginalMap ? *OriginalMap : rloop::MapConfig{};
     CapturedReplayMapId = MapId;
     Recorder = std::move(CandidateRecorder);
-    ReplaySaveMessage.Reset();
     for (std::size_t Index = 0; Index < Controllers.size(); ++Index)
     {
         switch (ControllerTypes[Index])
@@ -324,6 +321,8 @@ void AArena::ClearFrame()
 
 void AArena::InvalidateMatch()
 {
+    ReplaySaveMessage.Reset();
+    bReplaySaved = false;
     Recorder.cancel();
     ClearProductionCamera();
     Presenter.Clear();
@@ -471,6 +470,7 @@ void AArena::FinishRecording()
     if (bMapStillValid && ArenaReplayRepository::Save(Replay, CapturedReplayMapId,
         CapturedOriginalMap, Filename, Error, ReplayDirectoryOverride))
     {
+        bReplaySaved = true;
         ReplaySaveMessage = FString(TEXT("Replay saved: ")) + Filename;
         UE_LOG(LogTemp, Display, TEXT("%s"), *ReplaySaveMessage);
     }
@@ -807,7 +807,7 @@ void AArena::Tick(float DeltaTime)
         if (MatchState == EArenaMatchState::Paused) { ResumeMatch(); return; }
     }
     UpdateProductionCamera(DeltaTime);
-    SyncMatchControls();
+    SyncPauseMenu();
     if (bEnableGameMenus && !bMenusInitialized && PC && MatchState == EArenaMatchState::Idle)
         OpenMainMenu();
 

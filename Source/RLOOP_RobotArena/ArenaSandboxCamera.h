@@ -2,16 +2,16 @@
 #include "CoreMinimal.h"
 #include "ArenaSandboxDraft.h"
 
-// Screen-fraction safe area; right 30% is reserved for native editing tools.
+// The editor occupies the left 75% of the viewport, with equal side gutters.
 // Framing is a function of viewport aspect and the global maximum only,
 // never of the current draft or map. Screen right is world +X, up is -Y.
 namespace ArenaSandboxCamera
 {
+    inline constexpr double ToolLeft = 0.75;
     inline constexpr double SafeLeft = 0.035;
-    inline constexpr double SafeRight = 0.665;
+    inline constexpr double SafeRight = ToolLeft - SafeLeft;
     inline constexpr double SafeTop = 0.06;
     inline constexpr double SafeBottom = 0.94;
-    inline constexpr double ToolLeft = 0.70;
     inline constexpr double HeightCm = 4000.0;
     inline constexpr double FrameWidthCm = ArenaMapLimits::MaxWidth + 200.0;
     inline constexpr double FrameHeightCm = ArenaMapLimits::MaxHeight + 200.0;

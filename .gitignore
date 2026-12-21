@@ -100,3 +100,10 @@ __pycache__/
 
 # Local map catalog replacement scratch (the actual catalog is tracked)
 /Maps/Maps.json.tmp-*
+
+# Windows Shipping build
+!/Play/**/*.exe
+!/Play/**/*.dll
+/Play/**/Saved/
+/Play/**/*.pdb
+/Play/**/*.log
