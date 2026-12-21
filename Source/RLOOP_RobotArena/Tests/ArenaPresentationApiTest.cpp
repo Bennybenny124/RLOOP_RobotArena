@@ -236,6 +236,8 @@ bool FArenaPresentationApiTest::RunTest(const FString&)
             TestTrue(TEXT("Visual attack result"), Combat[0].AttackResult == VisualResult);
             TestTrue(TEXT("Visual ray origin"), Combat[0].From.Equals(FVector(-300.0, 0.0, 0.0)));
             TestTrue(TEXT("Visual ray endpoint"), Combat[0].To.Equals(FVector(EndX, 0.0, 0.0)));
+            TestTrue(TEXT("Beam stays within range"),
+                FVector::Dist(Combat[0].From, Combat[0].To) <= Range + UE_KINDA_SMALL_NUMBER);
             TestEqual(TEXT("Zero visual damage"), Combat[0].ActualDamage, 0.0);
             TestTrue(TEXT("Cooldown remains unchanged"), Combat[1].AttackResult == EArenaAttackResult::OnCooldown);
             TestTrue(TEXT("Cooldown has no ray"), Combat[1].From.Equals(Combat[1].To));
@@ -264,24 +266,26 @@ bool FArenaPresentationApiTest::RunTest(const FString&)
         Expect({TEXT("OnMatchStateChanged")});
     };
 
-    // Reversed obstacle order; nearest fixed cover wins both before and past range.
+    // Near and Far begin 150 and 350 cm from the shooter. Contact at range counts.
     RayMap.Obstacles = {Far, Near};
-    CheckRay(100.0, EArenaAttackResult::Blocked, rloop::AttackResult::OutOfRange, -150.0);
+    CheckRay(100.0, EArenaAttackResult::OutOfRange, rloop::AttackResult::OutOfRange, -200.0);
+    CheckRay(150.0, EArenaAttackResult::Blocked, rloop::AttackResult::OutOfRange, -150.0);
     CheckRay(250.0, EArenaAttackResult::Blocked, rloop::AttackResult::OutOfRange, -150.0);
+    CheckRay(400.0, EArenaAttackResult::Blocked, rloop::AttackResult::OutOfRange, -150.0);
     CheckRay(700.0, EArenaAttackResult::Blocked, rloop::AttackResult::Blocked, -150.0);
     RayMap.Obstacles.Reset();
     CheckRay(100.0, EArenaAttackResult::OutOfRange, rloop::AttackResult::OutOfRange, -200.0);
     Near.bMovable = true;
     Near.HalfExtent = FVector2D(40.0, 40.0);
     RayMap.Obstacles = {Near};
-    CheckRay(100.0, EArenaAttackResult::OutOfRange, rloop::AttackResult::OutOfRange, -200.0);
+    CheckRay(250.0, EArenaAttackResult::OutOfRange, rloop::AttackResult::OutOfRange, -50.0);
 
     // Two fired shots in one advance, while the target moves: each endpoint
-    // must use its own committed tick's target position, not the last snapshot.
+    // must follow its own committed ray. Keep the cover in range for both ticks.
     Near.bMovable = false;
     Near.HalfExtent = FVector2D(50.0, 50.0);
     RayMap.Obstacles = {Near};
-    RayAbilities.Tank.AttackRangeCm = 100.0;
+    RayAbilities.Tank.AttackRangeCm = 250.0;
     RayAbilities.Tank.CooldownMs = 1;
     RayAbilities.Scout.MoveSpeedCmPerSecond = 300.0;
     Combat.Reset();

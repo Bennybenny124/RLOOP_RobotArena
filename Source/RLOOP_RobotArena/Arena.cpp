@@ -621,17 +621,15 @@ void AArena::AppendCombatEvents(const FArenaTickEvents& TickEvents, TArray<FAren
         if (Event.kind == rloop::EventKind::Attack &&
             Event.resultCode == rloop::AttackResult::OutOfRange)
         {
-            // Presentation-only precedence: show the nearest fixed cover on
-            // the full shooter-to-target segment, even beyond attack range.
-            // Reuse Core LOS geometry; do not change damage or RL event codes.
-            const auto& Target = CurrentSnapshot.robots[1 - Event.player].position;
-            const auto Los = rloop::computeLineOfSight(Event.from, Target, CurrentSnapshot.obstacles);
+            // Core already clipped this shot to range. Only shorten that segment
+            // for presentation, preserving the recorded event and RL result.
+            const auto Los = rloop::computeLineOfSight(Event.from, Event.to, CurrentSnapshot.obstacles);
             if (Los.blockedByFixed)
             {
                 VisualEvent.resultCode = rloop::AttackResult::Blocked;
                 VisualEvent.to = {
-                    Event.from.x + (Target.x - Event.from.x) * Los.fixedEntry,
-                    Event.from.y + (Target.y - Event.from.y) * Los.fixedEntry
+                    Event.from.x + (Event.to.x - Event.from.x) * Los.fixedEntry,
+                    Event.from.y + (Event.to.y - Event.from.y) * Los.fixedEntry
                 };
             }
         }
