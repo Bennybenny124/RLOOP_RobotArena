@@ -21,7 +21,7 @@ Blueprint callers can pass FArenaMatchSetup to StartConfiguredMatch with MapId (
 
 ## Runtime paths and validation
 
-The source of truth is the existing unmodified export JSON and ONNX pair under `FPaths::ProjectDir()/Models/<matchup>/`. The game uses no AssetRegistry, UNNEModelData, NNE fallback, generated catalog or HF/registry service. The native backend loads the pinned DLL by its absolute project-relative path and checks its version; sessions are created from the SHA-256-verified ONNX bytes. Exact tensor names, fixed FP32 shapes and zero-reference parity are checked at start. Runtime inference errors reject the tick rather than silently substituting actions. Only trusted team model files should be loaded; a matching hash does not establish authenticity. A missing or malformed metadata/file pair is not selectable.
+The source of truth is the existing unmodified export JSON and ONNX pair under `Models/<matchup>/` in the active data directory. The game uses no AssetRegistry, UNNEModelData, NNE fallback, generated catalog or HF/registry service. The native backend loads the pinned DLL by its absolute project-relative path and checks its version; sessions are created from the SHA-256-verified ONNX bytes. Exact tensor names, fixed FP32 shapes and zero-reference parity are checked at start. Runtime inference errors reject the tick rather than silently substituting actions. Only trusted team model files should be loaded; a matching hash does not establish authenticity. A missing or malformed metadata/file pair is not selectable.
 
 ## Quick PIE verification
 
@@ -36,7 +36,17 @@ Developer-reported Windows UE5.6 build and PIE logs after b693d2b: both `tank_vs
 
 ## Packaging
 
-Build.cs stages the existing loose model pairs and the native DLL/notices as NonUFS. The standard Windows package uses `<package>/RLOOP_RobotArena/Models/<matchup>/` and `<package>/RLOOP_RobotArena/ThirdParty/ONNXRuntime/1.22.0/bin/`. Copy a new compatible pair into the former and reopen match setup without rebuilding. Native ORT PIE was verified as above. DLL staging, clean machine prerequisites and offline Development/Shipping behavior require actual packaged verification in #80; the original NNE spike does not prove native ORT compatibility. For the first internal test package use Development Win64 so logs remain available; check startup map, packaged DLL, all six ONNX/JSON pairs, result screen and a drop-in model before distributing the entire package folder (not only the EXE).
+Win64 Shipping uses the [Play layout](../README.md#windows-shipping-build).
+It loads the same ONNX and JSON files as the editor. Reopen match setup to
+see new compatible pairs. A missing pair stays unavailable even if an older
+build left a local copy under Play. Shipping builds outside the two supported
+layouts require manually supplied data under `<package>/RLOOP_RobotArena/`.
+
+Win64 still stages the native DLL and notices under
+`<package>/RLOOP_RobotArena/ThirdParty/ONNXRuntime/1.22.0/`.
+Development builds also stage loose model pairs under
+`<package>/RLOOP_RobotArena/Models/<matchup>/`. Test packaged DLL loading,
+prerequisites, native inference and a drop-in pair on Windows before handoff.
 
 Use the [internal packaging workflow](internal-packaging.md) to build a versioned Development candidate and verify staged native ORT/model bytes before manual offline smoke tests. The script does not establish packaged runtime success by itself.
 

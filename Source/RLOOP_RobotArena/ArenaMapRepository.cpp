@@ -1,4 +1,5 @@
 #include "ArenaMapRepository.h"
+#include "RloopDataPaths.h"
 #include "ArenaSandboxDraft.h"
 #include "ArenaReplayRepository.h"
 #include "ArenaPresenter.h"
@@ -247,8 +248,8 @@ bool FArenaMapRepository::ValidateDraft(const FArenaMapConfig& Draft, FString& E
 
 FString FArenaMapRepository::Path() const
 {
-    return FPaths::ConvertRelativePathToFull(OverridePath.IsEmpty()
-        ? FPaths::Combine(FPaths::ProjectDir(), TEXT("Maps"), TEXT("Maps.json")) : OverridePath);
+    if (!OverridePath.IsEmpty()) return FPaths::ConvertRelativePathToFull(OverridePath);
+    return FPaths::Combine(RloopDataPaths::Root(), TEXT("Maps"), TEXT("Maps.json"));
 }
 
 bool FArenaMapRepository::List(TArray<FArenaMapEntry>& Out, FString& Error) const

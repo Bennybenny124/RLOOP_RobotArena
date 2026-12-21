@@ -14,8 +14,13 @@ public class RLOOP_RobotArena : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "NNE", "Json" });
 
         string ProjectRoot = Path.GetFullPath(Path.Combine(ModuleDirectory, "..", ".."));
-        // A small Git-tracked, writable loose catalog; never cook it into a pak.
-        RuntimeDependencies.Add(Path.Combine(ProjectRoot, "Maps", "Maps.json"), StagedFileType.NonUFS);
+        // Shipping under Play/ shares the repository's data. Development playtests
+        // still need their own offline snapshot. Keep staging and lookup in sync.
+        bool bSharedPlayData = Target.Platform == UnrealTargetPlatform.Win64 &&
+            Target.Type == TargetType.Game && Target.Configuration == UnrealTargetConfiguration.Shipping;
+        PrivateDefinitions.Add("RLOOP_SHARED_PLAY_DATA=" + (bSharedPlayData ? "1" : "0"));
+        if (!bSharedPlayData)
+            RuntimeDependencies.Add(Path.Combine(ProjectRoot, "Maps", "Maps.json"), StagedFileType.NonUFS);
 
         if (Target.Platform == UnrealTargetPlatform.Win64)
         {
@@ -34,9 +39,8 @@ public class RLOOP_RobotArena : ModuleRules
             foreach (string Notice in Directory.GetFiles(Path.Combine(OrtRoot, "notices")))
                 RuntimeDependencies.Add(Notice, StagedFileType.NonUFS);
 
-            // Preserve the project-relative Models/<matchup>/ layout as loose files.
             string Models = Path.Combine(ProjectRoot, "Models");
-            if (Directory.Exists(Models))
+            if (!bSharedPlayData && Directory.Exists(Models))
                 foreach (string FilePath in Directory.GetFiles(Models, "*", SearchOption.AllDirectories))
                     if (Path.GetExtension(FilePath) == ".onnx" || Path.GetExtension(FilePath) == ".json")
                         RuntimeDependencies.Add(FilePath, StagedFileType.NonUFS);

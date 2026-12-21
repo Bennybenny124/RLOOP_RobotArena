@@ -81,11 +81,13 @@ Review before pushing; never overwrite an existing ID or commit PT, .venv, Saved
 
 ## Drop-in game testing (no UE5 required)
 
-Copy both files to `Models/<matchup>/` under the game project directory. In PIE this is the repository root. A normal Windows packaged build has a bootstrap EXE and a nested RLOOP_RobotArena project directory: put the pair under `<package>/RLOOP_RobotArena/Models/<matchup>/`, not beside the bootstrap EXE. The exact directory is printed in a successful native ORT load log.
+In PIE and [Win64 Shipping under Play](../README.md#windows-shipping-build),
+copy both files to the shared `Models/<matchup>/` at the repository root.
+Development builds use `<package>/RLOOP_RobotArena/Models/<matchup>/`.
 
 Reopen Start Game / match setup to discover new versions. Each computer slot offers Teacher, AI (Latest) or a specific compatible release. AI (Latest) chooses the highest numeric compatible available version. Missing/invalid selections cannot silently fall back to Teacher or a UAsset. The source JSON's ABI and file size are checked when listing; the actual ONNX bytes are SHA-256 checked and used to create a native CPU session at match start, then tensor contract and zero-reference Q-values/action are checked. The match pins the selected release ID; use new IDs for changed weights. Existing sessions are unaffected by adding files.
 
-Win64 builds stage the existing ONNX/JSON files as NonUFS loose files plus the pinned native ORT DLL and notices. New compatible models can be added without a new build. The [internal packaging workflow](../docs/internal-packaging.md) checks tracked source and staged model bytes; offline runtime verification remains to be tested in #80. See [AI controller](../docs/ue5-ai-controller.md) for native SDK setup and PIE.
+Win64 builds stage the pinned native ORT DLL and notices. Development also stages the existing ONNX/JSON pairs as loose NonUFS files. New compatible models can be added without a new build. The [internal packaging workflow](../docs/internal-packaging.md) checks tracked source and staged model bytes; offline runtime verification remains to be tested in #80. See [AI controller](../docs/ue5-ai-controller.md) for native SDK setup and PIE.
 
 ## Model management and troubleshooting
 

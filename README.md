@@ -2,6 +2,21 @@
 
 Two-robot arena with PvP, PvC, CvC; headless C++ gameplay core, Python DQN training, and Unreal Engine 5 presentation.
 
+## Windows Shipping build
+
+Launch `Play/RLOOP_RobotArena.exe` directly. The UE output layout
+`Play/Windows/RLOOP_RobotArena.exe` also works. Keep `Models/` and
+`Maps/Maps.json` beside the **Play folder**. The game reads the shared model
+pairs and writes map changes back to that catalog. Close other map editors
+before changing maps. The [Development playtest](Playtest/README.md) has its
+own data layout and launcher.
+
+When packaging Win64 Shipping, use a clean output directory and put the
+complete Windows build under `Play/`. Preserve the native runtime and notices.
+Distribute `Play/`, `Maps/` and `Models/` together with the actual Git LFS
+weights. Check the menu, a native AI match, and map creation and deletion in
+a writable test copy before distributing.
+
 ## Documentation
 
 - [Gameplay and technical specification (v1.2)](docs/spec.md)

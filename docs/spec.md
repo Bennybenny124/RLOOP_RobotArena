@@ -265,6 +265,12 @@ UE5 Core 串接與 ONNX inference 以**早期 feasibility spike** 驗證，不�
 
 本批刻意不含正式 DQN、最終角色數值平衡或 UE5 完整整合。
 
+## Windows 正式版資料位置
+
+Win64 Shipping 版直接執行 `Play/RLOOP_RobotArena.exe` 或 `Play/Windows/RLOOP_RobotArena.exe`。兩種目錄結構都以 `Play` 的上層為資料根目錄，和 Editor 共用 `Models/<matchup>/` 及 `Maps/Maps.json`。新增與刪除地圖會寫入同一份受 Git 追蹤的檔案，同一時間只允許一個寫入者。缺少或損壞的共用資料不會改由舊包的副本替代。Replay 沿用各執行環境的 Saved/Replays，刪除保護只涵蓋該環境可見的重播。
+
+Win64 Shipping 仍會打包原生 ONNX Runtime 和相關聲明，不再複製地圖與模型。交付時需一起提供 `Play/`、`Maps/` 和 `Models/`。放在上述兩種目錄以外的 Shipping 版本使用封裝專案目錄，需自行提供該目錄下的地圖與模型。
+
 ## 內部測試打包流程（#80）
 
 早期 Win64 Development 測試候選版使用 `Scripts/PackageInternal.ps1` 直接從當下已存檔的 working tree 建置（不限制 Git status）、執行已啟用的 headless tests、Cook Arena、驗證鬆散 ONNX/JSON 與 Native ORT DLL/授權文件的 staged bytes，並輸出完整 ZIP、SHA-256 及版本 manifest。遊戲維護者通過離線 smoke test 與公開再散布授權檢查後，手動用 `Scripts/PublishPlaytest.ps1` 更新 `Playtest/Latest/Game.zip`（Git LFS）及 `VERSION.json`，再以僅包含兩個發布檔案的額外 commit 提交，遵守既有 PR 規範。課堂專案目前為公開 repository，測試包非存取受限。組員獨立維護根目錄 Models，執行 `Playtest/Play.bat` 自動同步至本機解壓遊戲；模型更新不觸發遊戲打包。流程與驗收紀錄見 [內部打包指南](internal-packaging.md)。此流程不代表 #80 完整驗收或 Shipping 已驗證。

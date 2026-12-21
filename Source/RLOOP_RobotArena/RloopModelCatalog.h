@@ -16,7 +16,7 @@ struct FRloopModelRelease
 
 namespace RloopModelCatalog
 {
-    // Absolute loose-file model directory. Editor and packaged project use the same layout.
+    // Absolute loose-file directory, shared with the editor for Shipping under Play/.
     FString GetModelsDirectory();
     // Sorted highest numeric version first; metadata and file presence checked.
     bool List(ERloopRobotType Own, ERloopRobotType Opponent, TArray<FRloopModelRelease>& Out, FString& Error);
