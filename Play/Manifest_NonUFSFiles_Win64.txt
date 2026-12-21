@@ -1,7 +1,7 @@
 RLOOP_RobotArena/Binaries/Win64/D3D12/x64/D3D12Core.dll	2026-01-17T07:28:44.485Z
 RLOOP_RobotArena/Binaries/Win64/D3D12/x64/d3d12SDKLayers.dll	2026-01-17T07:28:44.686Z
 RLOOP_RobotArena/Binaries/Win64/DML/x64/DirectML.dll	2026-01-17T07:41:53.198Z
-RLOOP_RobotArena/Binaries/Win64/RLOOP_RobotArena-Win64-Shipping.exe	2026-12-21T03:01:25.973Z
+RLOOP_RobotArena/Binaries/Win64/RLOOP_RobotArena-Win64-Shipping.exe	2026-12-21T05:28:16.648Z
 RLOOP_RobotArena/Binaries/Win64/boost_atomic-mt-x64.dll	2026-01-17T07:41:50.660Z
 RLOOP_RobotArena/Binaries/Win64/boost_chrono-mt-x64.dll	2026-01-17T07:41:50.661Z
 RLOOP_RobotArena/Binaries/Win64/boost_filesystem-mt-x64.dll	2026-01-17T07:41:50.661Z
@@ -314,5 +314,5 @@ RLOOP_RobotArena/ThirdParty/ONNXRuntime/1.22.0/bin/RloopOnnxRuntime.dll	2025-05-
 RLOOP_RobotArena/ThirdParty/ONNXRuntime/1.22.0/bin/onnxruntime_providers_shared.dll	2025-05-08T16:09:22.000Z
 RLOOP_RobotArena/ThirdParty/ONNXRuntime/1.22.0/notices/LICENSE	2025-05-08T14:39:54.000Z
 RLOOP_RobotArena/ThirdParty/ONNXRuntime/1.22.0/notices/ThirdPartyNotices.txt	2025-05-08T14:39:54.000Z
-Engine/Config/StagedBuild_RLOOP_RobotArena.ini	2026-12-21T03:01:50.465Z
-RLOOP_RobotArena.exe	2026-12-21T03:01:50.459Z
+Engine/Config/StagedBuild_RLOOP_RobotArena.ini	2026-12-21T05:28:34.561Z
+RLOOP_RobotArena.exe	2026-12-21T05:28:34.555Z
