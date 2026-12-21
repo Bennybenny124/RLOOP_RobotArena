@@ -1,6 +1,10 @@
 # Published model weights and imported NNE assets (not ordinary Git blobs)
 Models/**/*.onnx filter=lfs diff=lfs merge=lfs -text
 Content/AI/Models/**/*.uasset filter=lfs diff=lfs merge=lfs -text
-
 # Owner-approved playtest package (single LFS object; not extracted files)
 Playtest/Latest/Game.zip filter=lfs diff=lfs merge=lfs -text
+Play/**/*.exe filter=lfs diff=lfs merge=lfs -text
+Play/**/*.dll filter=lfs diff=lfs merge=lfs -text
+Play/**/*.pak filter=lfs diff=lfs merge=lfs -text
+Play/**/*.ucas filter=lfs diff=lfs merge=lfs -text
+Play/**/*.utoc filter=lfs diff=lfs merge=lfs -text
